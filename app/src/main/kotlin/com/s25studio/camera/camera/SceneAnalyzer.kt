@@ -1,0 +1,134 @@
+package com.s25studio.camera.camera
+
+import android.graphics.Bitmap
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.google.mlkit.vision.label.ImageLabeling
+import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
+import com.google.mlkit.vision.objects.ObjectDetection
+import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
+import com.s25studio.core.model.DetectedObject
+import com.s25studio.core.model.FaceBox
+import com.s25studio.core.model.FrameStats
+import com.s25studio.core.model.SceneLabel
+import com.s25studio.engine.imaging.FrameStatistics
+import com.s25studio.engine.imaging.Overlays
+
+data class MlResult(val labels: List<SceneLabel>, val objects: List<DetectedObject>, val faces: List<FaceBox>, val timestampMs: Long, val latencyMs: Long)
+
+data class AssistConfig(val zebra: Boolean, val zebraThreshold: Float, val peaking: Boolean, val ml: Boolean)
+
+/**
+ * Scene Analyzer: runs on the camera analysis stream (YUV, ~640x480).
+ *  - every frame: luma statistics (histogram, clipping, sharpness, noise, motion)
+ *  - ~8 fps: zebra / focus-peaking overlay masks
+ *  - ~2.5 fps: on-device ML Kit image labeling, object detection+tracking and face detection
+ *    (bundled models; no network). Face detection returns geometry only; no recognition.
+ */
+class SceneAnalyzer(
+    private val config: () -> AssistConfig,
+    private val onStats: (FrameStats, Bitmap?) -> Unit,
+    private val onMl: (MlResult) -> Unit,
+) : ImageAnalysis.Analyzer {
+    private val stats = FrameStatistics(gridWidth = 160)
+    private val labeler = ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.55f).build())
+    private val objects = ObjectDetection.getClient(
+        ObjectDetectorOptions.Builder().setDetectorMode(ObjectDetectorOptions.STREAM_MODE).enableMultipleObjects().enableClassification().build())
+    private val faces = FaceDetection.getClient(
+        FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL).setMinFaceSize(0.08f).build())
+
+    private var lastMl = 0L
+    private var lastOverlay = 0L
+    private var mlBusy = false
+    private var yBuf = ByteArray(0)
+    private var overlayPixels = IntArray(0)
+    private var zebraPhase = 0
+
+    @androidx.annotation.OptIn(ExperimentalGetImage::class)
+    override fun analyze(image: ImageProxy) {
+        val cfg = config()
+        val now = System.currentTimeMillis()
+        val w = image.width; val h = image.height
+        val plane = image.planes[0]
+        val rowStride = plane.rowStride
+        val need = rowStride * h
+        if (yBuf.size < need) yBuf = ByteArray(need)
+        val buf = plane.buffer
+        buf.rewind()
+        buf.get(yBuf, 0, minOf(need, buf.remaining()))
+        val rotation = image.imageInfo.rotationDegrees
+
+        val fs = stats.analyzeLuma(yBuf, w, h, rowStride, plane.pixelStride, null, rotation)
+        var overlay: Bitmap? = null
+        if ((cfg.zebra || cfg.peaking) && now - lastOverlay > 120) {
+            lastOverlay = now
+            overlay = buildOverlay(w, h, rowStride, cfg, rotation)
+        }
+        onStats(fs, overlay)
+
+        val media = image.image
+        if (cfg.ml && !mlBusy && now - lastMl > 400 && media != null) {
+            mlBusy = true; lastMl = now
+            val input = InputImage.fromMediaImage(media, rotation)
+            val rw = if (rotation % 180 == 0) w else h
+            val rh = if (rotation % 180 == 0) h else w
+            val t0 = System.currentTimeMillis()
+            val tl: Task<List<com.google.mlkit.vision.label.ImageLabel>> = labeler.process(input)
+            val to: Task<List<com.google.mlkit.vision.objects.DetectedObject>> = objects.process(input)
+            val tf: Task<List<com.google.mlkit.vision.face.Face>> = faces.process(input)
+            Tasks.whenAllComplete(tl, to, tf).addOnCompleteListener {
+                try {
+                    val labels = (if (tl.isSuccessful) tl.result else emptyList()).map { SceneLabel(it.text, it.confidence, "ML Kit image labeling") }
+                    val objs = (if (to.isSuccessful) to.result else emptyList()).map { o ->
+                        val b = o.boundingBox
+                        DetectedObject(
+                            labels = o.labels.map { SceneLabel(it.text, it.confidence, "ML Kit object detection") },
+                            left = b.left / rw.toFloat(), top = b.top / rh.toFloat(), right = b.right / rw.toFloat(), bottom = b.bottom / rh.toFloat(),
+                            trackingId = o.trackingId,
+                        )
+                    }
+                    val fcs = (if (tf.isSuccessful) tf.result else emptyList()).map { f ->
+                        val b = f.boundingBox
+                        val eyes = listOfNotNull(f.leftEyeOpenProbability, f.rightEyeOpenProbability).minOrNull()
+                        FaceBox(b.left / rw.toFloat(), b.top / rh.toFloat(), b.right / rw.toFloat(), b.bottom / rh.toFloat(), f.smilingProbability, eyes)
+                    }
+                    onMl(MlResult(labels, objs, fcs, now, System.currentTimeMillis() - t0))
+                } finally {
+                    mlBusy = false
+                    image.close()
+                }
+            }
+        } else {
+            image.close()
+        }
+    }
+
+    private fun buildOverlay(w: Int, h: Int, rowStride: Int, cfg: AssistConfig, rotation: Int): Bitmap {
+        if (overlayPixels.size != w * h) overlayPixels = IntArray(w * h)
+        overlayPixels.fill(0)
+        if (cfg.peaking) {
+            val m = Overlays.focusPeaking(yBuf, w, h, rowStride, 0.5f)
+            for (i in m.indices) if (m[i].toInt() == 1) overlayPixels[i] = 0xFF3DFF7A.toInt()
+        }
+        if (cfg.zebra) {
+            zebraPhase = (zebraPhase + 1) % 8
+            val z = Overlays.zebra(yBuf, w, h, rowStride, cfg.zebraThreshold, zebraPhase)
+            for (i in z.indices) if (z[i].toInt() == 1) overlayPixels[i] = 0xCCFF3B30.toInt()
+        }
+        val bmp = Bitmap.createBitmap(overlayPixels, w, h, Bitmap.Config.ARGB_8888)
+        if (rotation == 0) return bmp
+        val m = android.graphics.Matrix().apply { postRotate(rotation.toFloat()) }
+        return Bitmap.createBitmap(bmp, 0, 0, w, h, m, false)
+    }
+
+    fun close() {
+        labeler.close(); objects.close(); faces.close()
+    }
+}

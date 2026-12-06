@@ -1,0 +1,400 @@
+package com.s25studio.camera.camera
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.ColorSpaceTransform
+import android.hardware.camera2.params.RggbChannelVector
+import android.util.Log
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraEffect
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
+import androidx.camera.core.UseCaseGroup
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.concurrent.futures.await
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import com.s25studio.core.model.AwbMode
+import com.s25studio.core.model.CaptureSettings
+import com.s25studio.core.model.FocusStrategy
+import com.s25studio.core.model.ImageFormat
+import com.s25studio.core.model.LensFacing
+import com.s25studio.core.model.LensInfo
+import com.s25studio.core.model.MeteringMode
+import com.s25studio.core.model.SensorReadout
+import com.s25studio.core.model.WhiteBalance
+import com.s25studio.engine.color.ColorMath
+import com.s25studio.engine.director.SceneClassifier
+import com.s25studio.engine.exposure.ExposureEngine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** Live camera state exposed to the UI and Smart Director. */
+data class CameraState(
+    val bound: Boolean = false,
+    val activeLens: LensInfo? = null,
+    val zoomRatio: Float = 1f,
+    val minZoom: Float = 1f,
+    val maxZoom: Float = 1f,
+    val readout: SensorReadout = SensorReadout(),
+    val afLocked: Boolean = false,
+    val supportsRawJpeg: Boolean = false,
+    val supportsUltraHdr: Boolean = false,
+    val manualActive: Boolean = false,
+    val lookPreviewActive: Boolean = false,
+    val error: String? = null,
+)
+
+/**
+ * Camera Engine. CameraX owns the session lifecycle (preview, still capture, analysis); Camera2
+ * interop applies manual sensor, white-balance and focus controls and reads per-frame metadata.
+ * Every control is gated on the capabilities reported for the bound camera.
+ */
+@OptIn(ExperimentalCamera2Interop::class)
+class CameraController(private val context: Context) {
+    private val TAG = "S25Camera"
+    private val mainExecutor = ContextCompat.getMainExecutor(context)
+    val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+
+    private var provider: ProcessCameraProvider? = null
+    private var camera: Camera? = null
+    private var imageCapture: ImageCapture? = null
+    private var imageAnalysis: ImageAnalysis? = null
+    private var preview: Preview? = null
+    private var lens: LensInfo? = null
+
+    private val _state = MutableStateFlow(CameraState())
+    val state: StateFlow<CameraState> = _state.asStateFlow()
+
+    // Last AWB results, used as the baseline for manual Kelvin white balance.
+    @Volatile private var lastGains: RggbChannelVector? = null
+    @Volatile private var lastTransform: ColorSpaceTransform? = null
+    @Volatile private var lastAppliedFormat: ImageFormat? = null
+
+    private val captureCallback = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+            val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS)
+            val awbMode = result.get(CaptureResult.CONTROL_AWB_MODE)
+            if (gains != null && awbMode != CameraMetadata.CONTROL_AWB_MODE_OFF) {
+                lastGains = gains
+                lastTransform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM)
+            }
+            val cct = gains?.let { SceneClassifier.cctFromAwbGains(it.red, it.blue) }
+            val af = result.get(CaptureResult.CONTROL_AF_STATE)
+            val readout = SensorReadout(
+                iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
+                exposureNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                focusDistanceDiopters = result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+                lensFocalLengthMm = result.get(CaptureResult.LENS_FOCAL_LENGTH),
+                apertureF = result.get(CaptureResult.LENS_APERTURE),
+                awbCct = cct,
+            )
+            val cur = _state.value
+            // Throttle: only publish meaningful changes to avoid recomposition storms.
+            if (readout != cur.readout || (af == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED) != cur.afLocked) {
+                _state.value = cur.copy(readout = readout, afLocked = af == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED)
+            }
+        }
+    }
+
+    suspend fun bind(
+        owner: LifecycleOwner,
+        surfaceProvider: Preview.SurfaceProvider,
+        lensInfo: LensInfo,
+        format: ImageFormat,
+        analyzer: ImageAnalysis.Analyzer?,
+        effect: CameraEffect?,
+    ) {
+        val p = provider ?: ProcessCameraProvider.awaitInstance(context).also { provider = it }
+        p.unbindAll()
+        lens = lensInfo
+        val selector = CameraSelector.Builder()
+            .requireLensFacing(if (lensInfo.facing == LensFacing.FRONT) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK)
+            .addCameraFilter { infos -> infos.filter { Camera2CameraInfo.from(it).cameraId == lensInfo.cameraId }.ifEmpty { infos } }
+            .build()
+
+        val previewBuilder = Preview.Builder()
+        Camera2Interop.Extender(previewBuilder).setSessionCaptureCallback(captureCallback)
+        val pv = previewBuilder.build().also { it.surfaceProvider = surfaceProvider }
+
+        val analysis = analyzer?.let {
+            ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
+                    ResolutionStrategy(android.util.Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
+                .build().also { a -> a.setAnalyzer(cameraExecutor, it) }
+        }
+
+        // Probe output formats for this camera before building ImageCapture.
+        val camInfo = p.availableCameraInfos.firstOrNull { Camera2CameraInfo.from(it).cameraId == lensInfo.cameraId }
+        val capCaps = camInfo?.let { runCatching { ImageCapture.getImageCaptureCapabilities(it) }.getOrNull() }
+        val rawJpeg = capCaps?.supportedOutputFormats?.contains(ImageCapture.OUTPUT_FORMAT_RAW_JPEG) == true
+        val ultraHdr = capCaps?.supportedOutputFormats?.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) == true
+
+        val icBuilder = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setJpegQuality(100)
+        when {
+            format.needsRaw && rawJpeg -> icBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
+            format == ImageFormat.ULTRA_HDR && ultraHdr -> icBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR)
+        }
+        val ic = icBuilder.build()
+
+        val group = UseCaseGroup.Builder().addUseCase(pv).addUseCase(ic)
+        analysis?.let { group.addUseCase(it) }
+        effect?.let { group.addEffect(it) }
+
+        val cam = try {
+            p.bindToLifecycle(owner, selector, group.build())
+        } catch (t: Throwable) {
+            Log.w(TAG, "Bind with all use cases failed, retrying without effect/analysis", t)
+            p.unbindAll()
+            val g2 = UseCaseGroup.Builder().addUseCase(pv).addUseCase(ic).build()
+            _state.value = _state.value.copy(error = "Reduced camera configuration: ${t.message}")
+            p.bindToLifecycle(owner, selector, g2)
+        }
+        camera = cam; imageCapture = ic; imageAnalysis = analysis; preview = pv
+        lastAppliedFormat = format
+        val zoom = cam.cameraInfo.zoomState.value
+        _state.value = _state.value.copy(
+            bound = true, activeLens = lensInfo,
+            zoomRatio = zoom?.zoomRatio ?: 1f, minZoom = zoom?.minZoomRatio ?: 1f, maxZoom = zoom?.maxZoomRatio ?: 1f,
+            supportsRawJpeg = rawJpeg, supportsUltraHdr = ultraHdr, lookPreviewActive = effect != null,
+        )
+    }
+
+    fun unbind() {
+        provider?.unbindAll()
+        camera = null
+        _state.value = _state.value.copy(bound = false)
+    }
+
+    fun needsRebind(format: ImageFormat): Boolean {
+        val last = lastAppliedFormat ?: return true
+        fun cls(f: ImageFormat) = when { f.needsRaw -> 1; f == ImageFormat.ULTRA_HDR -> 2; else -> 0 }
+        return cls(last) != cls(format)
+    }
+
+    fun setZoom(ratio: Float) {
+        val cam = camera ?: return
+        val z = cam.cameraInfo.zoomState.value
+        val r = ratio.coerceIn(z?.minZoomRatio ?: 1f, z?.maxZoomRatio ?: 1f)
+        cam.cameraControl.setZoomRatio(r)
+        _state.value = _state.value.copy(zoomRatio = r)
+    }
+
+    fun setFlash(on: Boolean) {
+        imageCapture?.flashMode = if (on) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+    }
+
+    /** Tap to focus/meter at normalised preview coordinates. */
+    fun focusAt(x: Float, y: Float, metering: MeteringMode) {
+        val cam = camera ?: return
+        val factory = SurfaceOrientedMeteringPointFactory(1f, 1f)
+        val size = if (metering == MeteringMode.SPOT) 0.05f else 0.15f
+        val point = factory.createPoint(x, y, size)
+        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB)
+            .setAutoCancelDuration(5, java.util.concurrent.TimeUnit.SECONDS).build()
+        cam.cameraControl.startFocusAndMetering(action)
+    }
+
+    /**
+     * Apply capture settings. Manual exposure/WB/focus are only used when the bound lens reports the
+     * corresponding capability; otherwise the closest automatic behaviour is used.
+     */
+    suspend fun apply(s: CaptureSettings) {
+        val cam = camera ?: return
+        val l = lens ?: return
+        val c2 = Camera2CameraControl.from(cam.cameraControl)
+        val b = CaptureRequestOptions.Builder()
+        var manual = false
+
+        // ---- Exposure ----
+        if (s.iso != null && s.shutterNs != null && l.supportsManualSensor) {
+            manual = true
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, l.isoRange!!.clamp(s.iso!!))
+            val t = l.exposureTimeRangeNs!!.clamp(s.shutterNs!!)
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, t)
+            // Frame duration must be at least the exposure time.
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(t, 33_333_333L))
+        } else {
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+        }
+
+        // ---- White balance ----
+        when (val wb = s.whiteBalance) {
+            WhiteBalance.Auto -> b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
+            is WhiteBalance.Preset -> b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, awbConst(if (wb.mode in l.awbModes) wb.mode else AwbMode.AUTO))
+            is WhiteBalance.Kelvin -> applyKelvin(b, wb, l)
+        }
+
+        // ---- Focus ----
+        when (val f = s.focus) {
+            is FocusStrategy.Manual -> if (l.supportsManualFocus) manualFocus(b, f.diopters.coerceIn(0f, l.minFocusDistanceDiopters))
+            FocusStrategy.Infinity -> if (l.supportsManualFocus) manualFocus(b, 0f)
+            FocusStrategy.Hyperfocal -> if (l.supportsManualFocus) manualFocus(b, l.hyperfocalDistanceDiopters)
+            FocusStrategy.Continuous, FocusStrategy.SubjectTracking ->
+                b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+            FocusStrategy.Single -> b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
+        }
+
+        // ---- Processing quality ----
+        if (s.noiseReductionHighQuality && CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY in l.noiseReductionModes) {
+            b.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+        }
+        if (l.opticalStabilization) {
+            b.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                if (s.stabilization) CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON else CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+        }
+
+        runCatching { c2.setCaptureRequestOptions(b.build()).await() }.onFailure { Log.w(TAG, "apply options failed", it) }
+
+        if (!manual) {
+            val idx = ExposureEngine.evToCompensationIndex(s.exposureCompensationEv, l)
+            if (l.exposureCompensationRange.upper > l.exposureCompensationRange.lower) {
+                runCatching { cam.cameraControl.setExposureCompensationIndex(idx).await() }
+            }
+        }
+        setFlash(s.flash)
+        if (s.metering == MeteringMode.MATRIX) cam.cameraControl.cancelFocusAndMetering()
+        else focusAt(0.5f, 0.5f, s.metering)
+        if (s.zoomRatio != _state.value.zoomRatio) setZoom(s.zoomRatio)
+        _state.value = _state.value.copy(manualActive = manual)
+    }
+
+    private fun manualFocus(b: CaptureRequestOptions.Builder, diopters: Float) {
+        b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+        b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, diopters)
+    }
+
+    /**
+     * Kelvin white balance. With MANUAL_POST_PROCESSING, AWB is turned off and the last AWB gains are
+     * re-scaled toward the requested temperature (approximation: the scaling uses sRGB-space white
+     * points, not the sensor's calibrated spectral response). Otherwise the nearest AWB preset is used.
+     */
+    private fun applyKelvin(b: CaptureRequestOptions.Builder, wb: WhiteBalance.Kelvin, l: LensInfo) {
+        val gains = lastGains; val xf = lastTransform
+        if (l.supportsManualPostProcessing && gains != null && xf != null) {
+            val curK = SceneClassifier.cctFromAwbGains(gains.red, gains.blue)
+            val cur = ColorMath.whiteBalanceGains(curK.toFloat())
+            val tgt = ColorMath.whiteBalanceGains(wb.kelvin.toFloat(), wb.tint.toFloat())
+            val r = gains.red * tgt[0] / cur[0]
+            val bl = gains.blue * tgt[2] / cur[2]
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_OFF)
+            b.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
+            b.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_GAINS, RggbChannelVector(r, gains.greenEven, gains.greenOdd, bl))
+            b.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_TRANSFORM, xf)
+        } else {
+            val preset = nearestAwbPreset(wb.kelvin, l)
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, awbConst(preset))
+        }
+    }
+
+    private fun nearestAwbPreset(k: Int, l: LensInfo): AwbMode {
+        val table = listOf(AwbMode.INCANDESCENT to 2850, AwbMode.WARM_FLUORESCENT to 3000, AwbMode.FLUORESCENT to 4200,
+            AwbMode.DAYLIGHT to 5500, AwbMode.CLOUDY_DAYLIGHT to 6500, AwbMode.SHADE to 7500, AwbMode.TWILIGHT to 9000)
+        return table.filter { it.first in l.awbModes }.minByOrNull { kotlin.math.abs(it.second - k) }?.first ?: AwbMode.AUTO
+    }
+
+    private fun awbConst(m: AwbMode) = when (m) {
+        AwbMode.OFF -> CameraMetadata.CONTROL_AWB_MODE_OFF; AwbMode.AUTO -> CameraMetadata.CONTROL_AWB_MODE_AUTO
+        AwbMode.INCANDESCENT -> CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT; AwbMode.FLUORESCENT -> CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT
+        AwbMode.WARM_FLUORESCENT -> CameraMetadata.CONTROL_AWB_MODE_WARM_FLUORESCENT; AwbMode.DAYLIGHT -> CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT
+        AwbMode.CLOUDY_DAYLIGHT -> CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT; AwbMode.TWILIGHT -> CameraMetadata.CONTROL_AWB_MODE_TWILIGHT
+        AwbMode.SHADE -> CameraMetadata.CONTROL_AWB_MODE_SHADE
+    }
+
+    /** Lock AE/AWB at their current values (used during multi-frame stacks). */
+    suspend fun lockAutoExposure(lock: Boolean) {
+        val cam = camera ?: return
+        val b = CaptureRequestOptions.Builder()
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, lock)
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, lock)
+        runCatching { Camera2CameraControl.from(cam.cameraControl).addCaptureRequestOptions(b.build()).await() }
+    }
+
+    /** Set a temporary manual exposure for one bracket frame (keeps other options). */
+    suspend fun setExposureOverride(iso: Int, shutterNs: Long) {
+        val cam = camera ?: return
+        val l = lens ?: return
+        if (!l.supportsManualSensor) return
+        val t = l.exposureTimeRangeNs!!.clamp(shutterNs)
+        val b = CaptureRequestOptions.Builder()
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+            .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, l.isoRange!!.clamp(iso))
+            .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, t)
+            .setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(t, 33_333_333L))
+        runCatching { Camera2CameraControl.from(cam.cameraControl).addCaptureRequestOptions(b.build()).await() }
+    }
+
+    /** Set exposure compensation in EV (auto-exposure path for bracketing without manual sensor). */
+    suspend fun setEv(ev: Float) {
+        val cam = camera ?: return
+        val l = lens ?: return
+        runCatching { cam.cameraControl.setExposureCompensationIndex(ExposureEngine.evToCompensationIndex(ev, l)).await() }
+    }
+
+    /** Capture a JPEG to a file (CameraX writes EXIF incl. orientation). */
+    suspend fun captureJpegToFile(file: File): File {
+        val ic = imageCapture ?: error("Camera not ready")
+        return suspendCancellableCoroutine { cont ->
+            ic.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), cameraExecutor, object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) { if (cont.isActive) cont.resume(file) }
+                override fun onError(exception: ImageCaptureException) { if (cont.isActive) cont.resumeWithException(exception) }
+            })
+        }
+    }
+
+    /**
+     * RAW + JPEG capture: DNG goes straight to MediaStore (CameraX writes the DNG with its metadata),
+     * JPEG to [jpegFile] for look processing. Returns the DNG uri, or null if RAW was not produced.
+     */
+    @SuppressLint("RestrictedApi")
+    suspend fun captureRawAndJpeg(rawOptions: ImageCapture.OutputFileOptions, jpegFile: File): android.net.Uri? {
+        val ic = imageCapture ?: error("Camera not ready")
+        var rawUri: android.net.Uri? = null
+        var remaining = 2
+        return suspendCancellableCoroutine { cont ->
+            ic.takePicture(rawOptions, ImageCapture.OutputFileOptions.Builder(jpegFile).build(), cameraExecutor, object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    val uri = output.savedUri
+                    if (uri != null && uri.scheme == "content") rawUri = uri
+                    remaining--
+                    if (remaining == 0 && cont.isActive) cont.resume(rawUri)
+                }
+                override fun onError(exception: ImageCaptureException) { if (cont.isActive) cont.resumeWithException(exception) }
+            })
+        }
+    }
+
+    fun shutdown() {
+        provider?.unbindAll()
+        cameraExecutor.shutdown()
+    }
+}

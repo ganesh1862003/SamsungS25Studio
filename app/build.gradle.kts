@@ -1,0 +1,139 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+    id("com.google.devtools.ksp")
+}
+
+// Release signing comes from environment variables (CI secrets) or keystore.properties (local).
+// Nothing secret is committed to the repository.
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingValue(key: String, env: String): String? = keystoreProps.getProperty(key) ?: System.getenv(env)
+val releaseStoreFile = signingValue("storeFile", "S25_KEYSTORE_PATH")
+val hasReleaseSigning = releaseStoreFile != null && file(releaseStoreFile).exists()
+
+android {
+    namespace = "com.s25studio.camera"
+    compileSdk = Versions.COMPILE_SDK
+
+    defaultConfig {
+        applicationId = "com.s25studio.camera"
+        minSdk = Versions.MIN_SDK
+        targetSdk = Versions.TARGET_SDK
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
+        versionName = "0.9.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        vectorDrawables { useSupportLibrary = true }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = signingValue("storePassword", "S25_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "S25_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "S25_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    packaging {
+        resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/LICENSE*", "META-INF/NOTICE*")
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+dependencies {
+    implementation(project(":core:model"))
+    implementation(project(":engine:exposure"))
+    implementation(project(":engine:color"))
+    implementation(project(":engine:imaging"))
+    implementation(project(":engine:preset"))
+    implementation(project(":engine:director"))
+
+    implementation("androidx.core:core-ktx:${Versions.CORE_KTX}")
+    implementation("androidx.activity:activity-compose:${Versions.ACTIVITY_COMPOSE}")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:${Versions.LIFECYCLE}")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:${Versions.LIFECYCLE}")
+    implementation("androidx.lifecycle:lifecycle-process:${Versions.LIFECYCLE}")
+    implementation("androidx.navigation:navigation-compose:${Versions.NAVIGATION}")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:${Versions.COROUTINES}")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:${Versions.SERIALIZATION}")
+
+    implementation(platform("androidx.compose:compose-bom:${Versions.COMPOSE_BOM}"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+
+    implementation("androidx.camera:camera-core:${Versions.CAMERAX}")
+    implementation("androidx.camera:camera-camera2:${Versions.CAMERAX}")
+    implementation("androidx.camera:camera-lifecycle:${Versions.CAMERAX}")
+    implementation("androidx.camera:camera-view:${Versions.CAMERAX}")
+    implementation("androidx.camera:camera-extensions:${Versions.CAMERAX}")
+    implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
+
+    implementation("androidx.room:room-runtime:${Versions.ROOM}")
+    implementation("androidx.room:room-ktx:${Versions.ROOM}")
+    ksp("androidx.room:room-compiler:${Versions.ROOM}")
+    implementation("androidx.datastore:datastore-preferences:${Versions.DATASTORE}")
+    implementation("androidx.work:work-runtime-ktx:${Versions.WORK}")
+    implementation("androidx.exifinterface:exifinterface:${Versions.EXIF}")
+
+    // On-device ML (bundled models: no network needed, nothing leaves the device).
+    implementation("com.google.mlkit:image-labeling:${Versions.MLKIT_LABELING}")
+    implementation("com.google.mlkit:object-detection:${Versions.MLKIT_OBJECTS}")
+    implementation("com.google.mlkit:face-detection:${Versions.MLKIT_FACE}")
+    implementation("com.google.mlkit:segmentation-selfie:${Versions.MLKIT_SELFIE_SEG}")
+
+    testImplementation("junit:junit:${Versions.JUNIT}")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${Versions.COROUTINES}")
+    androidTestImplementation("androidx.test.ext:junit:${Versions.ANDROIDX_TEST_EXT}")
+    androidTestImplementation("androidx.test:runner:${Versions.ANDROIDX_TEST_RUNNER}")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.espresso:espresso-core:${Versions.ESPRESSO}")
+    androidTestImplementation(platform("androidx.compose:compose-bom:${Versions.COMPOSE_BOM}"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}

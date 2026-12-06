@@ -1,0 +1,306 @@
+package com.s25studio.camera.processing
+
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.camera.core.ImageCapture
+import com.s25studio.camera.camera.CameraController
+import com.s25studio.camera.camera.MotionSensor
+import com.s25studio.camera.data.MediaRepository
+import com.s25studio.camera.data.PhotoDao
+import com.s25studio.camera.data.PhotoEntity
+import com.s25studio.core.model.CameraMode
+import com.s25studio.core.model.CaptureSettings
+import com.s25studio.core.model.DriveMode
+import com.s25studio.core.model.ImageFormat
+import com.s25studio.core.model.LensInfo
+import com.s25studio.core.model.LookId
+import com.s25studio.engine.exposure.ExposureEngine
+import com.s25studio.engine.imaging.ArgbImage
+import com.s25studio.engine.imaging.Detail
+import com.s25studio.engine.imaging.EditRecipe
+import com.s25studio.engine.imaging.EditRenderer
+import com.s25studio.engine.imaging.computational.HdrFusion
+import com.s25studio.engine.imaging.computational.Panorama
+import com.s25studio.engine.imaging.computational.Stacker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.abs
+
+data class CaptureMeta(
+    val mode: CameraMode,
+    val presetId: String?,
+    val summary: String,
+    val stripLocation: Boolean,
+    val keepOriginal: Boolean,
+    val jpegQuality: Int,
+)
+
+sealed interface CaptureProgress {
+    data class Countdown(val secondsLeft: Int) : CaptureProgress
+    data class Frames(val done: Int, val total: Int, val label: String) : CaptureProgress
+    data class Processing(val label: String) : CaptureProgress
+}
+
+data class CaptureOutcome(val photoIds: List<Long>, val message: String)
+
+/**
+ * Orchestrates drive modes (single, timer, burst, bracket, interval, HDR, night and long-exposure
+ * stacks) and turns captured frames into saved, non-destructively editable photos.
+ */
+class CapturePipeline(
+    private val camera: CameraController,
+    private val media: MediaRepository,
+    private val photos: PhotoDao,
+    private val motion: MotionSensor,
+) {
+    private val renderer = EditRenderer()
+
+    suspend fun capture(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
+        if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
+            for (i in s.timerSeconds downTo 1) { progress(CaptureProgress.Countdown(i)); delay(1000) }
+        }
+        return when (s.drive) {
+            DriveMode.SINGLE, DriveMode.TIMER -> single(s, meta)
+            DriveMode.BURST -> burst(s, meta, progress)
+            DriveMode.BRACKET -> bracket(s, lens, meta, progress, fuse = false)
+            DriveMode.HDR_STACK -> bracket(s.copy(bracketEvs = listOf(-2f, 0f, 2f)), lens, meta, progress, fuse = true)
+            DriveMode.NIGHT_STACK -> stack(s, lens, meta, progress, Stacker.Mode.DENOISE)
+            DriveMode.LONG_EXPOSURE_STACK -> longExposure(s, lens, meta, progress)
+            DriveMode.INTERVAL -> interval(s, meta, progress)
+        }
+    }
+
+    private suspend fun single(s: CaptureSettings, meta: CaptureMeta): CaptureOutcome {
+        val base = media.newBaseName()
+        val jpeg = File(media.tempDir(), "$base.jpg")
+        var rawUri: Uri? = null
+        if (s.format.needsRaw && camera.state.value.supportsRawJpeg) {
+            val rawOpts = ImageCapture.OutputFileOptions.Builder(
+                media.context().contentResolver, MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                media.mediaStoreValues("$base.dng", "image/x-adobe-dng"),
+            ).build()
+            rawUri = camera.captureRawAndJpeg(rawOpts, jpeg)
+        } else {
+            camera.captureJpegToFile(jpeg)
+        }
+        val id = processAndSave(jpeg.readBytes(), base, s.look, s.lookIntensity, meta, rawUri, passthrough = s.format == ImageFormat.ULTRA_HDR)
+        jpeg.delete()
+        val msg = if (s.format.needsRaw && rawUri == null) "Saved JPEG (RAW not supported by this camera configuration)" else if (rawUri != null) "Saved RAW + JPEG" else "Saved"
+        return CaptureOutcome(listOf(id), msg)
+    }
+
+    private suspend fun burst(s: CaptureSettings, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
+        val n = s.burstCount.coerceIn(2, 30)
+        val files = mutableListOf<Pair<String, File>>()
+        for (i in 0 until n) {
+            progress(CaptureProgress.Frames(i, n, "Burst"))
+            val base = media.newBaseName("S25B")
+            val f = File(media.tempDir(), "$base.jpg")
+            camera.captureJpegToFile(f)
+            files += base to f
+        }
+        progress(CaptureProgress.Processing("Saving burst"))
+        val ids = files.map { (base, f) -> processAndSave(f.readBytes(), base, s.look, s.lookIntensity, meta, null).also { f.delete() } }
+        return CaptureOutcome(ids, "Saved $n burst frames")
+    }
+
+    private suspend fun bracket(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, fuse: Boolean): CaptureOutcome {
+        val evs = s.bracketEvs.ifEmpty { listOf(-2f, 0f, 2f) }
+        val readout = camera.state.value.readout
+        val baseIso = s.iso ?: readout.iso
+        val baseT = s.shutterNs ?: readout.exposureNs
+        val manual = lens.supportsManualSensor && baseIso != null && baseT != null
+        val frames = mutableListOf<Pair<String, ByteArray>>()
+        try {
+            evs.forEachIndexed { i, ev ->
+                progress(CaptureProgress.Frames(i, evs.size, if (fuse) "HDR bracket" else "Bracket %+.1f EV".format(ev)))
+                if (manual) {
+                    val t = ExposureEngine.bracketShutters(baseT!!, listOf(ev), lens).first()
+                    camera.setExposureOverride(baseIso!!, t)
+                } else camera.setEv(s.exposureCompensationEv + ev)
+                delay(350) // allow the new exposure to reach the sensor pipeline
+                val base = media.newBaseName("S25BR")
+                val f = File(media.tempDir(), "$base.jpg")
+                camera.captureJpegToFile(f)
+                frames += base to f.readBytes(); f.delete()
+            }
+        } finally {
+            camera.apply(s)
+        }
+        if (!fuse) {
+            progress(CaptureProgress.Processing("Saving bracket"))
+            val ids = frames.map { (b, bytes) -> processAndSave(bytes, b, s.look, s.lookIntensity, meta, null) }
+            return CaptureOutcome(ids, "Saved ${ids.size} bracketed frames" + if (!manual) " (exposure compensation bracketing)" else "")
+        }
+        progress(CaptureProgress.Processing("Fusing HDR"))
+        val fused = withContext(Dispatchers.Default) {
+            val imgs = frames.map { BitmapIO.toArgb(BitmapIO.decodeUpright(it.second, 4096)) }
+            HdrFusion.fuse(imgs)
+        }
+        val id = saveProcessed(fused, frames[frames.size / 2].second, media.newBaseName("S25HDR"), s.look, s.lookIntensity, meta, Detail(), "HDR fusion of ${frames.size} frames")
+        return CaptureOutcome(listOf(id), "HDR fused from ${frames.size} exposures")
+    }
+
+    private suspend fun stack(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, mode: Stacker.Mode, align: Boolean = true): CaptureOutcome {
+        val n = s.stackFrames.coerceIn(2, 16)
+        val stacker = Stacker(mode, align = align, noiseSigma = 0.03f)
+        var firstBytes: ByteArray? = null
+        camera.lockAutoExposure(true)
+        try {
+            for (i in 0 until n) {
+                progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Night stack"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN -> "Light trails" }))
+                val f = File(media.tempDir(), "stack_$i.jpg")
+                camera.captureJpegToFile(f)
+                val bytes = f.readBytes(); f.delete()
+                if (firstBytes == null) firstBytes = bytes
+                withContext(Dispatchers.Default) { stacker.add(BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096))) }
+            }
+        } finally {
+            camera.lockAutoExposure(false)
+        }
+        progress(CaptureProgress.Processing("Merging ${stacker.frames} frames"))
+        val result = withContext(Dispatchers.Default) { stacker.result() }
+        val detail = if (mode == Stacker.Mode.DENOISE) Detail(sharpening = 0.25f, noiseReduction = 0.1f, colorNoiseReduction = 0.3f) else Detail()
+        val note = "${mode.name.lowercase()} stack of ${stacker.frames} frames"
+        val id = saveProcessed(result, firstBytes!!, media.newBaseName("S25ST"), s.look, s.lookIntensity, meta, detail, note)
+        return CaptureOutcome(listOf(id), "Merged ${stacker.frames} frames" + if (mode == Stacker.Mode.DENOISE) " (~%.1fx less noise)".format(stacker.expectedNoiseReduction) else "")
+    }
+
+    private suspend fun longExposure(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
+        val requested = s.shutterNs
+        val maxHw = lens.maxExposureNs ?: 0L
+        if (requested != null && lens.supportsManualSensor && requested <= maxHw && s.iso != null) {
+            // Native long exposure from the sensor.
+            progress(CaptureProgress.Processing("Exposing for ${com.s25studio.core.model.ShutterFormat.format(requested)}"))
+            return single(s, meta).copy(message = "Native ${com.s25studio.core.model.ShutterFormat.format(requested)} exposure")
+        }
+        if (meta.mode == CameraMode.ASTRO) return stack(s, lens, meta, progress, Stacker.Mode.DENOISE)
+        val out = stack(s.copy(stackFrames = s.stackFrames.coerceAtLeast(8)), lens, meta, progress, Stacker.Mode.LONG_EXPOSURE)
+        return out.copy(message = "Simulated long exposure by averaging frames (sensor limit ${com.s25studio.core.model.ShutterFormat.format(maxHw.coerceAtLeast(1))})")
+    }
+
+    private suspend fun interval(s: CaptureSettings, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
+        val n = s.intervalCount.coerceIn(2, 999)
+        val ids = mutableListOf<Long>()
+        val trails = if (meta.presetId == "astro.startrails") Stacker(Stacker.Mode.LIGHTEN, align = false) else null
+        var first: ByteArray? = null
+        for (i in 0 until n) {
+            progress(CaptureProgress.Frames(i, n, "Interval"))
+            val base = media.newBaseName("S25I")
+            val f = File(media.tempDir(), "$base.jpg")
+            camera.captureJpegToFile(f)
+            val bytes = f.readBytes(); f.delete()
+            if (first == null) first = bytes
+            ids += processAndSave(bytes, base, s.look, s.lookIntensity, meta, null)
+            trails?.let { st -> withContext(Dispatchers.Default) { st.add(BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096))) } }
+            if (i < n - 1) delay(s.intervalSeconds * 1000L)
+        }
+        trails?.let { st ->
+            progress(CaptureProgress.Processing("Compositing star trails"))
+            ids += saveProcessed(withContext(Dispatchers.Default) { st.result() }, first!!, media.newBaseName("S25TR"), s.look, s.lookIntensity, meta, Detail(), "Lighten composite of $n frames")
+        }
+        return CaptureOutcome(ids, "Captured $n interval frames")
+    }
+
+    // ---------------- Panorama ----------------
+
+    private var panoFrames = mutableListOf<Panorama.Frame>()
+    private var panoFirstBytes: ByteArray? = null
+    private var panoLastYaw = 0f
+
+    fun panoramaActive() = panoFrames.isNotEmpty()
+
+    suspend fun panoramaStart() {
+        panoFrames = mutableListOf(); panoFirstBytes = null
+        motion.resetYaw(); panoLastYaw = 0f
+        camera.lockAutoExposure(true)
+        panoramaCaptureFrame()
+    }
+
+    /** Called repeatedly by the UI while panning; captures when the phone has rotated far enough. */
+    suspend fun panoramaTick(hfovRad: Float): Boolean {
+        val yaw = motion.yawRad
+        if (abs(yaw - panoLastYaw) >= hfovRad * 0.55f && panoFrames.size < 10) {
+            panoramaCaptureFrame(); panoLastYaw = yaw; return true
+        }
+        return false
+    }
+
+    private suspend fun panoramaCaptureFrame() {
+        val f = File(media.tempDir(), "pano_${panoFrames.size}.jpg")
+        camera.captureJpegToFile(f)
+        val bytes = f.readBytes(); f.delete()
+        if (panoFirstBytes == null) panoFirstBytes = bytes
+        val img = withContext(Dispatchers.Default) { BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 1800)) }
+        // Panning right produces negative gyro rate around the vertical axis.
+        panoFrames += Panorama.Frame(img, -motion.yawRad)
+    }
+
+    suspend fun panoramaFinish(hfovRad: Float, s: CaptureSettings, meta: CaptureMeta): CaptureOutcome {
+        camera.lockAutoExposure(false)
+        val frames = panoFrames.toList(); panoFrames = mutableListOf()
+        if (frames.size < 2) return CaptureOutcome(emptyList(), "Panorama needs at least 2 frames; pan slowly sideways")
+        val pano = withContext(Dispatchers.Default) { Panorama.stitch(frames, hfovRad) }
+        val id = saveProcessed(pano, panoFirstBytes!!, media.newBaseName("S25PANO"), s.look, s.lookIntensity, meta, Detail(), "Panorama of ${frames.size} frames")
+        return CaptureOutcome(listOf(id), "Panorama stitched from ${frames.size} frames")
+    }
+
+    // ---------------- Saving ----------------
+
+    private suspend fun processAndSave(bytes: ByteArray, base: String, look: LookId, intensity: Float, meta: CaptureMeta, rawUri: Uri?, passthrough: Boolean = false): Long =
+        withContext(Dispatchers.Default) {
+            val original = if (meta.keepOriginal) media.storeOriginal(base, bytes) else null
+            val recipe = EditRecipe(look = look, lookIntensity = intensity)
+            val outBytes: ByteArray
+            val w: Int; val h: Int
+            if (passthrough || look == LookId.NONE) {
+                // Ultra HDR / no look: keep the camera's encoded file untouched (no recompression).
+                outBytes = bytes
+                val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, b)
+                w = b.outWidth; h = b.outHeight
+                return@withContext insert(base, outBytes, bytes, original, rawUri, w, h, look, recipe, meta, rewriteExif = false)
+            }
+            val img = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes))
+            val rendered = renderer.render(EditRenderer.Inputs(img), recipe)
+            val bmp = BitmapIO.toBitmap(rendered)
+            outBytes = BitmapIO.encodeJpeg(bmp, meta.jpegQuality)
+            w = bmp.width; h = bmp.height
+            bmp.recycle()
+            insert(base, outBytes, bytes, original, rawUri, w, h, look, recipe, meta, rewriteExif = true)
+        }
+
+    private suspend fun saveProcessed(img: ArgbImage, exifSource: ByteArray, base: String, look: LookId, intensity: Float, meta: CaptureMeta, detail: Detail, note: String): Long =
+        withContext(Dispatchers.Default) {
+            val recipe = EditRecipe(look = look, lookIntensity = intensity, detail = detail)
+            val rendered = renderer.render(EditRenderer.Inputs(img), recipe)
+            val bmp = BitmapIO.toBitmap(rendered)
+            val outBytes = BitmapIO.encodeJpeg(bmp, meta.jpegQuality)
+            // The merged result becomes the "original" for later re-editing (recipe re-applies only the look).
+            val originalBytes = BitmapIO.encodeJpeg(BitmapIO.toBitmap(img), 97)
+            val original = if (meta.keepOriginal) media.storeOriginal(base, originalBytes) else null
+            val id = insert(base, outBytes, exifSource, original, null, bmp.width, bmp.height, look, recipe.copy(detail = Detail()), meta.copy(summary = meta.summary + " · " + note), rewriteExif = true)
+            bmp.recycle()
+            id
+        }
+
+    private suspend fun insert(base: String, outBytes: ByteArray, exifSource: ByteArray, original: File?, rawUri: Uri?, w: Int, h: Int,
+                               look: LookId, recipe: EditRecipe, meta: CaptureMeta, rewriteExif: Boolean): Long {
+        val tmp = File(media.tempDir(), "$base.out.jpg")
+        tmp.writeBytes(outBytes)
+        if (rewriteExif) BitmapIO.copyExif(exifSource, tmp, meta.stripLocation, "S25 Camera Studio", "${look.code} ${meta.mode.title}")
+        val uri = media.saveFile("$base.jpg", "image/jpeg", tmp)
+        tmp.delete()
+        return photos.insert(PhotoEntity(
+            displayUri = uri.toString(), originalPath = original?.absolutePath, rawUri = rawUri?.toString(),
+            createdAt = System.currentTimeMillis(), width = w, height = h, mode = meta.mode.name, presetId = meta.presetId,
+            look = look.name, recipeJson = recipe.toJson(), summary = meta.summary,
+        ))
+    }
+
+    @Suppress("unused")
+    private fun Bitmap.sizeLabel() = "${width}x$height"
+}

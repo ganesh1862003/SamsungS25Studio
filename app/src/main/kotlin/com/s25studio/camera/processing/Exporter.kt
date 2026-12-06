@@ -1,0 +1,88 @@
+package com.s25studio.camera.processing
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.Segmentation
+import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import com.s25studio.camera.data.MediaRepository
+import com.s25studio.camera.data.PhotoEntity
+import com.s25studio.engine.imaging.EditRecipe
+import com.s25studio.engine.imaging.EditRenderer
+import com.s25studio.engine.imaging.ExportFormat
+import com.s25studio.engine.imaging.ExportOptions
+import com.s25studio.engine.imaging.ExportPlanner
+import com.s25studio.engine.imaging.FloatPlane
+import com.s25studio.engine.imaging.GeometryOps
+import com.s25studio.engine.imaging.Px
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteOrder
+
+/** Export Engine: renders the non-destructive recipe at full resolution and writes the requested format. */
+class Exporter(private val context: Context, private val media: MediaRepository) {
+    private val renderer = EditRenderer()
+
+    data class Result(val uri: Uri, val width: Int, val height: Int, val passthrough: Boolean, val bytes: Long)
+
+    fun sourceBytes(photo: PhotoEntity): ByteArray =
+        photo.originalPath?.let { p -> File(p).takeIf { it.exists() }?.readBytes() } ?: BitmapIO.readAll(context, Uri.parse(photo.displayUri))
+
+    suspend fun export(photo: PhotoEntity, recipe: EditRecipe, opts: ExportOptions, subjectMask: FloatPlane? = null): Result = withContext(Dispatchers.Default) {
+        val base = media.newBaseName("S25EX")
+        if (opts.format == ExportFormat.DNG) {
+            val raw = photo.rawUri ?: error("This photo has no RAW file")
+            val bytes = BitmapIO.readAll(context, Uri.parse(raw))
+            val uri = media.saveImage("$base.dng", ExportFormat.DNG.mime) { it.write(bytes) }
+            return@withContext Result(uri, photo.width, photo.height, true, bytes.size.toLong())
+        }
+        val src = sourceBytes(photo)
+        val plan = ExportPlanner.plan(photo.width, photo.height, recipe, opts, srcIsJpeg = true)
+        if (plan.passthrough && photo.originalPath != null) {
+            val uri = media.saveImage("$base.jpg", "image/jpeg") { it.write(src) }
+            return@withContext Result(uri, photo.width, photo.height, true, src.size.toLong())
+        }
+        val img = BitmapIO.toArgb(BitmapIO.decodeUpright(src))
+        var out = renderer.render(EditRenderer.Inputs(img, subjectMask), recipe)
+        if (!plan.crop.isFull) out = GeometryOps.crop(out, plan.crop)
+        var bmp = BitmapIO.toBitmap(out)
+        if (bmp.width != plan.outWidth || bmp.height != plan.outHeight) {
+            bmp = Bitmap.createScaledBitmap(bmp, plan.outWidth.coerceAtLeast(1), plan.outHeight.coerceAtLeast(1), true)
+        }
+        val (bytes, mime, ext) = when (opts.format) {
+            ExportFormat.PNG -> Triple(BitmapIO.encodePng(bmp), "image/png", "png")
+            else -> Triple(BitmapIO.encodeJpeg(bmp, opts.quality), "image/jpeg", "jpg")
+        }
+        val tmp = File(media.tempDir(), "$base.$ext").apply { writeBytes(bytes) }
+        if (opts.keepMetadata && ext == "jpg") BitmapIO.copyExif(src, tmp, opts.stripLocation, "S25 Camera Studio", "Edited: ${recipe.look.code}")
+        val uri = media.saveFile("$base.$ext", mime, tmp)
+        val len = tmp.length(); tmp.delete()
+        Result(uri, bmp.width, bmp.height, false, len)
+    }
+}
+
+/**
+ * On-device person segmentation (ML Kit selfie segmenter, bundled model) used for Subject and
+ * Background masks in the editor. Works for people; other subjects need a manual mask.
+ */
+class SubjectSegmenter {
+    private val seg = Segmentation.getClient(SelfieSegmenterOptions.Builder().setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build())
+
+    suspend fun segment(bmp: Bitmap): FloatPlane? = withContext(Dispatchers.Default) {
+        val small = BitmapIO.scaleToLongEdge(bmp, 512)
+        val mask = runCatching { Tasks.await(seg.process(InputImage.fromBitmap(small, 0))) }.getOrNull() ?: return@withContext null
+        val buf = mask.buffer.order(ByteOrder.nativeOrder())
+        buf.rewind()
+        val w = mask.width; val h = mask.height
+        val data = FloatArray(w * h) { buf.float }
+        FloatPlane(w, h, data).takeIf { p -> p.data.any { it > 0.5f } }
+    }
+
+    fun close() = seg.close()
+}
+
+@Suppress("unused")
+private fun lumaOf(p: Int) = Px.luma(p)
