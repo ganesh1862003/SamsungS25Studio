@@ -18,11 +18,11 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 |---|---|---|
 | `ModeCompatibilityTest` | 4 | Mode availability and fallbacks on a capable and a basic synthetic device; focal-length roles |
 | `CompatibilityReportTest` | 2 | Report lists every camera and mode, and explains missing features |
-| `ExposureEngineTest` | 11 | EV maths, solver limits, astro NPF/500, snapping, bracketing, shake blur |
-| `ColorPipelineTest` | 13 | Oklab round trip, CCT/Planckian locus, CAT02, neutral identity, look direction, skin protection, LUT tetrahedral accuracy, .cube round trip |
-| `ImagingTest` | 16 | Frame statistics, zebra/peaking, recipe JSON, geometry and auto-zoom, tilt estimate, masks, healing, dehaze, HDR fusion, stacking, MTB alignment, panorama, export planning |
-| `PresetTest` | 9 | 60 presets valid, 5 per genre, lighting adaptation, lens choice, manager operations, JSON and QR round trips |
-| `SmartDirectorTest` | 8 | Scene classification, lighting inference, recommendations with reasons, hysteresis, manual locks respected |
+| `ExposureEngineTest` | 11 | Sunny-16 check, bright/dim/tripod-night solutions, subject-motion shutter cap, ISO limit with under-exposure report, astro shutter rule, hardware clamping, EV index, bracketing, snapping |
+| `ColorPipelineTest` | 13 | Oklab round trip, neutral identity, neutrals stay neutral in every look, monotonic tone curves, exposure and temperature direction, skin protection, sky chroma in VIB, zero intensity, output range, LUT matches pipeline, .cube round trip, Planckian CCT locus |
+| `ImagingTest` | 16 | Frame statistics (incl. rotated luma), blur, neutral recipe identity, effects, banded vs single-pass detail, masks, geometry, healing, alignment, stacking noise reduction, HDR dynamic range, panorama stitching, export planning, recipe JSON, overlays |
+| `PresetTest` | 9 | Library valid and covers all 12 genres, every preset resolves on both test devices under every lighting, portrait adaptation, birds shutter, honest fallback on a basic device, zero intensity, optical vs digital lens choice, manager operations, QR round trip |
+| `SmartDirectorTest` | 8 | Food under tungsten, backlit portrait, night noise/shake warnings, hysteresis, manual locks respected, horizon tip, CCT estimate, no false claims without ML labels |
 
 ## Instrumented tests (emulator)
 
