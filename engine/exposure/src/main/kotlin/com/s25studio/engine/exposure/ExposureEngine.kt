@@ -1,0 +1,188 @@
+package com.s25studio.engine.exposure
+
+import com.s25studio.core.model.LensInfo
+import kotlin.math.abs
+import kotlin.math.log2
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.round
+
+/** Constraints that shape an exposure solution. */
+data class ExposureIntent(
+    /** Longest shutter allowed by subject motion (s); null = no subject-motion limit. */
+    val maxShutterForSubjectS: Double? = null,
+    /** Highest ISO the user/preset tolerates. */
+    val maxIso: Int = 3200,
+    /** Prefer lowest ISO even at slower shutter (e.g. tripod). */
+    val tripod: Boolean = false,
+    /** Exposure compensation applied on top of the metered value. */
+    val compensationEv: Double = 0.0,
+    /** Handheld stability multiplier: 1.0 = classic 1/focal rule; OIS gives ~3 stops (8x). */
+    val stabilizationFactor: Double = 1.0,
+)
+
+data class ExposureSolution(
+    val iso: Int,
+    val shutterNs: Long,
+    val ev100: Double,
+    /** Positive = solution is darker than metered target by this many EV (limits hit). */
+    val underexposureEv: Double,
+    val limitedBy: Set<Limit>,
+) {
+    enum class Limit { MAX_ISO, MIN_ISO, MAX_SHUTTER_HARDWARE, MIN_SHUTTER_HARDWARE, SUBJECT_MOTION, HANDHELD }
+}
+
+/**
+ * Exposure Engine: photographic exposure maths (EV100, reciprocity, handheld limits,
+ * astro rules) clamped to the capabilities reported by the camera.
+ */
+object ExposureEngine {
+    const val NS_PER_S = 1_000_000_000.0
+
+    /** EV at ISO 100 for aperture N and time t. EV100 = log2(N^2/t) - log2(ISO/100). */
+    fun ev100(aperture: Double, shutterS: Double, iso: Int): Double =
+        log2(aperture * aperture / shutterS) - log2(iso / 100.0)
+
+    /** Scene EV100 implied by the auto-exposure result the camera reports. */
+    fun sceneEv100FromReadout(aperture: Float, exposureNs: Long, iso: Int): Double =
+        ev100(aperture.toDouble(), exposureNs / NS_PER_S, iso)
+
+    /** Approximate illuminance (lux) from EV100, using the incident-meter constant C=250. */
+    fun luxFromEv100(ev100: Double): Double = 2.5 * 2.0.pow(ev100)
+
+    /** Classic handheld limit: 1/(equivalent focal length), extended by stabilisation. */
+    fun handheldLimitS(lens: LensInfo, zoomRatio: Float, stabilizationFactor: Double): Double {
+        val eq = max(lens.equivalentFocalLength35mm * zoomRatio, 10f).toDouble()
+        return stabilizationFactor / eq
+    }
+
+    /**
+     * "500 rule" for star trails, refined by pixel pitch (simplified NPF rule).
+     * Returns maximum shutter in seconds before stars visibly trail.
+     */
+    fun astroMaxShutterS(lens: LensInfo, zoomRatio: Float = 1f): Double {
+        val f = lens.primaryFocalLengthMm.toDouble() * zoomRatio
+        val n = (lens.apertures.firstOrNull() ?: 1.8f).toDouble()
+        val eq = lens.equivalentFocalLength35mm * zoomRatio
+        val rule500 = if (eq > 0) 500.0 / eq else 20.0
+        if (lens.pixelArray.width <= 0 || lens.sensorWidthMm <= 0f || f <= 0.0) return rule500
+        val pitchUm = lens.sensorWidthMm * 1000.0 / lens.pixelArray.width
+        // NPF rule (Frédéric Michaud): t = (35N + 30p) / f  with p in microns, f in mm.
+        val npf = (35.0 * n + 30.0 * pitchUm) / f
+        return min(rule500, npf).coerceAtLeast(0.5)
+    }
+
+    /**
+     * Solve ISO and shutter for a target scene EV100 given lens limits and intent.
+     * Aperture on phones is fixed, so only ISO and time trade against each other.
+     */
+    fun solve(
+        sceneEv100: Double,
+        lens: LensInfo,
+        zoomRatio: Float,
+        intent: ExposureIntent,
+    ): ExposureSolution {
+        val n = (lens.apertures.firstOrNull() ?: 1.8f).toDouble()
+        val isoRange = lens.isoRange ?: com.s25studio.core.model.IntRangeS(50, 3200)
+        val tRange = lens.exposureTimeRangeNs ?: com.s25studio.core.model.LongRange(100_000L, 250_000_000L)
+        val tMinS = tRange.lower / NS_PER_S
+        val tMaxS = tRange.upper / NS_PER_S
+        val targetEv = sceneEv100 - intent.compensationEv
+        // Exposure at ISO 100 needed: t100 = N^2 / 2^EV
+        val t100 = n * n / 2.0.pow(targetEv)
+        val limits = mutableSetOf<ExposureSolution.Limit>()
+
+        var shutterCap = tMaxS
+        if (!intent.tripod) {
+            val hh = handheldLimitS(lens, zoomRatio, intent.stabilizationFactor)
+            if (hh < shutterCap) { shutterCap = hh; limits += ExposureSolution.Limit.HANDHELD }
+        }
+        intent.maxShutterForSubjectS?.let {
+            if (it < shutterCap) { shutterCap = it; limits.remove(ExposureSolution.Limit.HANDHELD); limits += ExposureSolution.Limit.SUBJECT_MOTION }
+        }
+        val isoMax = min(intent.maxIso, isoRange.upper).coerceAtLeast(isoRange.lower)
+        var iso = isoRange.lower.toDouble()
+        var t = t100 * 100.0 / iso
+        if (t > shutterCap) {
+            t = shutterCap
+            iso = t100 * 100.0 / t
+            if (iso > isoMax) { iso = isoMax.toDouble(); limits += ExposureSolution.Limit.MAX_ISO }
+        } else {
+            limits.clear()
+        }
+        if (t < tMinS) {
+            t = tMinS; limits += ExposureSolution.Limit.MIN_SHUTTER_HARDWARE
+            iso = (t100 * 100.0 / t).coerceAtLeast(isoRange.lower.toDouble())
+            if (iso <= isoRange.lower) limits += ExposureSolution.Limit.MIN_ISO
+        }
+        t = t.coerceIn(tMinS, tMaxS)
+        val isoSnapped = snapIso(iso.toInt().coerceIn(isoRange.lower, isoRange.upper)).coerceIn(isoRange.lower, isoRange.upper)
+        val tSnapped = snapShutterS(t).coerceIn(tMinS, tMaxS)
+        val achievedEv = ev100(n, tSnapped, isoSnapped)
+        val under = achievedEv - targetEv
+        return ExposureSolution(
+            iso = isoSnapped,
+            shutterNs = (tSnapped * NS_PER_S).toLong(),
+            ev100 = achievedEv,
+            underexposureEv = if (abs(under) < 0.17) 0.0 else under,
+            limitedBy = limits,
+        )
+    }
+
+    private val ISO_STOPS = listOf(25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000,
+        1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800, 16000, 25600, 51200)
+
+    /** Snap to the nearest 1/3-stop ISO value. */
+    fun snapIso(iso: Int): Int = ISO_STOPS.minBy { abs(log2(it.toDouble()) - log2(iso.coerceAtLeast(1).toDouble())) }
+
+    /** Standard third-stop shutter speeds in seconds. */
+    val SHUTTER_STOPS_S: List<Double> = buildList {
+        val fast = listOf(8000, 6400, 5000, 4000, 3200, 2500, 2000, 1600, 1250, 1000, 800, 640, 500, 400, 320, 250, 200,
+            160, 125, 100, 80, 60, 50, 40, 30, 25, 20, 15, 13, 10, 8, 6, 5, 4, 3)
+        fast.forEach { add(1.0 / it) }
+        addAll(listOf(0.4, 0.5, 0.6, 0.8, 1.0, 1.3, 1.6, 2.0, 2.5, 3.2, 4.0, 5.0, 6.0, 8.0, 10.0, 13.0, 15.0, 20.0, 25.0, 30.0))
+    }
+
+    fun snapShutterS(s: Double): Double = SHUTTER_STOPS_S.minBy { abs(log2(it) - log2(s)) }
+
+    /** Shutter stops available on this lens (for the manual dial), clamped to hardware. */
+    fun shutterStopsFor(lens: LensInfo): List<Long> {
+        val r = lens.exposureTimeRangeNs ?: return emptyList()
+        return SHUTTER_STOPS_S.map { (it * NS_PER_S).toLong() }.filter { it in r.lower..r.upper }
+    }
+
+    fun isoStopsFor(lens: LensInfo): List<Int> {
+        val r = lens.isoRange ?: return emptyList()
+        return ISO_STOPS.filter { it in r.lower..r.upper }
+    }
+
+    /** Exposure-compensation steps available on the lens, in EV. */
+    fun evStopsFor(lens: LensInfo): List<Float> {
+        val r = lens.exposureCompensationRange
+        return (r.lower..r.upper).map { it * lens.exposureCompensationStep }
+    }
+
+    /** Convert an EV offset into the HAL's integer compensation index. */
+    fun evToCompensationIndex(ev: Float, lens: LensInfo): Int =
+        lens.exposureCompensationRange.clamp(round(ev / lens.exposureCompensationStep).toInt())
+
+    /**
+     * Expected camera-shake blur in pixels for a given shutter, angular velocity (rad/s)
+     * and focal length in pixels.
+     */
+    fun shakeBlurPixels(angularVelocityRadS: Double, shutterS: Double, lens: LensInfo, zoomRatio: Float, imageWidthPx: Int): Double {
+        if (lens.sensorWidthMm <= 0f) return 0.0
+        val focalPx = lens.primaryFocalLengthMm * zoomRatio / lens.sensorWidthMm * imageWidthPx
+        return angularVelocityRadS * shutterS * focalPx
+    }
+
+    /** Bracket exposures (ns) around a base exposure, keeping ISO fixed, clamped to hardware. */
+    fun bracketShutters(baseNs: Long, evSteps: List<Float>, lens: LensInfo): List<Long> {
+        val r = lens.exposureTimeRangeNs
+        return evSteps.map { ev ->
+            val t = (baseNs * 2.0.pow(ev.toDouble())).toLong()
+            r?.clamp(t) ?: t
+        }
+    }
+}

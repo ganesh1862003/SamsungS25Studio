@@ -1,0 +1,101 @@
+package com.s25studio.core.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class SubjectType(val label: String) {
+    PERSON("Person"), GROUP("Group of people"), FOOD("Food"), DRINK("Drink"), PRODUCT("Product / object"),
+    ANIMAL("Animal"), PET("Pet"), BIRD("Bird"), BUILDING("Architecture"), INTERIOR("Interior"),
+    LANDSCAPE("Landscape"), CITYSCAPE("Cityscape"), SKY("Sky"), NIGHT_SKY("Night sky"), PLANT("Plant / flower"),
+    VEHICLE("Vehicle"), SPORT("Sport / action"), TEXT_DOCUMENT("Document / text"), STREET("Street scene"),
+    WATER("Water / beach"), SNOW("Snow"), FIREWORKS("Fireworks"), EVENT("Event / celebration"), GENERAL("General");
+}
+
+@Serializable
+enum class LightingProfile(val label: String) {
+    BRIGHT_SUN("Bright sunlight"), GOLDEN_HOUR("Golden hour"), BLUE_HOUR("Blue hour"), SHADE("Open shade"),
+    OVERCAST("Overcast"), INDOOR_WARM("Indoor warm light"), INDOOR_COOL("Indoor cool light"),
+    LOW_LIGHT("Low light"), NIGHT("Night"), BACKLIT("Backlit"), MIXED("Mixed lighting"), STUDIO("Studio / controlled");
+}
+
+@Serializable
+enum class EnvironmentProfile(val label: String) { INDOOR("Indoor"), OUTDOOR("Outdoor"), STUDIO("Studio"), UNKNOWN("Unknown") }
+
+/** A raw ML label with its confidence and the model that produced it. */
+@Serializable
+data class SceneLabel(val text: String, val confidence: Float, val source: String)
+
+@Serializable
+data class DetectedObject(
+    val labels: List<SceneLabel>,
+    /** Normalised bounding box 0..1 in the analysis frame. */
+    val left: Float, val top: Float, val right: Float, val bottom: Float,
+    val trackingId: Int? = null,
+) {
+    val area: Float get() = (right - left).coerceAtLeast(0f) * (bottom - top).coerceAtLeast(0f)
+    val centerX: Float get() = (left + right) / 2f
+    val centerY: Float get() = (top + bottom) / 2f
+}
+
+/** Face geometry only. No identity, no embeddings, no biometric identification. */
+@Serializable
+data class FaceBox(val left: Float, val top: Float, val right: Float, val bottom: Float, val smiling: Float? = null, val eyesOpen: Float? = null) {
+    val area: Float get() = (right - left) * (bottom - top)
+}
+
+/**
+ * Pixel statistics measured on the analysis frame (luma histogram, clipping, sharpness, etc.).
+ * Produced by FrameStatistics in :engine:imaging from real preview data.
+ */
+@Serializable
+data class FrameStats(
+    val meanLuma: Float,
+    /** 64-bin normalised luma histogram. */
+    val histogram: List<Float>,
+    val highlightClipFraction: Float,
+    val shadowClipFraction: Float,
+    val p05: Float,
+    val p50: Float,
+    val p95: Float,
+    /** Mean gradient energy (focus/sharpness proxy, 0..1). */
+    val sharpness: Float,
+    /** Estimated noise sigma in flat regions (0..1 luma units). */
+    val noiseSigma: Float,
+    val meanR: Float, val meanG: Float, val meanB: Float,
+    /** Centre-vs-surround luma ratio (>1.0 means bright surround / backlit). */
+    val surroundToCenterRatio: Float,
+    /** Upper-third mean luma vs lower-third (sky detection helper). */
+    val topToBottomRatio: Float,
+    /** Mean absolute luma difference to the previous frame (subject/scene motion). */
+    val frameDifference: Float,
+)
+
+/** Metadata reported by the camera for the current preview frame (CaptureResult). */
+@Serializable
+data class SensorReadout(
+    val iso: Int? = null,
+    val exposureNs: Long? = null,
+    val focusDistanceDiopters: Float? = null,
+    val lensFocalLengthMm: Float? = null,
+    val apertureF: Float? = null,
+    val awbCct: Int? = null,
+    val sceneLux: Float? = null,
+)
+
+/** Device motion from the gyroscope (rad/s magnitude, smoothed). */
+@Serializable
+data class MotionReadout(val angularVelocity: Float, val onTripod: Boolean, val rollDegrees: Float, val pitchDegrees: Float)
+
+/** Everything Smart Director knows about a moment in time. */
+@Serializable
+data class SceneObservation(
+    val timestampMs: Long,
+    val labels: List<SceneLabel> = emptyList(),
+    val objects: List<DetectedObject> = emptyList(),
+    val faces: List<FaceBox> = emptyList(),
+    val stats: FrameStats? = null,
+    val sensor: SensorReadout = SensorReadout(),
+    val motion: MotionReadout? = null,
+    val activeLens: LensInfo? = null,
+    val zoomRatio: Float = 1f,
+)
