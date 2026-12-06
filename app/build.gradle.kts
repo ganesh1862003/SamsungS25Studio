@@ -118,7 +118,6 @@ dependencies {
     implementation("androidx.room:room-ktx:${Versions.ROOM}")
     ksp("androidx.room:room-compiler:${Versions.ROOM}")
     implementation("androidx.datastore:datastore-preferences:${Versions.DATASTORE}")
-    implementation("androidx.work:work-runtime-ktx:${Versions.WORK}")
     implementation("androidx.exifinterface:exifinterface:${Versions.EXIF}")
 
     // On-device ML (bundled models: no network needed, nothing leaves the device).
