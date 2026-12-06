@@ -1,0 +1,311 @@
+package com.s25studio.engine.director
+
+import com.s25studio.core.model.CameraMode
+import com.s25studio.core.model.CaptureSettings
+import com.s25studio.core.model.EnvironmentProfile
+import com.s25studio.core.model.FocusStrategy
+import com.s25studio.core.model.ImageFormat
+import com.s25studio.core.model.LightingProfile
+import com.s25studio.core.model.ManualLocks
+import com.s25studio.core.model.MeteringMode
+import com.s25studio.core.model.SceneObservation
+import com.s25studio.core.model.ShutterFormat
+import com.s25studio.core.model.SubjectType
+import com.s25studio.core.model.WhiteBalance
+import com.s25studio.engine.exposure.ExposureEngine
+import com.s25studio.engine.preset.Conditions
+import com.s25studio.engine.preset.Preset
+import com.s25studio.engine.preset.PresetCategory
+import com.s25studio.engine.preset.PresetEngine
+import com.s25studio.engine.preset.ResolvedPreset
+import kotlin.math.abs
+
+enum class Severity { INFO, ADVICE, WARNING }
+
+data class Recommendation(
+    val key: String,
+    val title: String,
+    val value: String,
+    val confidence: Float,
+    val explanation: String,
+    /** Source of the reasoning, shown to the user for transparency. */
+    val source: String,
+)
+
+data class Warning(val severity: Severity, val message: String, val fix: String?)
+
+data class CompositionTip(val message: String, val confidence: Float)
+
+data class DirectorReport(
+    val timestampMs: Long,
+    val subject: Scored<SubjectType>,
+    val lighting: Scored<LightingProfile>,
+    val environment: Scored<EnvironmentProfile>,
+    val sceneEv100: Double?,
+    val preset: Preset?,
+    val resolved: ResolvedPreset?,
+    val recommendations: List<Recommendation>,
+    val warnings: List<Warning>,
+    val composition: List<CompositionTip>,
+    /** Settings that would be applied by one-tap Apply (locks respected). */
+    val proposed: CaptureSettings?,
+    val skippedBecauseLocked: List<String>,
+    /** True when the dominant scene changed since the previous stable report. */
+    val sceneChanged: Boolean,
+    val overallConfidence: Float,
+)
+
+/**
+ * Smart Director: turns live observations (ML labels, faces, frame statistics, camera metadata,
+ * gyroscope) into explained, confidence-scored recommendations.
+ *
+ * Perception comes from on-device ML (ML Kit) and measured statistics; the photographic reasoning on
+ * top is an explicit rule system, which keeps every recommendation explainable. Temporal smoothing
+ * with hysteresis prevents flicker when the scene is ambiguous.
+ */
+class SmartDirector(
+    private val presets: () -> List<Preset>,
+    private val engine: PresetEngine,
+    private val stabilityFrames: Int = 4,
+) {
+    private var stableSubject: SubjectType? = null
+    private var stableLighting: LightingProfile? = null
+    private var candidateSubject: SubjectType? = null
+    private var candidateLighting: LightingProfile? = null
+    private var candidateCount = 0
+    private val subjectEma = HashMap<SubjectType, Float>()
+    private var lastObjectCenters: Map<Int, Pair<Float, Float>> = emptyMap()
+    private var lastTs = 0L
+
+    fun reset() {
+        stableSubject = null; stableLighting = null; candidateSubject = null; candidateLighting = null
+        candidateCount = 0; subjectEma.clear(); lastObjectCenters = emptyMap()
+    }
+
+    fun analyze(obs: SceneObservation, current: CaptureSettings, locks: ManualLocks): DirectorReport {
+        val rawSubject = SceneClassifier.subject(obs)
+        val env = SceneClassifier.environment(obs)
+        val rawLighting = SceneClassifier.lighting(obs, env.value)
+        val ev = SceneClassifier.sceneEv(obs)
+
+        // EMA on subject evidence so a single noisy frame doesn't flip the scene.
+        subjectEma.keys.toList().forEach { subjectEma[it] = subjectEma[it]!! * 0.7f }
+        subjectEma[rawSubject.value] = (subjectEma[rawSubject.value] ?: 0f) + rawSubject.confidence * 0.3f
+        val emaBest = subjectEma.maxBy { it.value }
+
+        // Hysteresis: change only after N consistent frames.
+        var changed = false
+        if (emaBest.key != stableSubject || rawLighting.value != stableLighting) {
+            if (emaBest.key == candidateSubject && rawLighting.value == candidateLighting) candidateCount++
+            else { candidateSubject = emaBest.key; candidateLighting = rawLighting.value; candidateCount = 1 }
+            if (candidateCount >= stabilityFrames || stableSubject == null) {
+                changed = stableSubject != null
+                stableSubject = candidateSubject; stableLighting = candidateLighting; candidateCount = 0
+            }
+        } else candidateCount = 0
+        val subject = Scored(stableSubject ?: rawSubject.value,
+            if (stableSubject == rawSubject.value) rawSubject.confidence else (rawSubject.confidence * 0.6f), rawSubject.evidence)
+        val lighting = Scored(stableLighting ?: rawLighting.value, rawLighting.confidence, rawLighting.evidence)
+
+        // ---- Motion ----
+        val shake = obs.motion?.angularVelocity ?: 0f
+        val subjectSpeed = objectSpeed(obs)
+        val sceneMotion = (obs.stats?.frameDifference ?: 0f) - shake * 0.02f
+
+        val preset = pickPreset(subject.value, lighting.value, env.value, subjectSpeed)
+        val resolved = preset?.let {
+            engine.resolve(it, Conditions(lighting.value, env.value, ev, onTripod = obs.motion?.onTripod == true))
+        }
+
+        val recs = mutableListOf<Recommendation>()
+        val warnings = mutableListOf<Warning>()
+        val tips = mutableListOf<CompositionTip>()
+        val conf = (subject.confidence * 0.5f + lighting.confidence * 0.5f).coerceIn(0f, 1f)
+
+        if (resolved != null) {
+            val r = resolved
+            recs += Recommendation("mode", "Mode", r.mode.title, conf,
+                "Detected ${subject.value.label.lowercase()} in ${lighting.value.label.lowercase()}; ${r.mode.blurb}", "Rule engine over ML labels + metadata")
+            recs += Recommendation("preset", "Preset", r.preset.name, conf, r.preset.description, "Adaptive preset library")
+            r.lens?.let { recs += Recommendation("lens", "Lens", "${it.targetEquivMm.toInt()}mm eq · ${"%.1f".format(it.zoomRatio)}x", conf, it.note + " " + r.preset.lens.rationale, "Lens Manager (runtime capabilities)") }
+            val c = r.capture
+            val cIso = c.iso; val cShutter = c.shutterNs
+            if (cIso != null && cShutter != null) {
+                recs += Recommendation("iso", "ISO", cIso.toString(), conf * 0.9f, "Lowest ISO that still allows ${ShutterFormat.format(cShutter)} for this subject.", "Exposure Engine")
+                recs += Recommendation("shutter", "Shutter", ShutterFormat.format(cShutter), conf * 0.9f, shutterReason(r.preset, subjectSpeed), "Exposure Engine")
+            } else {
+                recs += Recommendation("ev", "Exposure comp.", "%+.1f EV".format(c.exposureCompensationEv), conf * 0.8f,
+                    "Auto exposure with bias suited to ${lighting.value.label.lowercase()}.", "Preset adaptation")
+            }
+            recs += Recommendation("wb", "White balance", when (val wb = c.whiteBalance) { is WhiteBalance.Kelvin -> "${wb.kelvin}K"; is WhiteBalance.Preset -> wb.mode.name; WhiteBalance.Auto -> "Auto" },
+                lighting.confidence, r.preset.adaptations[lighting.value]?.advice?.takeIf { it.isNotBlank() } ?: "Auto white balance is reliable here.", "Preset adaptation")
+            recs += Recommendation("focus", "Focus", focusLabel(c.focus), conf, focusReason(c.focus, obs), "Rule engine")
+            recs += Recommendation("metering", "Metering", c.metering.label, conf, meteringReason(c.metering), "Rule engine")
+            recs += Recommendation("look", "Look", "${c.look.code} ${(c.lookIntensity * 100).toInt()}%", conf, "Signature look matched to ${r.preset.category.title}.", "Preset library")
+            recs += Recommendation("format", "Format", c.format.label, 0.8f, formatReason(c.format, lighting.value), "Rule engine")
+        }
+
+        // ---- Risks from real measurements ----
+        val st = obs.stats
+        val lens = obs.activeLens
+        if (st != null) {
+            if (st.highlightClipFraction > 0.04f) warnings += Warning(Severity.WARNING,
+                "%.0f%% of the frame is clipped white.".format(st.highlightClipFraction * 100),
+                if (st.shadowClipFraction > 0.08f) "Use HDR mode to keep both highlights and shadows." else "Lower exposure by ${"%.1f".format(clipFixEv(st.highlightClipFraction))} EV.")
+            else if (st.highlightClipFraction > 0.01f) warnings += Warning(Severity.ADVICE, "Small highlight areas are clipping.", "Try -0.3 EV or enable zebra to see them.")
+            if (st.shadowClipFraction > 0.15f && st.highlightClipFraction < 0.01f) warnings += Warning(Severity.ADVICE,
+                "Shadows are crushed (%.0f%% pure black).".format(st.shadowClipFraction * 100), "Raise exposure +0.3 to +0.7 EV.")
+            if (st.noiseSigma > 0.025f || (obs.sensor.iso ?: 0) >= 3200) warnings += Warning(Severity.ADVICE,
+                "High noise risk (ISO ${obs.sensor.iso ?: "?"}).", if (lighting.value in listOf(LightingProfile.NIGHT, LightingProfile.LOW_LIGHT)) "Night mode stacks frames to cut noise." else "Add light or steady the phone for a lower ISO.")
+            if (st.sharpness < 0.08f && st.meanLuma > 0.08f) warnings += Warning(Severity.ADVICE, "The scene looks soft.", "Tap to focus on the subject, or check the lens is clean.")
+        }
+        val exposureNs = obs.sensor.exposureNs
+        if (lens != null && exposureNs != null && shake > 0f) {
+            val blurPx = ExposureEngine.shakeBlurPixels(shake.toDouble(), exposureNs / 1e9, lens, obs.zoomRatio, 4000) /
+                (if (lens.opticalStabilization) 4.0 else 1.0)
+            if (blurPx > 3.0) warnings += Warning(Severity.WARNING, "Camera shake will blur this shot (~${blurPx.toInt()} px at ${ShutterFormat.format(exposureNs)}).",
+                "Hold steady, brace against something, or use Night mode.")
+            else if (blurPx > 1.5) warnings += Warning(Severity.ADVICE, "Slight shake risk at ${ShutterFormat.format(exposureNs)}.", "Exhale and press gently, or use the 2 s timer.")
+        }
+        if (subjectSpeed > 0.15f && exposureNs != null && exposureNs > 4_000_000L) warnings += Warning(Severity.WARNING,
+            "Subject is moving; ${ShutterFormat.format(exposureNs)} may blur it.", "Use Sports mode or a shutter of 1/500 s or faster.")
+        if (sceneMotion > 0.08f && subjectSpeed == 0f) warnings += Warning(Severity.INFO, "The scene is changing quickly.", "Burst mode improves the odds of a sharp frame.")
+
+        // ---- Composition ----
+        compose(obs, subject.value, tips)
+
+        // ---- One-tap apply proposal respecting manual locks ----
+        val (proposed, skipped) = resolved?.let { applyLocks(it.capture, current, locks) } ?: (null to emptyList())
+
+        lastTs = obs.timestampMs
+        return DirectorReport(obs.timestampMs, subject, lighting, env, ev, preset, resolved, recs, warnings, tips, proposed, skipped, changed, conf)
+    }
+
+    private fun clipFixEv(fraction: Float) = (0.3f + fraction * 6f).coerceAtMost(2f)
+
+    private fun objectSpeed(obs: SceneObservation): Float {
+        val now = obs.objects.mapNotNull { o -> o.trackingId?.let { it to (o.centerX to o.centerY) } }.toMap()
+        val dt = ((obs.timestampMs - lastTs).coerceAtLeast(1)) / 1000f
+        var maxSpeed = 0f
+        for ((id, c) in now) {
+            val p = lastObjectCenters[id] ?: continue
+            val d = kotlin.math.sqrt((c.first - p.first) * (c.first - p.first) + (c.second - p.second) * (c.second - p.second))
+            maxSpeed = maxOf(maxSpeed, d / dt) // frame-widths per second
+        }
+        lastObjectCenters = now
+        return if (dt > 2f) 0f else maxSpeed
+    }
+
+    /** Score presets by subject, lighting, environment and motion fit. */
+    private fun pickPreset(subject: SubjectType, light: LightingProfile, env: EnvironmentProfile, speed: Float): Preset? {
+        val all = presets()
+        val preferredCats = when (subject) {
+            SubjectType.PERSON -> listOf(PresetCategory.PORTRAIT, PresetCategory.FASHION)
+            SubjectType.GROUP -> listOf(PresetCategory.PORTRAIT, PresetCategory.WEDDING)
+            SubjectType.EVENT -> listOf(PresetCategory.WEDDING)
+            SubjectType.FOOD, SubjectType.DRINK -> listOf(PresetCategory.FOOD)
+            SubjectType.PRODUCT, SubjectType.TEXT_DOCUMENT -> listOf(PresetCategory.PRODUCT)
+            SubjectType.ANIMAL, SubjectType.BIRD, SubjectType.PET, SubjectType.PLANT -> listOf(PresetCategory.WILDLIFE, PresetCategory.MACRO_CREATIVE)
+            SubjectType.SPORT, SubjectType.VEHICLE -> listOf(PresetCategory.SPORTS)
+            SubjectType.BUILDING, SubjectType.INTERIOR -> listOf(PresetCategory.ARCHITECTURE)
+            SubjectType.CITYSCAPE -> if (light in setOf(LightingProfile.NIGHT, LightingProfile.BLUE_HOUR)) listOf(PresetCategory.NIGHT_ASTRO, PresetCategory.ARCHITECTURE) else listOf(PresetCategory.ARCHITECTURE, PresetCategory.TRAVEL_LANDSCAPE)
+            SubjectType.STREET -> listOf(PresetCategory.STREET)
+            SubjectType.LANDSCAPE, SubjectType.WATER, SubjectType.SNOW, SubjectType.SKY -> listOf(PresetCategory.TRAVEL_LANDSCAPE)
+            SubjectType.NIGHT_SKY, SubjectType.FIREWORKS -> listOf(PresetCategory.NIGHT_ASTRO)
+            SubjectType.GENERAL -> if (light in setOf(LightingProfile.NIGHT, LightingProfile.LOW_LIGHT)) listOf(PresetCategory.NIGHT_ASTRO) else listOf(PresetCategory.TRAVEL_LANDSCAPE, PresetCategory.STREET)
+        }
+        return all.maxByOrNull { p ->
+            var s = 0f
+            val ci = preferredCats.indexOf(p.category)
+            if (ci >= 0) s += 3f - ci
+            if (p.subject == subject) s += 2f
+            if (p.lighting == light) s += 1.5f
+            if (p.environment == env) s += 0.5f
+            if (speed > 0.15f && (p.capture.maxShutterS ?: 1.0) <= 1.0 / 500) s += 1.5f
+            if (speed < 0.05f && p.capture.drive == com.s25studio.core.model.DriveMode.BURST && subject !in setOf(SubjectType.BIRD, SubjectType.SPORT)) s -= 0.5f
+            // Night-only presets should not win in daylight.
+            if (p.lighting == LightingProfile.NIGHT && light !in setOf(LightingProfile.NIGHT, LightingProfile.LOW_LIGHT, LightingProfile.BLUE_HOUR)) s -= 3f
+            if (p.capture.tripod) s -= 0.75f
+            if (p.favourite) s += 0.5f
+            s
+        }
+    }
+
+    private fun shutterReason(p: Preset, speed: Float): String = when {
+        speed > 0.15f -> "Subject is moving; a fast shutter freezes it."
+        p.capture.minShutterS != null -> "Deliberately slow shutter for motion blur."
+        p.capture.maxShutterS != null -> "Fast enough for ${p.subject.label.lowercase()} (limit 1/${(1 / p.capture.maxShutterS!!).toInt()} s)."
+        else -> "Longest handheld-safe shutter to keep ISO low."
+    }
+
+    private fun focusLabel(f: FocusStrategy) = when (f) {
+        FocusStrategy.Continuous -> "Continuous AF"; FocusStrategy.Single -> "Single AF"; FocusStrategy.SubjectTracking -> "Subject tracking"
+        is FocusStrategy.Manual -> "Manual %.1f D".format(f.diopters); FocusStrategy.Hyperfocal -> "Hyperfocal"; FocusStrategy.Infinity -> "Infinity"
+    }
+
+    private fun focusReason(f: FocusStrategy, obs: SceneObservation) = when (f) {
+        FocusStrategy.SubjectTracking -> if (obs.faces.isNotEmpty()) "Faces detected: focus follows the nearest face." else "Tracks the main subject as it moves."
+        FocusStrategy.Hyperfocal -> "Everything from a couple of metres to infinity stays sharp."
+        FocusStrategy.Infinity -> "Distant subject: lock focus at infinity."
+        FocusStrategy.Single -> "Static subject: lock focus once for precision."
+        is FocusStrategy.Manual -> "Close-up: manual focus with peaking is most precise."
+        FocusStrategy.Continuous -> "General scene: continuous autofocus."
+    }
+
+    private fun meteringReason(m: MeteringMode) = when (m) {
+        MeteringMode.SPOT -> "Meter the subject only; background brightness is ignored."
+        MeteringMode.CENTER_WEIGHTED -> "Prioritises the centre where the subject is."
+        MeteringMode.MATRIX -> "Balanced exposure across the whole frame."
+    }
+
+    private fun formatReason(f: ImageFormat, l: LightingProfile) = when {
+        f.needsRaw -> "RAW keeps maximum latitude for ${l.label.lowercase()}."
+        else -> "High-quality JPEG with the selected look applied."
+    }
+
+    private fun compose(obs: SceneObservation, subject: SubjectType, tips: MutableList<CompositionTip>) {
+        obs.motion?.let { m ->
+            if (abs(m.rollDegrees) in 1.5f..12f && subject in setOf(SubjectType.LANDSCAPE, SubjectType.WATER, SubjectType.BUILDING, SubjectType.CITYSCAPE, SubjectType.SKY, SubjectType.INTERIOR))
+                tips += CompositionTip("Horizon is tilted %.1f°. Level the phone.".format(m.rollDegrees), 0.9f)
+            if (subject == SubjectType.BUILDING && abs(m.pitchDegrees) > 12f)
+                tips += CompositionTip("Tilting up causes converging verticals; step back or fix with Perspective later.", 0.7f)
+        }
+        val main = obs.faces.maxByOrNull { it.area }?.let { Triple((it.left + it.right) / 2, (it.top + it.bottom) / 2, it.area) }
+            ?: obs.objects.maxByOrNull { it.area }?.let { Triple(it.centerX, it.centerY, it.area) }
+        if (main != null) {
+            val (cx, cy, area) = main
+            if (area < 0.015f && subject != SubjectType.LANDSCAPE) tips += CompositionTip("Subject is small in the frame; zoom in or move closer.", 0.6f)
+            if (cx < 0.08f || cx > 0.92f || cy < 0.06f || cy > 0.94f) tips += CompositionTip("Subject is at the edge; give it some space.", 0.7f)
+            val thirds = listOf(1f / 3, 2f / 3)
+            val nearThird = thirds.any { abs(cx - it) < 0.07f }
+            if (!nearThird && abs(cx - 0.5f) > 0.08f && area < 0.25f) tips += CompositionTip("Place the subject on a thirds line for balance.", 0.4f)
+        }
+        obs.faces.maxByOrNull { it.area }?.let { f ->
+            if (f.top < 0.03f) tips += CompositionTip("Too tight above the head; tilt down slightly.", 0.6f)
+            if ((f.eyesOpen ?: 1f) < 0.3f) tips += CompositionTip("Eyes may be closed; use burst.", 0.5f)
+        }
+    }
+
+    /** Merge recommended settings into current ones, leaving locked fields untouched. */
+    fun applyLocks(rec: CaptureSettings, cur: CaptureSettings, locks: ManualLocks): Pair<CaptureSettings, List<String>> {
+        val skipped = mutableListOf<String>()
+        fun <T> pick(locked: Boolean, name: String, recV: T, curV: T): T { if (locked && recV != curV) skipped += name; return if (locked) curV else recV }
+        val out = rec.copy(
+            iso = pick(locks.iso, "ISO", rec.iso, cur.iso),
+            shutterNs = pick(locks.shutter, "Shutter", rec.shutterNs, cur.shutterNs),
+            exposureCompensationEv = pick(locks.ev, "Exposure compensation", rec.exposureCompensationEv, cur.exposureCompensationEv),
+            whiteBalance = pick(locks.whiteBalance, "White balance", rec.whiteBalance, cur.whiteBalance),
+            focus = pick(locks.focus, "Focus", rec.focus, cur.focus),
+            format = pick(locks.format, "Format", rec.format, cur.format),
+            zoomRatio = pick(locks.lens, "Lens / zoom", rec.zoomRatio, cur.zoomRatio),
+            look = pick(locks.look, "Look", rec.look, cur.look),
+            lookIntensity = pick(locks.look, "Look intensity", rec.lookIntensity, cur.lookIntensity),
+        )
+        // If only one of ISO/shutter is locked, fall back to auto for the other to keep exposure correct.
+        val fixed = if (locks.iso != locks.shutter && (out.iso == null) != (out.shutterNs == null)) out.copy(iso = cur.iso, shutterNs = cur.shutterNs) else out
+        return fixed to skipped.distinct()
+    }
+
+    /** Mode-level guidance for the mode picker. */
+    fun modeHint(mode: CameraMode): String = mode.blurb
+}

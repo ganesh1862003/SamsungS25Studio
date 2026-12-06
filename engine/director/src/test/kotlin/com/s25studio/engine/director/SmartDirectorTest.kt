@@ -1,0 +1,97 @@
+package com.s25studio.engine.director
+
+import com.s25studio.core.model.*
+import com.s25studio.engine.preset.PresetEngine
+import com.s25studio.engine.preset.PresetLibrary
+import org.junit.Assert.*
+import org.junit.Test
+
+class SmartDirectorTest {
+    private val dev = TestDevices.flagship
+    private fun director() = SmartDirector({ PresetLibrary.all }, PresetEngine(dev, ModeCompatibility(dev, true)), stabilityFrames = 3)
+
+    private fun stats(mean: Float = 0.45f, hi: Float = 0f, lo: Float = 0f, surround: Float = 1f, noise: Float = 0.005f) = FrameStats(
+        meanLuma = mean, histogram = List(64) { 1f / 64 }, highlightClipFraction = hi, shadowClipFraction = lo,
+        p05 = 0.05f, p50 = mean, p95 = 0.9f, sharpness = 0.4f, noiseSigma = noise, meanR = mean, meanG = mean, meanB = mean,
+        surroundToCenterRatio = surround, topToBottomRatio = 1f, frameDifference = 0f,
+    )
+
+    /** EV100 ~ 15 at f/1.8: 1/4000 s at ISO 50. */
+    private val sunny = SensorReadout(iso = 50, exposureNs = 250_000L, apertureF = 1.8f, awbCct = 5600)
+    /** EV100 ~ 5 indoor tungsten. */
+    private val tungsten = SensorReadout(iso = 800, exposureNs = 33_000_000L, apertureF = 1.8f, awbCct = 3000)
+    private val night = SensorReadout(iso = 3200, exposureNs = 100_000_000L, apertureF = 1.8f, awbCct = 4000)
+
+    private fun obs(labels: List<Pair<String, Float>>, sensor: SensorReadout, faces: List<FaceBox> = emptyList(), st: FrameStats = stats(),
+                    motion: MotionReadout? = null, ts: Long = 0) =
+        SceneObservation(ts, labels.map { SceneLabel(it.first, it.second, "ML Kit labeling") }, emptyList(), faces, st, sensor, motion, TestDevices.flagshipWide)
+
+    @Test fun foodIndoorsTungsten() {
+        val d = director()
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Food" to 0.9f, "Dessert" to 0.7f, "Table" to 0.6f), tungsten, ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        val rep = r!!
+        assertEquals(SubjectType.FOOD, rep.subject.value)
+        assertEquals(EnvironmentProfile.INDOOR, rep.environment.value)
+        assertEquals(LightingProfile.INDOOR_WARM, rep.lighting.value)
+        assertEquals(com.s25studio.engine.preset.PresetCategory.FOOD, rep.preset!!.category)
+        assertTrue(rep.recommendations.any { it.key == "mode" })
+        assertTrue(rep.recommendations.all { it.explanation.isNotBlank() && it.source.isNotBlank() })
+    }
+
+    @Test fun backlitPortrait() {
+        val d = director()
+        val face = FaceBox(0.4f, 0.3f, 0.6f, 0.55f)
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Person" to 0.8f, "Sky" to 0.7f), sunny, listOf(face), stats(hi = 0.12f, surround = 2.4f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        assertEquals(SubjectType.PERSON, r!!.subject.value)
+        assertEquals(LightingProfile.BACKLIT, r!!.lighting.value)
+        assertEquals(CameraMode.HDR, r!!.resolved!!.mode)
+        assertTrue(r!!.warnings.any { it.message.contains("clipped") })
+    }
+
+    @Test fun nightSceneWarnsAboutNoiseAndShake() {
+        val d = director()
+        val r = d.analyze(obs(listOf("City" to 0.7f, "Night" to 0.8f), night, st = stats(mean = 0.15f, noise = 0.03f),
+            motion = MotionReadout(0.2f, false, 0f, 0f)), CaptureSettings(), ManualLocks())
+        assertEquals(LightingProfile.NIGHT, r.lighting.value)
+        assertTrue(r.warnings.any { it.message.contains("noise", ignoreCase = true) })
+        assertTrue(r.warnings.any { it.message.contains("shake", ignoreCase = true) })
+    }
+
+    @Test fun hysteresisPreventsFlicker() {
+        val d = director()
+        repeat(4) { d.analyze(obs(listOf("Food" to 0.9f), tungsten, ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        val blip = d.analyze(obs(listOf("Dog" to 0.6f), tungsten, ts = 500), CaptureSettings(), ManualLocks())
+        assertEquals(SubjectType.FOOD, blip.subject.value)
+        assertFalse(blip.sceneChanged)
+    }
+
+    @Test fun locksAreRespected() {
+        val d = director()
+        val cur = CaptureSettings(iso = 100, shutterNs = 10_000_000L, whiteBalance = WhiteBalance.Kelvin(5000))
+        val r = d.analyze(obs(listOf("Bird" to 0.9f, "Sky" to 0.8f), sunny), cur, ManualLocks(whiteBalance = true, iso = true, shutter = true))
+        val p = r.proposed!!
+        assertEquals(WhiteBalance.Kelvin(5000), p.whiteBalance)
+        assertEquals(100, p.iso)
+        assertEquals(10_000_000L, p.shutterNs)
+    }
+
+    @Test fun horizonTip() {
+        val d = director()
+        val r = d.analyze(obs(listOf("Mountain" to 0.9f, "Sky" to 0.9f), sunny, motion = MotionReadout(0.01f, false, 4f, 0f)), CaptureSettings(), ManualLocks())
+        assertTrue(r.composition.any { it.message.contains("Horizon") })
+    }
+
+    @Test fun cctEstimate() {
+        val g = com.s25studio.engine.color.ColorMath.whiteBalanceGains(3200f)
+        val k = SceneClassifier.cctFromAwbGains(g[0], g[2])
+        assertTrue("k=$k", k in 3000..3400)
+    }
+
+    @Test fun noLabelsIsHonest() {
+        val r = director().analyze(obs(emptyList(), SensorReadout()), CaptureSettings(), ManualLocks())
+        assertEquals(SubjectType.GENERAL, r.subject.value)
+        assertTrue(r.overallConfidence < 0.5f)
+    }
+}
