@@ -1,0 +1,130 @@
+package com.s25studio.camera.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.s25studio.camera.AppGraph
+import com.s25studio.camera.data.AppSettings
+import com.s25studio.camera.graph
+import com.s25studio.camera.ui.screens.CameraScreen
+import com.s25studio.camera.ui.screens.EditorScreen
+import com.s25studio.camera.ui.screens.LibraryScreen
+import com.s25studio.camera.ui.screens.LooksScreen
+import com.s25studio.camera.ui.screens.PresetsScreen
+import com.s25studio.camera.ui.screens.SettingsScreen
+
+private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+    CAMERA("camera", "Camera", Icons.Filled.PhotoCamera),
+    PRESETS("presets", "Presets", Icons.Filled.Style),
+    MANUAL("manual", "Manual", Icons.Filled.Tune),
+    LOOKS("looks", "Looks", Icons.Filled.Contrast),
+    EDITOR("editor", "Editor", Icons.Filled.AutoFixHigh),
+    LIBRARY("library", "Library", Icons.Filled.Collections),
+}
+
+/** Simple factory: every ViewModel takes the app graph. */
+class GraphViewModelFactory(private val g: AppGraph) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = when (modelClass) {
+        CameraViewModel::class.java -> CameraViewModel(g)
+        PresetsViewModel::class.java -> PresetsViewModel(g)
+        EditorViewModel::class.java -> EditorViewModel(g)
+        LibraryViewModel::class.java -> LibraryViewModel(g)
+        SettingsViewModel::class.java -> SettingsViewModel(g)
+        else -> throw IllegalArgumentException("Unknown ViewModel $modelClass")
+    } as T
+}
+
+@Composable
+fun S25Root(settings: AppSettings) {
+    val ctx = LocalContext.current
+    val factory = GraphViewModelFactory(ctx.graph)
+    // Activity-scoped so the camera session and editor survive tab switches.
+    val cameraVm: CameraViewModel = viewModel(factory = factory)
+    val presetsVm: PresetsViewModel = viewModel(factory = factory)
+    val editorVm: EditorViewModel = viewModel(factory = factory)
+    val libraryVm: LibraryViewModel = viewModel(factory = factory)
+    val settingsVm: SettingsViewModel = viewModel(factory = factory)
+
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val current = entry?.destination?.route ?: Tab.CAMERA.route
+    val immersive = current == Tab.CAMERA.route || current == Tab.MANUAL.route
+
+    fun go(route: String) = nav.navigate(route) {
+        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+
+    Scaffold(
+        bottomBar = {
+            if (current != "settings") NavigationBar {
+                Tab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = current.substringBefore("?") == tab.route,
+                        onClick = { go(tab.route) },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                        alwaysShowLabel = false,
+                    )
+                }
+            }
+        },
+    ) { pad ->
+        Box(Modifier.fillMaxSize().padding(if (immersive) androidx.compose.foundation.layout.PaddingValues(bottom = pad.calculateBottomPadding()) else pad)) {
+            NavHost(nav, startDestination = Tab.CAMERA.route) {
+                composable(Tab.CAMERA.route) {
+                    CameraScreen(cameraVm, settings, proLayout = false,
+                        onOpenLibrary = { id -> if (id != null) { editorVm.open(id); go(Tab.EDITOR.route) } else go(Tab.LIBRARY.route) },
+                        onOpenSettings = { nav.navigate("settings") })
+                }
+                composable(Tab.MANUAL.route) {
+                    CameraScreen(cameraVm, settings, proLayout = true,
+                        onOpenLibrary = { id -> if (id != null) { editorVm.open(id); go(Tab.EDITOR.route) } else go(Tab.LIBRARY.route) },
+                        onOpenSettings = { nav.navigate("settings") })
+                }
+                composable(Tab.PRESETS.route) {
+                    PresetsScreen(presetsVm, onUse = { p -> cameraVm.applyPreset(p); go(Tab.CAMERA.route) })
+                }
+                composable(Tab.LOOKS.route) {
+                    LooksScreen(settings, settingsVm, onUseInCamera = { look, k -> cameraVm.setLook(look, k); go(Tab.CAMERA.route) })
+                }
+                composable(Tab.EDITOR.route) {
+                    EditorScreen(editorVm, onPickPhoto = { go(Tab.LIBRARY.route) })
+                }
+                composable(Tab.LIBRARY.route) {
+                    LibraryScreen(libraryVm, onOpen = { id -> editorVm.open(id); go(Tab.EDITOR.route) }, onImported = { id -> editorVm.open(id); go(Tab.EDITOR.route) })
+                }
+                composable("settings") {
+                    SettingsScreen(settings, settingsVm, device = ctx.graph.device, onBack = { nav.popBackStack() })
+                }
+            }
+        }
+    }
+}

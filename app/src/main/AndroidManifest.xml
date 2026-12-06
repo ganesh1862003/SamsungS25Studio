@@ -6,8 +6,10 @@
          needed on API 29+), and other images are opened via the system photo picker. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" tools:ignore="ScopedStorage" />
+    <!-- Local-first: strip network permissions that library manifests (ML Kit telemetry transport)
+         would otherwise merge in. The app never needs the network; CI verifies the merged APK. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />

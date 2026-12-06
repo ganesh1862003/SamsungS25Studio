@@ -70,6 +70,9 @@ jobs:
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           $BT/aapt2 dump badging "$APK" | head -5
           $BT/apksigner verify --print-certs "$APK" | head -3
+          echo "Permissions in merged APK:"
+          $BT/aapt2 dump permissions "$APK" | tee apk-permissions.txt
+          if grep -q "android.permission.INTERNET" apk-permissions.txt; then echo "::error::INTERNET permission leaked into the APK"; exit 1; fi
           sha256sum app/build/outputs/apk/*/*.apk | tee apk-sha256.txt
 
       - name: Upload debug APK
@@ -79,6 +82,7 @@ jobs:
           path: |
             app/build/outputs/apk/debug/*.apk
             apk-sha256.txt
+            apk-permissions.txt
 
       - name: Upload release APK
         if: steps.keystore.outputs.path != ''

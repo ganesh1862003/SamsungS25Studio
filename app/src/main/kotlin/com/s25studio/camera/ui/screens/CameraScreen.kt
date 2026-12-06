@@ -1,0 +1,245 @@
+package com.s25studio.camera.ui.screens
+
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.s25studio.camera.data.AppSettings
+import com.s25studio.camera.processing.CaptureProgress
+import com.s25studio.camera.ui.CameraViewModel
+import com.s25studio.camera.ui.components.FocusRing
+import com.s25studio.camera.ui.components.GridOverlay
+import com.s25studio.camera.ui.components.Histogram
+import com.s25studio.camera.ui.components.LevelIndicator
+import com.s25studio.camera.ui.components.Pill
+import com.s25studio.camera.ui.components.ReadoutRow
+import com.s25studio.camera.ui.components.ShutterButton
+import com.s25studio.camera.ui.theme.LocalStudio
+import com.s25studio.core.model.CameraMode
+import com.s25studio.core.model.ShutterFormat
+import com.s25studio.engine.director.Severity
+import kotlinx.coroutines.delay
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CameraScreen(
+    vm: CameraViewModel,
+    settings: AppSettings,
+    proLayout: Boolean,
+    onOpenLibrary: (Long?) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val ui by vm.ui.collectAsState()
+    val cam by vm.cameraState.collectAsState()
+    val motion by vm.motion.collectAsState()
+    val camNow by rememberUpdatedState(cam)
+    val t = LocalStudio.current
+    val haptic = LocalHapticFeedback.current
+    val owner = LocalLifecycleOwner.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val previewView = remember { PreviewView(ctx).apply {
+        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        scaleType = PreviewView.ScaleType.FIT_CENTER
+    } }
+    var showDirector by remember { mutableStateOf(false) }
+    var showManual by remember { mutableStateOf(proLayout) }
+    var focusPoint by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+
+    DisposableEffect(owner) {
+        vm.bind(owner, previewView.surfaceProvider)
+        onDispose { vm.unbind() }
+    }
+    LaunchedEffect(focusPoint) { if (focusPoint != null) { delay(2500); focusPoint = null } }
+    LaunchedEffect(ui.message) { if (ui.message != null) { delay(3500); vm.consumeMessage() } }
+
+    if (proLayout) LaunchedEffect(Unit) { if (ui.mode != CameraMode.PRO_MANUAL && ui.availability[CameraMode.PRO_MANUAL]?.available == true) vm.setMode(CameraMode.PRO_MANUAL) }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // ---- Viewfinder ----
+        Box(Modifier.fillMaxSize()
+            .pointerInputCompat(
+                onTap = { x, y -> focusPoint = x to y; vm.tapFocus(x, y); if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                onZoom = { z -> vm.setZoom((camNow.zoomRatio * z).coerceIn(camNow.minZoom, camNow.maxZoom)) },
+            )
+            .semantics { contentDescription = "Camera viewfinder. Tap to focus, pinch to zoom." }) {
+            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+            ui.overlay?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            GridOverlay(settings.grid)
+            if (settings.level) LevelIndicator(motion.rollDegrees)
+            focusPoint?.let { FocusRing(it.first, it.second, cam.afLocked) }
+        }
+
+        // ---- Top bar ----
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White) }
+                IconButton(onClick = { vm.updateSettings { it.copy(flash = !it.flash) } }, modifier = Modifier.size(t.touchTarget)) {
+                    Icon(if (ui.settings.flash) Icons.Filled.FlashOn else Icons.Filled.FlashOff, if (ui.settings.flash) "Flash on" else "Flash off", tint = Color.White)
+                }
+                Spacer(Modifier.weight(1f))
+                Pill("${ui.settings.look.code} ${(ui.settings.lookIntensity * 100).toInt()}%", false, { vm.setLook(nextLook(ui.settings.look)) }, sub = "Signature look; tap to cycle")
+                Spacer(Modifier.width(8.dp))
+                Pill(ui.settings.format.label.substringBefore(" ("), false, { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } }, sub = "Image format")
+                IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Tune, "Manual controls", tint = if (showManual) t.accent else Color.White) }
+            }
+            Row(verticalAlignment = Alignment.Top) {
+                if (settings.histogram) Histogram(ui.stats)
+                Spacer(Modifier.weight(1f))
+                val r = cam.readout
+                ReadoutRow(listOfNotNull(
+                    r.iso?.let { "ISO" to it.toString() }, r.exposureNs?.let { "S" to ShutterFormat.format(it) },
+                    r.awbCct?.let { "WB" to "${it}K" }, "Z" to "%.1fx".format(cam.zoomRatio),
+                    if (cam.manualActive) "M" to "manual" else null,
+                ))
+            }
+        }
+
+        // ---- Smart Director chip ----
+        if (settings.smartDirector) ui.report?.let { rep ->
+            val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING }
+            Row(Modifier.align(Alignment.CenterStart).padding(start = 12.dp, top = 120.dp).clip(RoundedCornerShape(t.cornerLarge))
+                .background(t.overlayScrim).clickable { showDirector = true }.padding(horizontal = 12.dp, vertical = 8.dp)
+                .semantics { contentDescription = "Smart Director: ${rep.subject.value.label}, ${rep.lighting.value.label}. Open recommendations." },
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (warn != null) Icons.Filled.Warning else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Column {
+                    Text("${rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    Text(warn?.message ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" } ?: "Analysing…"),
+                        color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(220.dp))
+                }
+            }
+        }
+
+        // ---- Bottom controls ----
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x66000000)).padding(bottom = 8.dp)) {
+            ui.message?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally).padding(6.dp).clip(RoundedCornerShape(8.dp)).background(t.overlayScrim).padding(horizontal = 10.dp, vertical = 6.dp)) }
+            ui.progress?.let { p ->
+                val txt = when (p) {
+                    is CaptureProgress.Countdown -> "${p.secondsLeft}"
+                    is CaptureProgress.Frames -> if (p.total > 0) "${p.label} ${p.done + 1}/${p.total}" else p.label
+                    is CaptureProgress.Processing -> p.label
+                }
+                Text(txt, color = t.accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.CenterHorizontally))
+            }
+            if (showManual) ManualPanel(vm, ui, cam)
+            // Lens selector
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
+                ui.lensOptions.forEach { o ->
+                    Pill(o.label, kotlin.math.abs(cam.zoomRatio - o.zoomRatio) < 0.08f, { vm.setZoom(o.zoomRatio); if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                        Modifier.padding(horizontal = 4.dp), sub = o.detail)
+                }
+            }
+            // Mode carousel
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                CameraMode.entries.forEach { m ->
+                    val av = ui.availability[m]
+                    val enabled = av?.available != false
+                    Text(m.title, color = when { m == ui.mode -> t.accent; enabled -> Color.White; else -> Color.White.copy(alpha = 0.35f) },
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.setMode(m, owner, previewView.surfaceProvider) }
+                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                            .semantics { contentDescription = m.title + if (!enabled) ", not supported on this device: ${av?.note}" else "" })
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Box(Modifier.size(56.dp).clip(CircleShape).background(Color.DarkGray).clickable { onOpenLibrary(ui.lastPhotoId) }
+                    .semantics { contentDescription = "Open last photo" }) {
+                    ui.lastThumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                }
+                ShutterButton(ui.busy, ui.panoramaRunning, {
+                    if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    vm.shutter()
+                })
+                IconButton(onClick = { vm.flipCamera(owner, previewView.surfaceProvider) }, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Filled.Cameraswitch, "Switch camera", tint = Color.White, modifier = Modifier.size(30.dp))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+
+    if (showDirector) {
+        ModalBottomSheet(onDismissRequest = { showDirector = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
+            DirectorSheet(ui.report, ui.presetNotes, onApply = { vm.applyDirector(); showDirector = false })
+        }
+    }
+}
+
+private fun nextLook(l: com.s25studio.core.model.LookId): com.s25studio.core.model.LookId {
+    val all = com.s25studio.core.model.LookId.entries
+    return all[(all.indexOf(l) + 1) % all.size]
+}
+
+private fun nextFormat(f: com.s25studio.core.model.ImageFormat, raw: Boolean, uhdr: Boolean): com.s25studio.core.model.ImageFormat {
+    val opts = buildList {
+        add(com.s25studio.core.model.ImageFormat.JPEG); add(com.s25studio.core.model.ImageFormat.JPEG_MAX)
+        if (uhdr) add(com.s25studio.core.model.ImageFormat.ULTRA_HDR)
+        if (raw) add(com.s25studio.core.model.ImageFormat.RAW_PLUS_JPEG)
+    }
+    val i = opts.indexOf(f)
+    return opts[(i + 1).mod(opts.size)]
+}
+
+/** Tap and pinch handling for the viewfinder. */
+private fun Modifier.pointerInputCompat(onTap: (Float, Float) -> Unit, onZoom: (Float) -> Unit): Modifier =
+    this.pointerInput("tap") { detectTapGestures { o -> onTap(o.x / size.width, o.y / size.height) } }
+        .pointerInput("zoom") { detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) onZoom(zoom) } }

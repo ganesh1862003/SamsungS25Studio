@@ -1,0 +1,134 @@
+package com.s25studio.camera.ui.screens
+
+import android.content.Intent
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import com.s25studio.camera.BuildConfig
+import com.s25studio.camera.data.AppSettings
+import com.s25studio.camera.data.ThemeMode
+import com.s25studio.camera.data.UiStyle
+import com.s25studio.camera.graph
+import com.s25studio.camera.ui.SettingsViewModel
+import com.s25studio.core.model.CompatibilityReport
+import com.s25studio.core.model.DeviceCapabilities
+import com.s25studio.core.model.GridType
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabilities, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var showReport by remember { mutableStateOf(false) }
+    val report = remember(device) { CompatibilityReport.render(device, ctx.graph.compatibility, ctx.graph.motion.hasGyroscope) }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Settings") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
+    }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Section("Appearance")
+            Choice("Interface style", UiStyle.entries, s.uiStyle, { it.title }) { v -> vm.update { it.copy(uiStyle = v) } }
+            Text(if (s.uiStyle == UiStyle.GALAXY_NATIVE) "Rounded, airy layout with large touch targets." else "Dense, high-contrast layout with monospaced readouts for manual shooting.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Choice("Theme", ThemeMode.entries, s.theme, { it.title }) { v -> vm.update { it.copy(theme = v) } }
+
+            Section("Viewfinder")
+            Choice("Grid", GridType.entries, s.grid, { it.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase) }) { v -> vm.update { it.copy(grid = v) } }
+            Toggle("Histogram", s.histogram) { v -> vm.update { it.copy(histogram = v) } }
+            Toggle("Level indicator", s.level) { v -> vm.update { it.copy(level = v) } }
+            Toggle("Zebra stripes (clipping)", s.zebra) { v -> vm.update { it.copy(zebra = v) } }
+            if (s.zebra) LabeledSlider("Zebra threshold", s.zebraThreshold, 0.8f..1f, { "${(it * 100).toInt()}%" }) { v -> vm.update { it.copy(zebraThreshold = v) } }
+            Toggle("Focus peaking", s.focusPeaking) { v -> vm.update { it.copy(focusPeaking = v) } }
+            Toggle("Haptic feedback", s.haptics) { v -> vm.update { it.copy(haptics = v) } }
+
+            Section("Smart Director")
+            Toggle("Scene analysis and suggestions", s.smartDirector) { v -> vm.update { it.copy(smartDirector = v) } }
+            Toggle("Apply suggestions automatically", s.directorAutoApply, enabled = s.smartDirector) { v -> vm.update { it.copy(directorAutoApply = v) } }
+            Text("Uses on-device ML Kit models (image labels, objects, faces) together with exposure statistics, camera metadata and the gyroscope. " +
+                "Suggestions are rule-based on those signals and always explain why. Anything you lock manually is never changed.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            Section("Capture and storage")
+            LabeledSlider("JPEG quality", s.jpegQuality.toFloat(), 70f..100f, { "${it.toInt()}" }) { v -> vm.update { it.copy(jpegQuality = v.toInt()) } }
+            Toggle("Keep untouched originals for re-editing", s.keepOriginals) { v -> vm.update { it.copy(keepOriginals = v) } }
+            Toggle("Remove location from saved photos", s.stripLocation) { v -> vm.update { it.copy(stripLocation = v) } }
+
+            Section("Privacy")
+            Text("Everything runs on this phone. No account, no analytics, no network access: the app does not request the Internet permission. " +
+                "Permissions: Camera (required). Photos are saved through the system media store, so no storage permission is needed on Android 10 and later. " +
+                "Location is never requested.", style = MaterialTheme.typography.bodySmall)
+
+            Section("Device compatibility")
+            Text("${device.manufacturer} ${device.model} · ${device.lenses.size} camera(s) reported", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { showReport = !showReport }) { Text(if (showReport) "Hide report" else "Show report") }
+                OutlinedButton(onClick = {
+                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, report) }, "Share report"))
+                }) { Text("Share report") }
+            }
+            if (showReport) SelectionContainer { Text(report, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 8.dp)) }
+
+            Section("About")
+            Text("S25 Camera Studio ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall)
+            Text("An independent app. Not affiliated with or endorsed by Samsung. Uses only public Android camera APIs.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { vm.update { AppSettings() } }) { Text("Reset settings") }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Spacer(Modifier.height(16.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+}
+
+@Composable
+private fun Toggle(label: String, value: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(value, onChange, enabled = enabled)
+    }
+}
+
+@Composable
+private fun <T> Choice(label: String, options: List<T>, value: T, name: (T) -> String, onChange: (T) -> Unit) {
+    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { o -> FilterChip(o == value, { onChange(o) }, label = { Text(name(o)) }) }
+    }
+}

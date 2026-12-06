@@ -1,0 +1,318 @@
+package com.s25studio.camera.ui
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.s25studio.camera.AppGraph
+import com.s25studio.camera.data.AppSettings
+import com.s25studio.camera.data.PhotoEntity
+import com.s25studio.camera.processing.BitmapIO
+import com.s25studio.camera.processing.SubjectSegmenter
+import com.s25studio.core.model.LookId
+import com.s25studio.engine.color.Lut3D
+import com.s25studio.engine.color.SignatureLooks
+import com.s25studio.engine.imaging.ArgbImage
+import com.s25studio.engine.imaging.EditRecipe
+import com.s25studio.engine.imaging.EditRenderer
+import com.s25studio.engine.imaging.ExportOptions
+import com.s25studio.engine.imaging.FloatPlane
+import com.s25studio.engine.imaging.GeometryOps
+import com.s25studio.engine.preset.Preset
+import com.s25studio.engine.preset.PresetCategory
+import com.s25studio.engine.preset.PresetDiff
+import com.s25studio.engine.preset.PresetManager
+import com.s25studio.engine.preset.PresetValidator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+// ---------------------------------------------------------------- Presets
+
+data class PresetsUiState(
+    val all: List<Preset> = emptyList(),
+    val category: PresetCategory? = null,
+    val favouritesOnly: Boolean = false,
+    val query: String = "",
+    val compare: Pair<Preset, Preset>? = null,
+    val diffs: List<PresetDiff> = emptyList(),
+    val message: String? = null,
+) {
+    val visible: List<Preset> get() = all.filter { p ->
+        (category == null || p.category == category) && (!favouritesOnly || p.favourite) &&
+            (query.isBlank() || p.name.contains(query, true) || p.tags.any { it.contains(query, true) })
+    }
+}
+
+class PresetsViewModel(private val g: AppGraph) : ViewModel() {
+    private val pm: PresetManager = g.presetManager
+    private val _ui = MutableStateFlow(PresetsUiState())
+    val ui: StateFlow<PresetsUiState> = _ui.asStateFlow()
+
+    init { refresh() }
+
+    fun refresh() = viewModelScope.launch { _ui.update { it.copy(all = pm.all()) } }
+    fun setCategory(c: PresetCategory?) = _ui.update { it.copy(category = c) }
+    fun setFavouritesOnly(v: Boolean) = _ui.update { it.copy(favouritesOnly = v) }
+    fun setQuery(q: String) = _ui.update { it.copy(query = q) }
+    fun consumeMessage() = _ui.update { it.copy(message = null) }
+    fun availability(p: Preset) = g.compatibility.evaluate(p.mode)
+
+    private fun op(msg: String, block: suspend () -> Unit) = viewModelScope.launch {
+        val r = runCatching { block() }
+        _ui.update { it.copy(all = pm.all(), message = r.exceptionOrNull()?.let { e -> "Failed: ${e.message}" } ?: msg) }
+    }
+
+    fun favourite(p: Preset) = op(if (p.favourite) "Removed from favourites" else "Added to favourites") { pm.setFavourite(p.id, !p.favourite) }
+    fun duplicate(p: Preset) = op("Duplicated “${p.name}”") { pm.duplicate(p.id) }
+    fun rename(p: Preset, name: String) = op("Renamed") { pm.rename(p.id, name) }
+    fun delete(p: Preset) = op("Deleted “${p.name}”") { pm.delete(p.id) }
+    fun restoreDefaults() = op("Built-in presets restored; your presets were removed") { pm.restoreDefaults() }
+    fun variant(p: Preset, name: String, intensity: Float, lookIntensity: Float, evBias: Float) = op("Variant “$name” saved") {
+        pm.createVariant(p.id, name) { it.copy(intensity = intensity, lookIntensity = lookIntensity, capture = it.capture.copy(evBias = evBias)) }
+    }
+    fun saveEdited(p: Preset) = op("Saved “${p.name}”") {
+        val errs = PresetValidator.validate(p)
+        require(errs.isEmpty()) { errs.joinToString("; ") }
+        pm.save(p)
+    }
+
+    fun compare(a: Preset, b: Preset) = _ui.update { it.copy(compare = a to b, diffs = pm.compare(a, b)) }
+    fun closeCompare() = _ui.update { it.copy(compare = null, diffs = emptyList()) }
+
+    fun exportTo(uri: Uri, presets: List<Preset>) = op("Exported ${presets.size} preset(s)") {
+        withContext(Dispatchers.IO) {
+            g.context.contentResolver.openOutputStream(uri)?.use { it.write(pm.exportJson(presets).toByteArray()) } ?: error("Cannot write file")
+        }
+    }
+
+    fun importFrom(uri: Uri) = viewModelScope.launch {
+        val r = runCatching {
+            val text = withContext(Dispatchers.IO) { g.context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("Cannot read file") }
+            pm.importJson(text)
+        }
+        _ui.update { it.copy(all = pm.all(), message = r.fold({ l -> "Imported ${l.size} preset(s)" }, { e -> "Import failed: ${e.message}" })) }
+    }
+
+    fun importCode(code: String) = op("Preset imported from code") { pm.save(PresetManager.fromSharePayload(code.trim()).copy(id = "")) }
+
+    fun shareCode(p: Preset): String = PresetManager.toSharePayload(p)
+
+    suspend fun qrBitmap(p: Preset): Bitmap? = withContext(Dispatchers.Default) {
+        runCatching {
+            val m = PresetManager.qrMatrix(shareCode(p), 720)
+            val h = m.size; val w = m[0].size
+            val px = IntArray(w * h) { i -> if (m[i / w][i % w]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
+            Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        }.getOrNull()
+    }
+
+    /** Writes a .s25preset.json to the share cache for the system share sheet. */
+    fun shareFile(p: Preset): File = File(g.media.shareDir(), "${p.name.replace(Regex("[^A-Za-z0-9_-]+"), "_")}.s25preset.json")
+        .apply { writeText(pm.exportJson(listOf(p))) }
+}
+
+// ---------------------------------------------------------------- Settings
+
+class SettingsViewModel(private val g: AppGraph) : ViewModel() {
+    fun update(change: (AppSettings) -> AppSettings) = viewModelScope.launch { g.settings.update(change) }
+
+    /** Writes a .cube file for a signature look so it can be used in other editors. */
+    fun exportCube(uri: Uri, look: LookId, intensity: Float) = viewModelScope.launch(Dispatchers.Default) {
+        val cube = Lut3D.bake(SignatureLooks.gradeAt(look, intensity)).toCube("S25 Studio ${look.title} ${(intensity * 100).toInt()}%")
+        withContext(Dispatchers.IO) { g.context.contentResolver.openOutputStream(uri)?.use { it.write(cube.toByteArray()) } }
+    }
+}
+
+// ---------------------------------------------------------------- Library
+
+class LibraryViewModel(private val g: AppGraph) : ViewModel() {
+    val photos: StateFlow<List<PhotoEntity>> = g.db.photos().observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val thumbs = HashMap<Long, Bitmap>()
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    suspend fun thumb(p: PhotoEntity): Bitmap? {
+        thumbs[p.id]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            runCatching { BitmapIO.decodeUprightFromUri(g.context, Uri.parse(p.displayUri), 360) }.getOrNull()
+        }?.also { thumbs[p.id] = it }
+    }
+
+    fun toggleFavourite(p: PhotoEntity) = viewModelScope.launch { g.db.photos().update(p.copy(favourite = !p.favourite)) }
+
+    fun delete(p: PhotoEntity) = viewModelScope.launch(Dispatchers.IO) {
+        // Imported photos belong to the user's gallery: only our private copy and the record go.
+        if (!p.imported) {
+            g.media.delete(Uri.parse(p.displayUri))
+            p.rawUri?.let { g.media.delete(Uri.parse(it)) }
+        }
+        p.originalPath?.let { File(it).delete() }
+        g.db.photos().delete(p.id)
+        thumbs.remove(p.id)
+        _message.value = if (p.imported) "Removed from library" else "Photo deleted"
+    }
+
+    /** Imports a gallery image for editing. The source stays where it is; only a reference is stored. */
+    fun import(uri: Uri, onDone: (Long) -> Unit) = viewModelScope.launch {
+        val r = runCatching {
+            withContext(Dispatchers.IO) {
+                runCatching { g.context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                val bytes = BitmapIO.readAll(g.context, uri)
+                val bmp = BitmapIO.decodeUpright(bytes, 4096)
+                // Keep a private copy so edits survive the source moving.
+                val base = g.media.newBaseName("IMPORT")
+                val orig = g.media.storeOriginal(base, bytes)
+                g.db.photos().insert(PhotoEntity(
+                    displayUri = uri.toString(), originalPath = orig.absolutePath, createdAt = System.currentTimeMillis(),
+                    width = bmp.width, height = bmp.height, mode = "IMPORT", look = LookId.NONE.name,
+                    recipeJson = EditRecipe.NONE.toJson(), summary = "Imported", imported = true,
+                ))
+            }
+        }
+        r.onSuccess(onDone).onFailure { _message.value = "Import failed: ${it.message}" }
+    }
+
+    fun consumeMessage() { _message.value = null }
+}
+
+// ---------------------------------------------------------------- Editor
+
+data class EditorUiState(
+    val photo: PhotoEntity? = null,
+    val recipe: EditRecipe = EditRecipe.NONE,
+    val saved: EditRecipe = EditRecipe.NONE,
+    val preview: Bitmap? = null,
+    val original: Bitmap? = null,
+    val showOriginal: Boolean = false,
+    val rendering: Boolean = false,
+    val subjectMaskReady: Boolean = false,
+    val segmenting: Boolean = false,
+    val exporting: Boolean = false,
+    val message: String? = null,
+    val undo: List<EditRecipe> = emptyList(),
+    val redo: List<EditRecipe> = emptyList(),
+) {
+    val dirty get() = recipe != saved
+}
+
+class EditorViewModel(private val g: AppGraph) : ViewModel() {
+    private val _ui = MutableStateFlow(EditorUiState())
+    val ui: StateFlow<EditorUiState> = _ui.asStateFlow()
+    private val renderer = EditRenderer()
+    private var proxy: ArgbImage? = null
+    private var subjectMask: FloatPlane? = null
+    private var renderJob: Job? = null
+    private val segmenter by lazy { SubjectSegmenter() }
+
+    fun open(id: Long) = viewModelScope.launch {
+        val p = g.db.photos().get(id) ?: run { _ui.update { it.copy(message = "Photo not found") }; return@launch }
+        val recipe = runCatching { EditRecipe.fromJson(p.recipeJson) }.getOrDefault(EditRecipe.NONE)
+        subjectMask = null
+        _ui.value = EditorUiState(photo = p, recipe = recipe, saved = recipe, rendering = true)
+        val bmp = withContext(Dispatchers.IO) {
+            runCatching { BitmapIO.decodeUpright(g.exporter.sourceBytes(p), PROXY_DIM) }.getOrNull()
+        } ?: run { _ui.update { it.copy(rendering = false, message = "Cannot open image") }; return@launch }
+        proxy = BitmapIO.toArgb(bmp)
+        _ui.update { it.copy(original = bmp) }
+        if (recipe.masks.any { m -> m.shape is com.s25studio.engine.imaging.MaskShape.Subject || m.shape is com.s25studio.engine.imaging.MaskShape.Background }) segmentSubject()
+        render()
+    }
+
+    /** Edit with undo history; slider drags can pass [commit]=false and commit on release. */
+    private var anchor: EditRecipe? = null
+
+    fun edit(commit: Boolean = true, change: (EditRecipe) -> EditRecipe) {
+        if (!commit && anchor == null) anchor = _ui.value.recipe
+        _ui.update { s ->
+            val n = change(s.recipe)
+            if (n == s.recipe) s else s.copy(recipe = n, undo = if (commit) (s.undo + s.recipe).takeLast(50) else s.undo, redo = if (commit) emptyList() else s.redo)
+        }
+        render()
+    }
+
+    /** Ends a slider drag: records the state before the drag as one undo step. */
+    fun commitGesture() {
+        val a = anchor ?: return
+        anchor = null
+        _ui.update { s -> if (a == s.recipe) s else s.copy(undo = (s.undo + a).takeLast(50), redo = emptyList()) }
+    }
+
+    fun undo() { _ui.update { s -> s.undo.lastOrNull()?.let { s.copy(recipe = it, undo = s.undo.dropLast(1), redo = s.redo + s.recipe) } ?: s }; render() }
+    fun redo() { _ui.update { s -> s.redo.lastOrNull()?.let { s.copy(recipe = it, redo = s.redo.dropLast(1), undo = s.undo + s.recipe) } ?: s }; render() }
+    fun reset() = edit { EditRecipe.NONE }
+    /** Aspect ratio (w/h) of the image after quarter turns, used for crop presets. */
+    fun aspect(): Float {
+        val o = _ui.value.original ?: return 1f
+        val turned = _ui.value.recipe.geometry.quarterTurns % 2 == 1
+        return if (turned) o.height.toFloat() / o.width else o.width.toFloat() / o.height
+    }
+
+    fun setShowOriginal(v: Boolean) = _ui.update { it.copy(showOriginal = v) }
+    fun consumeMessage() = _ui.update { it.copy(message = null) }
+
+    fun autoStraighten() {
+        val img = proxy ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val deg = GeometryOps.estimateTilt(img)
+            edit { it.copy(geometry = it.geometry.copy(straightenDeg = -deg)) }
+            _ui.update { it.copy(message = if (kotlin.math.abs(deg) < 0.2f) "Horizon already level" else "Straightened by %.1f°".format(-deg)) }
+        }
+    }
+
+    fun segmentSubject() {
+        if (subjectMask != null || _ui.value.segmenting) return
+        val bmp = _ui.value.original ?: return
+        _ui.update { it.copy(segmenting = true) }
+        viewModelScope.launch {
+            subjectMask = segmenter.segment(bmp)
+            _ui.update { it.copy(segmenting = false, subjectMaskReady = subjectMask != null,
+                message = if (subjectMask == null) "No person found. Subject masks currently detect people only." else null) }
+            render()
+        }
+    }
+
+    private fun render() {
+        val img = proxy ?: return
+        val recipe = _ui.value.recipe
+        renderJob?.cancel()
+        renderJob = viewModelScope.launch(Dispatchers.Default) {
+            delay(30) // coalesce rapid slider changes
+            _ui.update { it.copy(rendering = true) }
+            val out = runCatching { renderer.render(EditRenderer.Inputs(img, subjectMask), recipe) }.getOrNull()
+            if (out != null) _ui.update { it.copy(preview = BitmapIO.toBitmap(out), rendering = false) }
+            else _ui.update { it.copy(rendering = false, message = "Render failed") }
+        }
+    }
+
+    fun save() = viewModelScope.launch {
+        val s = _ui.value; val p = s.photo ?: return@launch
+        val np = p.copy(recipeJson = s.recipe.toJson(), look = s.recipe.look.name)
+        g.db.photos().update(np)
+        _ui.update { it.copy(photo = np, saved = s.recipe, message = "Edits saved (original untouched)") }
+    }
+
+    fun export(opts: ExportOptions, onDone: (Uri) -> Unit = {}) = viewModelScope.launch {
+        val s = _ui.value; val p = s.photo ?: return@launch
+        _ui.update { it.copy(exporting = true) }
+        // Full-resolution subject mask is sampled from the proxy mask in normalised coordinates.
+        val r = runCatching { g.exporter.export(p, s.recipe, opts, subjectMask) }
+        _ui.update { it.copy(exporting = false, message = r.fold(
+            { res -> "Exported ${res.width}×${res.height}" + if (res.passthrough) " (original file, no recompression)" else "" },
+            { e -> "Export failed: ${e.message}" })) }
+        r.onSuccess { onDone(it.uri) }
+    }
+
+    override fun onCleared() { runCatching { segmenter.close() } }
+
+    companion object { const val PROXY_DIM = 1600 }
+}
