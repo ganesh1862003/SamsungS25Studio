@@ -1,0 +1,109 @@
+package com.s25studio.engine.preset
+
+import com.s25studio.core.model.CameraMode
+import com.s25studio.core.model.DriveMode
+import com.s25studio.core.model.ImageFormat
+import com.s25studio.core.model.LightingProfile
+import com.s25studio.core.model.ModeCompatibility
+import com.s25studio.core.model.TestDevices
+import com.s25studio.core.model.WhiteBalance
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class PresetTest {
+    private val engine = PresetEngine(TestDevices.flagship, ModeCompatibility(TestDevices.flagship, true))
+    private val basicEngine = PresetEngine(TestDevices.basic, ModeCompatibility(TestDevices.basic, false))
+
+    @Test fun libraryIsValidAndCoversAllCategories() {
+        val errors = PresetValidator.validateLibrary(PresetLibrary.all)
+        assertTrue(errors.joinToString("\n"), errors.isEmpty())
+        assertTrue(PresetLibrary.all.size >= 60)
+        PresetCategory.entries.forEach { c -> assertTrue("$c", PresetLibrary.byCategory(c).size >= 5) }
+    }
+
+    @Test fun everyPresetResolvesOnBothDevicesUnderEveryLight() {
+        for (p in PresetLibrary.all) for (l in LightingProfile.entries) for (e in listOf(engine, basicEngine)) {
+            val r = e.resolve(p, Conditions(l, sceneEv100 = 8.0))
+            assertNotNull(r.capture)
+            r.capture.iso?.let { assertTrue(it in 50..3200) }
+        }
+    }
+
+    @Test fun portraitAdaptsToLighting() {
+        val p = PresetLibrary.byId("portrait.classic")!!
+        val sun = engine.resolve(p, Conditions(LightingProfile.BRIGHT_SUN, sceneEv100 = 15.0))
+        val back = engine.resolve(p, Conditions(LightingProfile.BACKLIT, sceneEv100 = 13.0))
+        val tung = engine.resolve(p, Conditions(LightingProfile.INDOOR_WARM, sceneEv100 = 6.0))
+        assertTrue(sun.grade.highlights < 0f)
+        assertEquals(CameraMode.HDR, back.mode)
+        assertTrue(back.grade.shadows > sun.grade.shadows)
+        assertEquals(WhiteBalance.Kelvin(3300), tung.capture.whiteBalance)
+        assertTrue(sun.notes.isNotEmpty())
+    }
+
+    @Test fun birdsGetFastShutterFromExposureEngine() {
+        val p = PresetLibrary.byId("wildlife.birds.flight")!!
+        val r = engine.resolve(p, Conditions(LightingProfile.BRIGHT_SUN, sceneEv100 = 14.0))
+        assertNotNull(r.capture.shutterNs)
+        assertTrue(r.capture.shutterNs!! <= 600_000L)
+        assertEquals(DriveMode.BURST, r.capture.drive)
+        assertTrue(r.lens!!.targetEquivMm > 60f)
+    }
+
+    @Test fun basicDeviceFallsBackHonestly() {
+        val p = PresetLibrary.byId("astro.milkyway")!!
+        val r = basicEngine.resolve(p, Conditions(LightingProfile.NIGHT, sceneEv100 = -2.0))
+        assertNotEquals(CameraMode.ASTRO, r.mode)
+        assertEquals(ImageFormat.JPEG_MAX, r.capture.format)
+        assertTrue(r.unmetRequirements.isNotEmpty())
+        assertTrue(r.notes.any { it.contains("RAW not available") })
+        assertNull(r.capture.iso)
+    }
+
+    @Test fun intensityZeroNeutralisesColour() {
+        val p = PresetLibrary.byId("street.mono")!!
+        val r = engine.resolve(p, Conditions(LightingProfile.OVERCAST), intensity = 0f)
+        assertEquals(0f, r.grade.saturation, 1e-4f)
+        assertEquals(0f, r.lookIntensity, 1e-4f)
+    }
+
+    @Test fun lensChoiceOpticalVsDigital() {
+        val wide = engine.chooseLens(LensRecommendation(minEquivMm = 23f, maxEquivMm = 25f))!!
+        assertTrue(wide.optical)
+        val far = engine.chooseLens(LensRecommendation(minEquivMm = 200f, maxEquivMm = 300f))!!
+        assertFalse(far.optical)
+        assertTrue(far.note.contains("digital") || far.note.contains("reach"))
+    }
+
+    @Test fun managerOperations() = runBlocking {
+        val m = PresetManager(InMemoryPresetStore()) { 1000L }
+        val dup = m.duplicate("portrait.classic", "My Portrait")
+        assertFalse(dup.builtIn); assertEquals("portrait.classic", dup.parentId)
+        val renamed = m.rename(dup.id, "Studio Portrait")
+        assertEquals("Studio Portrait", m.get(dup.id)!!.name)
+        m.setFavourite(renamed.id, true)
+        assertTrue(m.get(renamed.id)!!.favourite)
+        val variant = m.createVariant("food.flatlay", "Flat lay warm") { it.copy(lookIntensity = 1.2f) }
+        assertEquals(1.2f, variant.lookIntensity)
+        assertTrue(m.compare("portrait.classic", "fashion.editorial").isNotEmpty())
+        val json = m.exportJson(listOf(variant))
+        val imported = m.importJson(json)
+        assertEquals(1, imported.size); assertNotEquals(variant.id, imported[0].id)
+        try { m.delete("portrait.classic"); fail() } catch (_: IllegalArgumentException) {}
+        m.delete(dup.id)
+        assertNull(m.get(dup.id))
+        m.restoreDefaults()
+        assertEquals(PresetLibrary.all.size, m.all().size)
+    }
+
+    @Test fun qrSharingRoundTrip() {
+        val p = PresetLibrary.byId("landscape.grand")!!
+        val payload = PresetManager.toSharePayload(p)
+        assertTrue(payload.length < 2500)
+        val back = PresetManager.fromSharePayload(payload)
+        assertEquals(p.copy(builtIn = false), back)
+        val qr = PresetManager.qrMatrix(payload)
+        assertTrue(qr.size >= 21)
+    }
+}

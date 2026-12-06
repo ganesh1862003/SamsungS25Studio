@@ -1,0 +1,165 @@
+package com.s25studio.engine.preset
+
+import com.s25studio.core.model.CameraMode
+import com.s25studio.core.model.CaptureSettings
+import com.s25studio.core.model.DeviceCapabilities
+import com.s25studio.core.model.DriveMode
+import com.s25studio.core.model.EnvironmentProfile
+import com.s25studio.core.model.FocusStrategy
+import com.s25studio.core.model.ImageFormat
+import com.s25studio.core.model.LensInfo
+import com.s25studio.core.model.LightingProfile
+import com.s25studio.core.model.LookId
+import com.s25studio.core.model.ModeCompatibility
+import com.s25studio.core.model.Requirement
+import com.s25studio.core.model.WhiteBalance
+import com.s25studio.engine.color.GlobalGrade
+import com.s25studio.engine.exposure.ExposureEngine
+import com.s25studio.engine.exposure.ExposureIntent
+import com.s25studio.engine.imaging.EditRecipe
+
+/** Live conditions the preset adapts to. */
+data class Conditions(
+    val lighting: LightingProfile,
+    val environment: EnvironmentProfile = EnvironmentProfile.UNKNOWN,
+    /** Scene EV100 from the camera's auto-exposure readout, if available. */
+    val sceneEv100: Double? = null,
+    val onTripod: Boolean = false,
+)
+
+data class LensChoice(
+    val lens: LensInfo,
+    /** Zoom ratio to request on the logical camera (CameraX zoom). */
+    val zoomRatio: Float,
+    val targetEquivMm: Float,
+    /** True when a physical lens covers the focal length without digital crop. */
+    val optical: Boolean,
+    val note: String,
+)
+
+data class ResolvedPreset(
+    val preset: Preset,
+    val conditions: Conditions,
+    val mode: CameraMode,
+    val lens: LensChoice?,
+    val capture: CaptureSettings,
+    val look: LookId,
+    val lookIntensity: Float,
+    val grade: GlobalGrade,
+    val development: EditRecipe,
+    val notes: List<String>,
+    val unmetRequirements: Set<Requirement>,
+)
+
+/**
+ * Preset Engine: turns an adaptive [Preset] into concrete settings for the current light, scene
+ * brightness and the device's real capabilities.
+ */
+class PresetEngine(private val device: DeviceCapabilities, private val compatibility: ModeCompatibility) {
+
+    fun resolve(preset: Preset, cond: Conditions, intensity: Float = preset.intensity): ResolvedPreset {
+        val notes = mutableListOf<String>()
+        val adapt = preset.adaptations[cond.lighting] ?: Adaptation()
+        if (adapt.advice.isNotBlank()) notes += adapt.advice
+
+        // Mode: lighting override, then compatibility fallback.
+        var mode = adapt.modeOverride ?: preset.mode
+        val avail = compatibility.evaluate(mode)
+        if (!avail.available) {
+            notes += "${mode.title} unavailable: ${avail.note}"
+            mode = avail.alternative ?: CameraMode.AUTO_SCENE
+        }
+        val unmet = preset.requirements.filterNot { compatibility.has(it) }.toSet()
+        unmet.forEach { notes += "Device lacks ${it.label}; preset runs with a fallback." }
+
+        val lensChoice = chooseLens(preset.lens)
+        lensChoice?.let { notes += it.note }
+
+        val policy = preset.capture
+        val lens = lensChoice?.lens
+        val evBias = policy.evBias + adapt.evBiasDelta
+        val maxIso = adapt.maxIsoOverride ?: policy.maxIso
+        val drive = adapt.driveOverride ?: policy.drive
+        val tripod = policy.tripod || cond.onTripod
+
+        var iso: Int? = null
+        var shutter: Long? = null
+        val wantsManual = policy.maxShutterS != null || policy.minShutterS != null || tripod
+        if (lens != null && lens.supportsManualSensor && wantsManual && cond.sceneEv100 != null) {
+            val sol = ExposureEngine.solve(
+                cond.sceneEv100, lens, lensChoice.zoomRatio,
+                ExposureIntent(maxShutterForSubjectS = policy.maxShutterS, maxIso = maxIso, tripod = tripod,
+                    compensationEv = evBias.toDouble(), stabilizationFactor = if (lens.opticalStabilization) 4.0 else 1.0),
+            )
+            iso = sol.iso; shutter = sol.shutterNs
+            policy.minShutterS?.let { minS ->
+                val minNs = (minS * 1e9).toLong()
+                if (shutter!! < minNs) {
+                    // Deliberate blur: lengthen shutter and drop ISO to compensate.
+                    val factor = minNs.toDouble() / shutter!!
+                    shutter = lens.exposureTimeRangeNs?.clamp(minNs) ?: minNs
+                    iso = lens.isoRange?.clamp((iso!! / factor).toInt()) ?: iso
+                    if (iso == lens.isoRange?.lower && factor > 1.5) notes += "Scene too bright for ${com.s25studio.core.model.ShutterFormat.format(minNs)} at base ISO; expect some overexposure (no ND filter)."
+                }
+            }
+            if (sol.underexposureEv > 0.5) notes += "Light is limited: about %.1f EV under target at ISO %d. Consider Night mode or a support.".format(sol.underexposureEv, sol.iso)
+        } else if (wantsManual && (lens == null || !lens.supportsManualSensor)) {
+            notes += "Manual exposure not supported on this lens; using auto exposure with ${"%+.1f".format(evBias)} EV."
+        }
+
+        val wb = (adapt.whiteBalanceK ?: policy.whiteBalanceK)?.let { WhiteBalance.Kelvin(it) } ?: WhiteBalance.Auto
+        var format = policy.format
+        if (format.needsRaw && lens?.supportsRaw != true) { format = ImageFormat.JPEG_MAX; notes += "RAW not available; capturing max-quality JPEG." }
+        val focus = when (val f = policy.focus) {
+            is FocusStrategy.Manual -> if (lens?.supportsManualFocus == true) f else FocusStrategy.Single
+            FocusStrategy.Hyperfocal, FocusStrategy.Infinity -> if (lens?.supportsManualFocus == true) f else FocusStrategy.Continuous
+            else -> f
+        }
+
+        val t = intensity.coerceIn(0f, 1.5f)
+        val look = adapt.lookOverride ?: preset.look
+        val lookIntensity = (preset.lookIntensity * adapt.lookIntensityScale * t).coerceIn(0f, 1.5f)
+        val colour = GlobalGrade.lerp(GlobalGrade.NEUTRAL, preset.colour, t)
+        val grade = GlobalGrade.stack(colour, GlobalGrade.lerp(GlobalGrade.NEUTRAL, adapt.gradeDelta, t))
+
+        val capture = CaptureSettings(
+            iso = iso, shutterNs = shutter, exposureCompensationEv = if (iso != null) 0f else evBias,
+            whiteBalance = wb, focus = focus, metering = adapt.meteringOverride ?: policy.metering,
+            zoomRatio = lensChoice?.zoomRatio ?: 1f, format = format, drive = drive,
+            look = look, lookIntensity = lookIntensity, flash = policy.flash,
+            timerSeconds = if (drive == DriveMode.TIMER || tripod) 2 else 0,
+        )
+        val dev = EditRecipe(
+            look = look, lookIntensity = lookIntensity, grade = GlobalGrade.stack(grade, preset.development.grade),
+            detail = preset.development.detail, effects = preset.development.effects,
+        )
+        return ResolvedPreset(preset, cond, mode, lensChoice, capture, look, lookIntensity, grade, dev, notes.distinct(), unmet)
+    }
+
+    /**
+     * Picks the lens/zoom for a recommended focal range using the real lens list. Zoom ratios are
+     * relative to the default back camera (which is what CameraX zoom ratio refers to).
+     */
+    fun chooseLens(rec: LensRecommendation): LensChoice? {
+        val back = device.backLenses
+        if (back.isEmpty()) return null
+        val base = device.defaultBackCameraId?.let { device.lens(it) } ?: back.first()
+        val baseEq = base.equivalentFocalLength35mm.takeIf { it > 0f } ?: 24f
+        val target = ((rec.minEquivMm + rec.maxEquivMm) / 2f)
+        val zr = (target / baseEq).coerceIn(base.zoomRatioRange.lower, base.zoomRatioRange.upper)
+        val achievedEq = baseEq * zr
+        // Physical lens whose native focal length is at or just below the target gives optical quality.
+        val physical = back.filter { it.equivalentFocalLength35mm > 0f && it.equivalentFocalLength35mm <= achievedEq * 1.05f }
+            .maxByOrNull { it.equivalentFocalLength35mm }
+        val crop = if (physical != null) achievedEq / physical.equivalentFocalLength35mm else zr
+        val optical = crop <= 1.1f
+        val note = when {
+            achievedEq < rec.minEquivMm * 0.95f -> "Longest available reach is ${achievedEq.toInt()}mm-equivalent (preset prefers ${rec.minEquivMm.toInt()}mm+)."
+            optical -> "Lens: ${achievedEq.toInt()}mm-equivalent (optical)."
+            crop <= 2.05f && (physical?.pixelArray?.megapixels ?: 0.0) >= 40.0 ->
+                "Lens: ${achievedEq.toInt()}mm-equivalent via %.1fx sensor crop of a high-resolution sensor.".format(crop)
+            else -> "Lens: ${achievedEq.toInt()}mm-equivalent includes %.1fx digital zoom.".format(crop)
+        }
+        return LensChoice(physical ?: base, zr, achievedEq, optical, note)
+    }
+}

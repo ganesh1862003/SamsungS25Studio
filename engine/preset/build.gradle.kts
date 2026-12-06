@@ -13,5 +13,9 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     api(project(":core:model"))
     api(project(":engine:exposure"))
+    api(project(":engine:color"))
+    api(project(":engine:imaging"))
+    implementation("com.google.zxing:core:${Versions.ZXING}")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:${Versions.COROUTINES}")
     engineTestDeps()
 }
