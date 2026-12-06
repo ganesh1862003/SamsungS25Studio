@@ -51,7 +51,7 @@ class CapabilityProbe(private val context: Context) {
             CameraMetadata.LENS_FACING_BACK -> LensFacing.BACK
             else -> LensFacing.EXTERNAL
         }
-        val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.mapNotNull(::capability)?.toSet() ?: emptySet()
+        val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.asList()?.mapNotNull(::capability)?.toSet() ?: emptySet()
         val level = when (c.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
             CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> HardwareLevel.LEGACY
             CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> HardwareLevel.FULL
@@ -96,9 +96,9 @@ class CapabilityProbe(private val context: Context) {
             focusCalibrated = c.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION) == CameraMetadata.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_CALIBRATED,
             zoomRatioRange = zoomRange?.let { FloatRangeS(it.lower, it.upper) } ?: FloatRangeS(1f, maxDigital),
             maxDigitalZoom = maxDigital,
-            afModes = c.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)?.mapNotNull(::afMode)?.toSet() ?: emptySet(),
-            awbModes = c.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)?.mapNotNull(::awbMode)?.toSet() ?: emptySet(),
-            aeModes = c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES)?.mapNotNull(::aeMode)?.toSet() ?: emptySet(),
+            afModes = c.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)?.asList()?.mapNotNull(::afMode)?.toSet() ?: emptySet(),
+            awbModes = c.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)?.asList()?.mapNotNull(::awbMode)?.toSet() ?: emptySet(),
+            aeModes = c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES)?.asList()?.mapNotNull(::aeMode)?.toSet() ?: emptySet(),
             maxMeteringRegionsAe = c.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0,
             maxMeteringRegionsAf = c.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0,
             maxMeteringRegionsAwb = c.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AWB) ?: 0,
