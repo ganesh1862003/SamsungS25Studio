@@ -10,7 +10,7 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 | Debug APK build + lint | CI, Ubuntu, AGP 8.10, compileSdk 36 | **Built**. Lint ran with no blocking errors (HTML report in the `test-reports` artifact) |
 | APK verification | CI: aapt2 + apksigner | Signed (debug key). Permissions are only CAMERA and VIBRATE. The build fails if INTERNET appears |
 | Instrumented tests | CI emulator, Android 14 (API 34), emulated cameras | **4 passed, 0 failed** |
-| Physical Galaxy S25 (SM-S931B, API 37) | User's phone, 7 Dec 2026 | App installs and runs. Compatibility report captured (see COMPATIBILITY_REPORT.md). Capture and editing not yet reported |
+| Physical Galaxy S25 (SM-S931B, API 37) | User's phone, 7 Dec 2026 | App installs and runs. Compatibility report captured with preview.1 and again with preview.2, which confirms the duplicate-camera fix (see COMPATIBILITY_REPORT.md). Capture and editing not yet reported |
 
 ## Unit tests by suite
 

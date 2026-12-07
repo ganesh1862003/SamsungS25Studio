@@ -40,7 +40,7 @@ Every camera reports RAW, MANUAL_SENSOR, MANUAL_POST_PROCESSING, BURST_CAPTURE a
 - **OIS** is reported by the physical wide and telephoto lenses but not by the logical camera the app binds to, so the app cannot switch OIS itself; the phone manages it.
 - **The second front id (3)** is a narrower variant of the front camera. It is listed in the report but is not offered as a zoom step, because it is not part of a logical camera.
 
-Fixed after this report (0.9.0-preview.2): the ultra-wide was listed twice, because it appears both as a standalone id and as a physical member of camera 0, and the front lens shortcuts could have offered the second front id as a fake "optical" zoom step. Both are now covered by `GalaxyS25ReportTest`, which uses this exact report as a fixture.
+Fixed after this report (0.9.0-preview.2): the ultra-wide was listed twice, because it appears both as a standalone id and as a physical member of camera 0, and the front lens shortcuts could have offered the second front id as a fake "optical" zoom step. Both are now covered by `GalaxyS25ReportTest`, which uses this exact report as a fixture. Confirmed on the phone with 0.9.0-preview.2: the report now lists 6 cameras, each once, with identical capabilities.
 
 ## Known limits on any device
 
