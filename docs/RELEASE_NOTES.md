@@ -20,5 +20,5 @@ First preview build. It has been tested in CI and on an Android 14 emulator, **n
 - Kelvin white balance is an approximation. Long exposures beyond the sensor limit are simulated by averaging frames.
 - Person and background masks detect people only. The sky mask is heuristic.
 - Ultra HDR captures are saved without the look so that the HDR gain map is kept.
-- The debug APK is large (about 85 MB) because ML Kit models are bundled for offline use and the debug build is not minified.
+- The debug APK is large (about 237 MB) because ML Kit models and native libraries are bundled for offline use and the debug build is not minified or shrunk.
 - No signed release APK yet: signing secrets have not been configured.
