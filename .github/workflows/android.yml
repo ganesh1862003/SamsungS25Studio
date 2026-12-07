@@ -110,6 +110,7 @@ jobs:
             app/build/outputs/apk/release/*.apk
             apk-sha256.txt
           body_path: docs/RELEASE_NOTES.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
   emulator-tests:
     needs: build
