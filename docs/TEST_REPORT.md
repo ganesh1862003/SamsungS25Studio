@@ -6,11 +6,11 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 
 | Level | Where | Result |
 |---|---|---|
-| Engine unit tests (JVM) | CI (JDK 17) and local (JDK 21) | **63 passed, 0 failed** |
+| Engine unit tests (JVM) | CI (JDK 17) and local (JDK 21) | **67 passed, 0 failed** (locally, after the S25 fixes) |
 | Debug APK build + lint | CI, Ubuntu, AGP 8.10, compileSdk 36 | **Built**. Lint ran with no blocking errors (HTML report in the `test-reports` artifact) |
 | APK verification | CI: aapt2 + apksigner | Signed (debug key). Permissions are only CAMERA and VIBRATE. The build fails if INTERNET appears |
 | Instrumented tests | CI emulator, Android 14 (API 34), emulated cameras | **4 passed, 0 failed** |
-| Physical Galaxy S25 | — | **Not tested yet** |
+| Physical Galaxy S25 (SM-S931B, API 37) | User's phone, 7 Dec 2026 | App installs and runs. Compatibility report captured (see COMPATIBILITY_REPORT.md). Capture and editing not yet reported |
 
 ## Unit tests by suite
 
@@ -18,6 +18,7 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 |---|---|---|
 | `ModeCompatibilityTest` | 4 | Mode availability and fallbacks on a capable and a basic synthetic device; focal-length roles |
 | `CompatibilityReportTest` | 2 | Report lists every camera and mode, and explains missing features |
+| `GalaxyS25ReportTest` | 4 | Uses the real S25 report as a fixture: lens shortcuts (0.6×/1×/3× optical, 2×/10× digital), no fake front zoom step, reduced Astro/Long Exposure, each camera listed once |
 | `ExposureEngineTest` | 11 | Sunny-16 check, bright/dim/tripod-night solutions, subject-motion shutter cap, ISO limit with under-exposure report, astro shutter rule, hardware clamping, EV index, bracketing, snapping |
 | `ColorPipelineTest` | 13 | Oklab round trip, neutral identity, neutrals stay neutral in every look, monotonic tone curves, exposure and temperature direction, skin protection, sky chroma in VIB, zero intensity, output range, LUT matches pipeline, .cube round trip, Planckian CCT locus |
 | `ImagingTest` | 16 | Frame statistics (incl. rotated luma), blur, neutral recipe identity, effects, banded vs single-pass detail, masks, geometry, healing, alignment, stacking noise reduction, HDR dynamic range, panorama stitching, export planning, recipe JSON, overlays |
@@ -35,7 +36,7 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 
 ## Not yet verified
 
-These need a physical phone, ideally a Galaxy S25:
+Still to be reported from the Galaxy S25:
 - Real capture in each mode, including RAW + JPEG, Ultra HDR, night/HDR stacking and panorama.
 - The GPU LUT preview (`LutPreviewEffect`) on the device's camera pipeline.
 - Manual ISO, shutter, focus and Kelvin white balance, which depend on capabilities the S25 exposes to third-party apps.

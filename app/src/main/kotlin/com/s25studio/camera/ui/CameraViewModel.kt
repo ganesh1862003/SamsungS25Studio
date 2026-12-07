@@ -23,6 +23,8 @@ import com.s25studio.core.model.FrameStats
 import com.s25studio.core.model.ImageFormat
 import com.s25studio.core.model.LensFacing
 import com.s25studio.core.model.LensInfo
+import com.s25studio.core.model.LensOption
+import com.s25studio.core.model.LensOptions
 import com.s25studio.core.model.LensRole
 import com.s25studio.core.model.LightingProfile
 import com.s25studio.core.model.LookId
@@ -52,7 +54,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class LensOption(val label: String, val zoomRatio: Float, val optical: Boolean, val detail: String)
 
 data class CameraUiState(
     val mode: CameraMode = CameraMode.AUTO_SCENE,
@@ -148,33 +149,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     }
 
     /** Lens shortcuts derived from the real lens list and zoom range of the bound camera. */
-    private fun lensOptions(facing: LensFacing): List<LensOption> {
-        val dev = g.device
-        val base = pickLens(facing) ?: return emptyList()
-        val baseEq = base.equivalentFocalLength35mm.takeIf { it > 0f } ?: return listOf(LensOption("1x", 1f, true, "Main"))
-        val range = base.zoomRatioRange
-        val out = mutableListOf<LensOption>()
-        val lenses = if (facing == LensFacing.BACK) dev.backLenses else dev.frontLenses
-        lenses.filter { it.equivalentFocalLength35mm > 0f }.forEach { l ->
-            val r = l.equivalentFocalLength35mm / baseEq
-            if (r in (range.lower - 0.05f)..(range.upper + 0.05f) && out.none { kotlin.math.abs(it.zoomRatio - r) < 0.15f }) {
-                out += LensOption(fmtZoom(r), r.coerceIn(range.lower, range.upper), true, "${l.role.label} · ${l.equivalentFocalLength35mm.toInt()}mm eq · optical")
-            }
-        }
-        if (out.none { kotlin.math.abs(it.zoomRatio - 1f) < 0.1f }) out += LensOption("1x", 1f, true, "Main · ${baseEq.toInt()}mm eq")
-        if (range.upper >= 2f && out.none { kotlin.math.abs(it.zoomRatio - 2f) < 0.2f }) {
-            val hiRes = base.pixelArray.megapixels >= 40.0
-            out += LensOption("2x", 2f, false, if (hiRes) "${(baseEq * 2).toInt()}mm eq · sensor crop of ${base.pixelArray.megapixels.toInt()} MP" else "${(baseEq * 2).toInt()}mm eq · digital")
-        }
-        val maxOptical = out.filter { it.optical }.maxOfOrNull { it.zoomRatio } ?: 1f
-        if (range.upper > maxOptical * 2.5f) {
-            val r = minOf(range.upper, 10f)
-            out += LensOption(fmtZoom(r), r, false, "${(baseEq * r).toInt()}mm eq · digital zoom")
-        }
-        return out.sortedBy { it.zoomRatio }
-    }
-
-    private fun fmtZoom(r: Float) = if (r < 1f) "%.1fx".format(r) else if (r % 1f < 0.05f) "${r.toInt()}x" else "%.1fx".format(r)
+    private fun lensOptions(facing: LensFacing): List<LensOption> = pickLens(facing)?.let { LensOptions.forCamera(g.device, it) } ?: emptyList()
 
     // ---------------- Settings & modes ----------------
 

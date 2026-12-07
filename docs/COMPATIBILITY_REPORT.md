@@ -17,14 +17,30 @@ The app never assumes hardware. At start-up `CapabilityProbe` reads the Camera2 
 
 The full report for your phone is in **Settings › Device compatibility**, where you can share it as text. It lists every camera, its focal length and equivalent, aperture, hardware level, ISO and shutter ranges, zoom range, largest JPEG and RAW sizes, focus, OIS, flash, Ultra HDR and CameraX extensions, and the state of all 25 modes.
 
-## Galaxy S25 (SM-S931x): expected, not yet verified
+## Galaxy S25 (SM-S931B): measured on a real phone
 
-Public specifications list a 50 MP wide (f/1.8, OIS), a 12 MP ultra-wide and a 10 MP 3× telephoto. Which of these are exposed to third-party apps as physical cameras, and with which capabilities (RAW, MANUAL_SENSOR, maximum exposure time), depends on Samsung's camera HAL and firmware. **These have not been measured yet.** Please run the app on the phone and share the report from Settings so this section can be filled in with real data.
+Measured on 7 December 2026 from the app's own report on an SM-S931B (Android API 37), build 0.9.0-preview.1.
 
-What the app does in either case:
-- If the telephoto and ultra-wide are only reachable through the logical camera's zoom ratio, lens buttons switch zoom ratio and are labelled optical only at the ratios that match a physical lens.
-- If RAW is not exposed, RAW Studio is shown as unavailable and Auto Scene is suggested.
-- If the maximum sensor exposure is below the requested time, Long Exposure and Astro average multiple frames, and the UI says so.
+| Camera id | Role | Focal (equiv.) | Level | ISO | Shutter range | Largest JPEG / RAW | Focus | OIS |
+|---|---|---|---|---|---|---|---|---|
+| 0 | Back, logical (physical 2, 5, 6) | 5.4 mm (~22 mm), f/1.8 | LEVEL_3 | 25–3200 | 1/20059 – 1/7 s | 4080×3060 / 4080×3060 | min 10 D | not exposed |
+| 5 | Back wide (physical) | 5.4 mm (~22 mm), f/1.8 | LEVEL_3 | 25–3200 | 1/43858 – 1/4 s | 4080×3060 / 4080×3060 | min 10 D | yes |
+| 2 | Back ultra-wide (also standalone) | 2.2 mm (~13 mm), f/2.2 | LIMITED | 48–3200 | 1/20059 – 1/7 s | 4000×3000 / 4000×3000 | fixed | no |
+| 6 | Back telephoto 3× (physical) | 7.0 mm (~66 mm), f/2.4 | LIMITED | 25–3200 | 1/30740 – 1/5 s | 3648×2736 / 3648×2736 | min 2.5 D | yes |
+| 1 | Front | 3.3 mm (~25 mm), f/2.2 | FULL | 43–3200 | 1/12400 – 1/5 s | 4000×3000 / 4000×3000 | min 5 D | no |
+| 3 | Front (second id, ~30 mm crop) | 3.3 mm (~30 mm), f/2.2 | FULL | 43–3200 | 1/31060 – 1/5 s | 3392×2544 / 3392×2544 | min 5 D | no |
+
+Every camera reports RAW, MANUAL_SENSOR, MANUAL_POST_PROCESSING, BURST_CAPTURE and 10-bit dynamic range. The phone has a gyroscope.
+
+**What this means for the app**
+- **23 of 25 modes are fully available.** Astrophotography and Long Exposure are reduced: the longest sensor exposure is 1/4 s on the wide lens and 1/7 s on the logical camera. Longer exposures are built by averaging frames, and the app says so.
+- **The 50 MP full-resolution mode is not offered to third-party apps.** No camera reports ULTRA_HIGH_RESOLUTION_SENSOR, so the largest capture is 12 MP (4080×3060), in JPEG and in RAW.
+- **Ultra HDR is not offered** to third-party apps, so that format is hidden.
+- **Lens shortcuts** on the main camera are 0.6× (ultra-wide), 1× and 3× (telephoto), which are optical, and 2× and 10×, which are digital crops. They are derived from the logical camera's physical members and its 0.6–10× zoom range.
+- **OIS** is reported by the physical wide and telephoto lenses but not by the logical camera the app binds to, so the app cannot switch OIS itself; the phone manages it.
+- **The second front id (3)** is a narrower variant of the front camera. It is listed in the report but is not offered as a zoom step, because it is not part of a logical camera.
+
+Fixed after this report (0.9.0-preview.2): the ultra-wide was listed twice, because it appears both as a standalone id and as a physical member of camera 0, and the front lens shortcuts could have offered the second front id as a fake "optical" zoom step. Both are now covered by `GalaxyS25ReportTest`, which uses this exact report as a fixture.
 
 ## Known limits on any device
 

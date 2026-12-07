@@ -32,6 +32,9 @@ class CapabilityProbe(private val context: Context) {
         val seen = mutableSetOf<String>()
         val ids = runCatching { manager.cameraIdList.toList() }.getOrDefault(emptyList())
         for (id in ids) {
+            // An id can be both a standalone camera and a physical member of a logical camera
+            // (the S25 lists ultra-wide "2" both ways): record it once.
+            if (id in seen) continue
             val info = runCatching { lensInfo(id) }.getOrNull() ?: continue
             lenses += info; seen += id
             // Hidden physical sub-cameras of a logical multi-camera (exposed via public API).
