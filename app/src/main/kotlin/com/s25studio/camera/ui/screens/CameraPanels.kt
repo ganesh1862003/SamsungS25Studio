@@ -235,13 +235,21 @@ fun DirectorSheet(report: DirectorReport?, presetNotes: List<String>, onApply: (
 
 @Composable
 fun PermissionScreen(denied: Boolean, onRequest: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+        // Scrollable so nothing is cut off at large font sizes on small screens.
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("S25 Camera Studio", style = MaterialTheme.typography.titleLarge)
             Text("Camera access is needed to take photos. All scene analysis runs on this phone; nothing is uploaded and no account is required.",
                 style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             if (denied) Text("Permission was denied. You can grant it in system Settings > Apps > S25 Camera Studio > Permissions.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             Button(onClick = onRequest) { Text("Allow camera") }
+            if (denied) androidx.compose.material3.OutlinedButton(onClick = {
+                val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", ctx.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { ctx.startActivity(intent) }
+            }) { Text("Open settings") }
         }
     }
 }
