@@ -6,7 +6,6 @@ import com.s25studio.camera.data.UiStyle
 import com.s25studio.camera.ui.theme.studioColorScheme
 import com.s25studio.camera.ui.theme.studioTokens
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 
 /**
@@ -88,16 +87,7 @@ class ThemeContrastTest {
         }
     }
 
-    @Ignore("Open finding (camera screen): the selected mode name is accent-coloured on the 65% bar, 2.7:1 (Galaxy) and 3.9:1 (Pro) over a bright scene; white bold text plus the accent bar would pass")
-    @Test fun selectedModeTextOverBrightScene() {
-        UiStyle.entries.forEach { style ->
-            val t = studioTokens(style)
-            val bar = ColorMath.scrimOver(Color(0xA6000000), Color.White)
-            assertTrue("$style", ColorMath.contrast(t.accent, bar) >= 4.5)
-        }
-    }
-
-    /** Mode bar text that is not selected, and the white alternative for the selected mode. */
+    /** Mode names (selected ones are white and bold, marked by an accent bar) over a bright scene. */
     @Test fun modeBarWhiteTextOverBrightScene() {
         val bar = ColorMath.scrimOver(Color(0xA6000000), Color.White)
         val r = ColorMath.contrast(Color.White, bar)
