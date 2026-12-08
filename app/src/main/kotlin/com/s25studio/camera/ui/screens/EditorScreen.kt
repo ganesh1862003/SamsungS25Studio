@@ -1,5 +1,6 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -95,7 +96,7 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text(if (ui.dirty) "Editor • unsaved" else "Editor") }, actions = {
+            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text(if (ui.dirty) "Editor • unsaved" else "Editor") }, actions = {
                 IconButton(onClick = vm::undo, enabled = ui.undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
                 IconButton(onClick = vm::redo, enabled = ui.redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
                 IconButton(onClick = { vm.save() }, enabled = ui.dirty) { Icon(Icons.Filled.Save, "Save edits") }
@@ -130,7 +131,9 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
                     color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
             }
             ScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
-                EditTab.entries.forEach { t -> Tab(t == tab, { tab = t }, text = { Text(t.title) }) }
+                // Unselected tabs in a muted colour so the current tab is not shown by the underline alone.
+                EditTab.entries.forEach { t -> Tab(t == tab, { tab = t }, text = { Text(t.title) },
+                    selectedContentColor = MaterialTheme.colorScheme.primary, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 EditPanel(tab, ui.recipe, vm, ui.subjectMaskReady, ui.segmenting)

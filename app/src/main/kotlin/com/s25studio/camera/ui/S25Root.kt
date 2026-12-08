@@ -42,6 +42,7 @@ import com.s25studio.camera.ui.screens.SettingsScreen
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     CAMERA("camera", "Camera", Icons.Filled.PhotoCamera),
     PRESETS("presets", "Presets", Icons.Filled.Style),
+    /** Pro manual viewfinder: reached from the camera's Tune button and the self-test, not a bottom tab. */
     MANUAL("manual", "Manual", Icons.Filled.Tune),
     LOOKS("looks", "Looks", Icons.Filled.Contrast),
     EDITOR("editor", "Editor", Icons.Filled.AutoFixHigh),
@@ -86,13 +87,18 @@ fun S25Root(settings: AppSettings) {
     Scaffold(
         bottomBar = {
             if (current != "settings") NavigationBar {
-                Tab.entries.forEach { tab ->
+                // Five destinations (Material 3: 3 to 5). Manual is the camera with the Pro panel open,
+                // so the Camera tab stays selected there.
+                Tab.entries.filter { it != Tab.MANUAL }.forEach { tab ->
                     NavigationBarItem(
-                        selected = current.substringBefore("?") == tab.route,
+                        selected = current.substringBefore("?").let { r -> r == tab.route || (tab == Tab.CAMERA && r == Tab.MANUAL.route) },
                         onClick = { go(tab.route) },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
-                        alwaysShowLabel = false,
+                        // The visible label names the tab for TalkBack; a description on the icon as
+                        // well would make it say "Camera, Camera". Labels stay visible on every tab
+                        // (Material 3: icons alone are ambiguous for most destinations).
+                        icon = { Icon(tab.icon, contentDescription = null) },
+                        label = { Text(tab.label, maxLines = 1) },
+                        alwaysShowLabel = true,
                     )
                 }
             }

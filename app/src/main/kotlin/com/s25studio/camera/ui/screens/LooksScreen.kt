@@ -1,11 +1,13 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.s25studio.camera.data.AppSettings
 import com.s25studio.camera.ui.SettingsViewModel
@@ -68,7 +71,7 @@ fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (Lo
         uri?.let { vm.exportCube(it, selected, intensity) }
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Signature looks") }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Signature looks") }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
@@ -80,16 +83,16 @@ fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (Lo
                     preview?.let { Image(it.asImageBitmap(), "Reference chart with ${selected.title}", Modifier.fillMaxWidth().aspectRatio(1.6f).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop) }
                 }
             }
-            LookId.entries.filter { it != LookId.NONE }.forEach { id ->
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) { LookId.entries.filter { it != LookId.NONE }.forEach { id ->
                 val def = SignatureLooks.of(id)
-                Card(Modifier.fillMaxWidth().clickable { selected = id }
+                Card(Modifier.fillMaxWidth().selectable(selected = id == selected, role = Role.RadioButton) { selected = id }
                     .then(if (id == selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else Modifier)) {
                     Column(Modifier.padding(14.dp)) {
                         Text("${id.code} · ${id.title}", style = MaterialTheme.typography.titleMedium)
                         Text(def.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            }
+            } }
             LabeledSlider("Intensity", intensity, 0f..1.5f, { "${(it * 100).toInt()}%" }) { intensity = it }
             Text("Looks are applied in a perceptual colour pipeline with skin-tone protection. Above 100% the look is extrapolated.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

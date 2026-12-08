@@ -33,8 +33,28 @@ jobs:
       - name: Engine unit tests (pure Kotlin)
         run: ./gradlew --no-daemon test -Ps25.jvmOnly=true
 
-      - name: App unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: App unit tests and UI quality suite (Robolectric screenshots, accessibility audit, contrast, colour-blind)
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon :app:testDebugUnitTest 2>&1 | tee gradle-unit.log
+
+      - name: Annotate failing unit tests
+        if: failure()
+        run: |
+          python3 .github/scripts/junit_annotations.py app/build/test-results core engine
+          # Compiler and build errors (no test reports exist when compilation fails).
+          if grep -qE "^e: |What went wrong" gradle-unit.log; then
+            echo "::error title=Build errors::$(grep -E -A3 '^e: |What went wrong' gradle-unit.log | head -40 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+          fi
+
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: app/build/outputs/ui-screenshots/
+          if-no-files-found: ignore
 
       - name: Build debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
@@ -136,10 +156,49 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           disable-animations: true
-          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
+          script: bash .github/scripts/emulator_quality.sh
+      - name: Annotate instrumented test results
+        if: always()
+        run: |
+          python3 .github/scripts/junit_annotations.py app/build/outputs/androidTest-results
+          [ -f startup.txt ] && echo "::notice title=Cold start (emulator)::$(tr '\n' ' ' < startup.txt)"
+          grep -h "S25Quality FRAMES" -r app/build/outputs/androidTest-results 2>/dev/null | head -1 | sed 's/^/::notice title=Frame pacing (emulator)::/' || true
+          if [ "${MONKEY_FAILED:-0}" = "1" ]; then echo "::error title=Monkey stress test::App crashed or stopped responding under random input:%0A$(grep -A12 -E '// (CRASH|NOT RESPONDING): com.s25studio' monkey.txt | head -25 | sed ':a;N;$!ba;s/\n/%0A/g')"; fi
+          if [ "${INSTRUMENTED_FAILED:-0}" = "1" ] || [ "${MONKEY_FAILED:-0}" = "1" ]; then exit 1; fi
       - name: Upload instrumented test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: instrumented-test-reports
-          path: app/build/reports/androidTests/
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            monkey.txt
+            startup.txt
+
+  # On Claude's pull request branches only: commit a curated set of the screenshots back to the
+  # branch (docs/ui-screenshots) so they can be reviewed in the PR without downloading artifacts.
+  screenshots-to-branch:
+    needs: build
+    if: always() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-screenshots
+          path: /tmp/shots
+        continue-on-error: true
+      - name: Commit screenshots
+        run: |
+          [ -d /tmp/shots ] || { echo "No screenshots"; exit 0; }
+          rm -rf docs/ui-screenshots && mkdir -p docs/ui-screenshots
+          for v in s25_dark s25_light s25_pro_dark s25_font200 s25_landscape small_phone_font200 tablet_landscape; do
+            cp /tmp/shots/*__${v}.png docs/ui-screenshots/ 2>/dev/null || true
+          done
+          git add -A docs/ui-screenshots
+          if git diff --cached --quiet; then echo "Screenshots unchanged"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "CI: UI screenshots for review"
+          git push origin HEAD:${{ github.head_ref }}

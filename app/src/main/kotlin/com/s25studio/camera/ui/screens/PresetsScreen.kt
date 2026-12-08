@@ -1,5 +1,6 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,6 +60,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -107,22 +111,33 @@ fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Presets") }, actions = {
-                IconButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Icon(Icons.Filled.FileUpload, "Import presets from file") }
-                IconButton(onClick = { dialog = PresetDialog.ImportCode }) { Icon(Icons.Filled.QrCode2, "Import preset code") }
-                IconButton(onClick = { exportSet = ui.all.filter { !it.builtIn }.ifEmpty { ui.visible }; exportLauncher.launch("s25-presets.json") }) {
-                    Icon(Icons.Filled.FileDownload, "Export presets")
+            // Import/export/restore are occasional actions with icons that are hard to tell apart, so
+            // they live in a labelled overflow menu (Material 3: keep top bar actions few and clear).
+            var barMenu by remember { mutableStateOf(false) }
+            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Presets") }, actions = {
+                Box {
+                    IconButton(onClick = { barMenu = true }) { Icon(Icons.Filled.MoreVert, "Import, export and restore") }
+                    DropdownMenu(barMenu, { barMenu = false }) {
+                        DropdownMenuItem(text = { Text("Import presets from file") }, leadingIcon = { Icon(Icons.Filled.FileUpload, null) },
+                            onClick = { barMenu = false; importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
+                        DropdownMenuItem(text = { Text("Import preset code") }, leadingIcon = { Icon(Icons.Filled.QrCode2, null) },
+                            onClick = { barMenu = false; dialog = PresetDialog.ImportCode })
+                        DropdownMenuItem(text = { Text("Export presets") }, leadingIcon = { Icon(Icons.Filled.FileDownload, null) },
+                            onClick = { barMenu = false; exportSet = ui.all.filter { !it.builtIn }.ifEmpty { ui.visible }; exportLauncher.launch("s25-presets.json") })
+                        DropdownMenuItem(text = { Text("Restore defaults") }, leadingIcon = { Icon(Icons.Filled.Restore, null) },
+                            onClick = { barMenu = false; dialog = PresetDialog.Restore })
+                    }
                 }
-                IconButton(onClick = { dialog = PresetDialog.Restore }) { Icon(Icons.Filled.Restore, "Restore defaults") }
             })
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             OutlinedTextField(ui.query, vm::setQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
-                placeholder = { Text("Search presets or tags") })
+                label = { Text("Search presets or tags") })
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(ui.favouritesOnly, { vm.setFavouritesOnly(!ui.favouritesOnly) }, label = { Text("★ Favourites") })
+                FilterChip(ui.favouritesOnly, { vm.setFavouritesOnly(!ui.favouritesOnly) }, label = { Text("Favourites") },
+                    leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, Modifier.size(18.dp)) })
                 FilterChip(ui.category == null, { vm.setCategory(null) }, label = { Text("All") })
                 PresetCategory.entries.forEach { c -> FilterChip(ui.category == c, { vm.setCategory(c) }, label = { Text(c.title) }) }
             }
@@ -194,17 +209,9 @@ private fun PresetCard(
     onShareFile: () -> Unit, onExport: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onDetails), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-                    if (!p.builtIn) { Spacer(Modifier.width(6.dp)); Text("MINE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
-                }
-                Text("${p.category.title} · ${p.mode.title} · ${p.look.code} ${(p.lookIntensity * 100).toInt()}% · ${p.lens.role.label}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!available) Text("Mode not supported on this device; a fallback will be used", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-            }
+    // At large font sizes the actions move under the text so the name and details keep the full width.
+    val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+    val actions: @Composable () -> Unit = {
             IconButton(onClick = onFavourite) { Icon(if (p.favourite) Icons.Filled.Star else Icons.Filled.StarBorder, if (p.favourite) "Unfavourite" else "Favourite") }
             TextButton(onClick = onUse) { Text("Use") }
             Box {
@@ -222,6 +229,26 @@ private fun PresetCard(
                     if (!p.builtIn) item("Delete", onDelete)
                 }
             }
+    }
+    Card(Modifier.fillMaxWidth().clickable(onClick = onDetails), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        val info: @Composable (Modifier) -> Unit = { m ->
+            Column(m) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Names wrap rather than truncate, so they stay readable at large font sizes.
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, false))
+                    if (!p.builtIn) { Spacer(Modifier.width(6.dp)); Text("MINE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
+                }
+                Text("${p.category.title} · ${p.mode.title} · ${p.look.code} ${(p.lookIntensity * 100).toInt()}% · ${p.lens.role.label}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!available) Text("Mode not supported on this device; a fallback will be used", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (stacked) Column(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp, end = 14.dp)) {
+            info(Modifier.fillMaxWidth())
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { actions() }
+        } else Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            info(Modifier.weight(1f))
+            actions()
         }
     }
 }
@@ -320,6 +347,10 @@ fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<F
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             Text(fmt(value), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
-        androidx.compose.material3.Slider(value, onChange, valueRange = range, onValueChangeFinished = onFinished, modifier = Modifier.height(32.dp))
+        // Full 48 dp touch height; TalkBack hears the label and the formatted value ("Quality, 92")
+        // rather than an anonymous percentage of the slider's range.
+        val shown = fmt(value)
+        androidx.compose.material3.Slider(value, onChange, valueRange = range, onValueChangeFinished = onFinished,
+            modifier = Modifier.semantics { contentDescription = label; stateDescription = shown })
     }
 }

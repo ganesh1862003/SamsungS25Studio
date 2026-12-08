@@ -29,4 +29,7 @@ object Versions {
     const val ANDROIDX_TEST_EXT = "1.2.1"
     const val ANDROIDX_TEST_RUNNER = "1.6.2"
     const val ESPRESSO = "3.6.1"
+    // UI quality suite (JVM screenshots and accessibility audits).
+    const val ROBOLECTRIC = "4.16"
+    const val ROBORAZZI = "1.50.0"
 }
