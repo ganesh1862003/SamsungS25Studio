@@ -1,5 +1,6 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -65,7 +66,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Library") }, actions = {
+            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Library") }, actions = {
                 FilterChip(favOnly, { favOnly = !favOnly }, label = { Text("Favourites") },
                     leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, Modifier.size(18.dp)) })
                 IconButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {

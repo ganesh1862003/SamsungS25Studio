@@ -1,5 +1,6 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -110,7 +111,7 @@ fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Presets") }, actions = {
+            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Presets") }, actions = {
                 IconButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Icon(Icons.Filled.FileUpload, "Import presets from file") }
                 IconButton(onClick = { dialog = PresetDialog.ImportCode }) { Icon(Icons.Filled.QrCode2, "Import preset code") }
                 IconButton(onClick = { exportSet = ui.all.filter { !it.builtIn }.ifEmpty { ui.visible }; exportLauncher.launch("s25-presets.json") }) {

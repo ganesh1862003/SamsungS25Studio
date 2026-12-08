@@ -67,11 +67,13 @@ object A11yAudit {
             // is not a clipping signal on its own. Clipped means: lines cut off at the bottom, an
             // ellipsis, or a line wider than the text's own box.
             val lastLine = r.lineCount - 1
-            val widest = (0..lastLine).maxOfOrNull { r.getLineRight(it) - r.getLineLeft(it) } ?: 0f
+            // Width: a word that cannot fit (wrapping text), or the whole text (single-line text).
+            val singleLine = !r.layoutInput.softWrap || r.layoutInput.maxLines == 1
+            val needed = if (singleLine) r.multiParagraph.intrinsics.maxIntrinsicWidth else r.multiParagraph.intrinsics.minIntrinsicWidth
             val why = when {
                 r.didOverflowHeight -> "height"
                 lastLine >= 0 && r.isLineEllipsized(lastLine) -> "ellipsis"
-                widest > r.size.width + 1f -> "width"
+                needed > r.size.width + 1f -> "width"
                 else -> null
             }
             if (why != null && text !in options.mayTruncate) issues += "Text \"${text.take(60)}\" is cut off ($why)"

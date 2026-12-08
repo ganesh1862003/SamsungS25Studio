@@ -129,3 +129,13 @@ fun S25Theme(style: UiStyle, mode: ThemeMode, content: @Composable () -> Unit) {
         MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
     }
 }
+
+/**
+ * Top app bar height that grows with the user's font size. Material's fixed 64 dp clips the title
+ * at the largest system font sizes (found by ScreenQualityTest at 200% on a small phone).
+ */
+@Composable
+fun scaledAppBarHeight(): Dp {
+    val titleDp = with(androidx.compose.ui.platform.LocalDensity.current) { MaterialTheme.typography.titleLarge.fontSize.toDp() }
+    return maxOf(64.dp, titleDp * 1.35f + 36.dp)
+}

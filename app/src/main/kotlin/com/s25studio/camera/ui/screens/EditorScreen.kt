@@ -1,5 +1,6 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -95,7 +96,7 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text(if (ui.dirty) "Editor • unsaved" else "Editor") }, actions = {
+            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text(if (ui.dirty) "Editor • unsaved" else "Editor") }, actions = {
                 IconButton(onClick = vm::undo, enabled = ui.undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
                 IconButton(onClick = vm::redo, enabled = ui.redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
                 IconButton(onClick = { vm.save() }, enabled = ui.dirty) { Icon(Icons.Filled.Save, "Save edits") }
