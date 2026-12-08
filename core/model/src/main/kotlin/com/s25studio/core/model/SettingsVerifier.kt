@@ -62,14 +62,14 @@ object SettingsVerifier {
         } else add(Check("Focus", focusName(s.focus), r.focusDistanceDiopters?.let(::fmtD) ?: "not reported", Status.NOT_APPLICABLE))
 
         when (val wb = s.whiteBalance) {
-            is WhiteBalance.Kelvin -> if (lens.supportsManualPostProcessing) {
+            is WhiteBalance.Kelvin -> if (lens.supportsManualPostProcessing && lens.colorCalibration != null) {
                 val got = r.awbCct
                 add(when {
                     got == null -> Check("White balance", "${wb.kelvin}K", "not reported", Status.NOT_REPORTED)
                     else -> Check("White balance", "${wb.kelvin}K", "${got}K", if (abs(got - wb.kelvin) <= WB_TOLERANCE_K) Status.OK else Status.MISMATCH,
                         "Kelvin is approximate; checked to ±${WB_TOLERANCE_K}K")
                 })
-            } else add(Check("White balance", "${wb.kelvin}K", "nearest preset", Status.NOT_APPLICABLE, "no MANUAL_POST_PROCESSING"))
+            } else add(Check("White balance", "${wb.kelvin}K", "nearest preset", Status.NOT_APPLICABLE, if (lens.supportsManualPostProcessing) "no colour calibration reported" else "no MANUAL_POST_PROCESSING"))
             else -> add(Check("White balance", if (wb is WhiteBalance.Auto) "auto" else "preset", r.awbCct?.let { "${it}K" } ?: "not reported", Status.NOT_APPLICABLE))
         }
 

@@ -43,7 +43,7 @@ import com.s25studio.core.model.MeteringMode
 import com.s25studio.core.model.SensorReadout
 import com.s25studio.core.model.WhiteBalance
 import com.s25studio.engine.color.ColorMath
-import com.s25studio.engine.director.SceneClassifier
+import com.s25studio.engine.color.SensorWhiteBalance
 import com.s25studio.engine.exposure.ExposureEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -89,6 +89,8 @@ class CameraController(private val context: Context) {
     private var preview: Preview? = null
     private var lens: LensInfo? = null
     @Volatile private var lastSettings: CaptureSettings? = null
+    /** Surface.ROTATION_* of the device, so saved photos and scene analysis stay upright while the UI is locked to portrait. */
+    @Volatile private var targetRotation: Int = android.view.Surface.ROTATION_0
 
     private val _state = MutableStateFlow(CameraState())
     val state: StateFlow<CameraState> = _state.asStateFlow()
@@ -106,7 +108,7 @@ class CameraController(private val context: Context) {
                 lastGains = gains
                 lastTransform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM)
             }
-            val cct = gains?.let { SceneClassifier.cctFromAwbGains(it.red, it.blue) }
+            val cct = gains?.let { estimateKelvin(it) }
             val af = result.get(CaptureResult.CONTROL_AF_STATE)
             val readout = SensorReadout(
                 iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
@@ -156,6 +158,7 @@ class CameraController(private val context: Context) {
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                 .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
                     ResolutionStrategy(android.util.Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
+                .setTargetRotation(targetRotation)
                 .build().also { a -> a.setAnalyzer(cameraExecutor, it) }
         }
 
@@ -168,6 +171,7 @@ class CameraController(private val context: Context) {
         val icBuilder = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .setJpegQuality(100)
+            .setTargetRotation(targetRotation)
         when {
             format.needsRaw && rawJpeg -> icBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
             format == ImageFormat.ULTRA_HDR && ultraHdr -> icBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR)
@@ -196,6 +200,17 @@ class CameraController(private val context: Context) {
             zoomRatio = zoom?.zoomRatio ?: 1f, minZoom = zoom?.minZoomRatio ?: 1f, maxZoom = zoom?.maxZoomRatio ?: 1f,
             supportsRawJpeg = rawJpeg, supportsUltraHdr = ultraHdr, lookPreviewActive = effect != null,
         )
+    }
+
+    /**
+     * The camera screen is locked to portrait like a stock camera app; the physical device rotation
+     * is passed here so captures (EXIF / pixel orientation) and analysis frames follow the phone.
+     */
+    fun setTargetRotation(rotation: Int) {
+        if (rotation == targetRotation) return
+        targetRotation = rotation
+        imageCapture?.targetRotation = rotation
+        imageAnalysis?.targetRotation = rotation
     }
 
     fun unbind() {
@@ -322,22 +337,49 @@ class CameraController(private val context: Context) {
         b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, diopters)
     }
 
+    /** Calibrated white-balance model for the bound lens; null when the HAL reports no colour matrices. */
+    private val sensorWb: SensorWhiteBalance?
+        get() {
+            val l = lens ?: return null
+            if (wbFor !== l) { wbFor = l; wbModel = l.colorCalibration?.let { runCatching { SensorWhiteBalance(it) }.getOrNull() } }
+            return wbModel
+        }
+    @Volatile private var wbFor: LensInfo? = null
+    @Volatile private var wbModel: SensorWhiteBalance? = null
+    @Volatile private var lastKelvinKey = 0L
+    @Volatile private var lastKelvin: Int? = null
+
     /**
-     * Kelvin white balance. With MANUAL_POST_PROCESSING, AWB is turned off and the last AWB gains are
-     * re-scaled toward the requested temperature (approximation: the scaling uses sRGB-space white
-     * points, not the sensor's calibrated spectral response). Otherwise the nearest AWB preset is used.
+     * Colour temperature implied by the camera's white-balance gains, using the sensor's own colour
+     * calibration. Returns null when the camera does not report calibration: in that case we show
+     * "Auto" instead of inventing a number. Cached because gains barely change between frames.
+     */
+    private fun estimateKelvin(g: RggbChannelVector): Int? {
+        val model = sensorWb ?: return null
+        val green = (g.greenEven + g.greenOdd) / 2f
+        val key = ((g.red / green * 200).toInt().toLong() shl 20) or (g.blue / green * 200).toInt().toLong()
+        if (key == lastKelvinKey && lastKelvin != null) return lastKelvin
+        return model.kelvinFromGains(g.red, green, g.blue).also { lastKelvinKey = key; lastKelvin = it }
+    }
+
+    /**
+     * Kelvin white balance. With MANUAL_POST_PROCESSING and the sensor's colour calibration, AWB is
+     * turned off and the gains that neutralise a [wb.kelvin] light are computed from the calibration
+     * matrices (DNG method); tint scales green. Without calibration the nearest AWB preset is used,
+     * because guessing gains from sRGB white points gave strong colour casts on real phones.
      */
     private fun applyKelvin(b: CaptureRequestOptions.Builder, wb: WhiteBalance.Kelvin, l: LensInfo) {
-        val gains = lastGains; val xf = lastTransform
-        if (l.supportsManualPostProcessing && gains != null && xf != null) {
-            val curK = SceneClassifier.cctFromAwbGains(gains.red, gains.blue)
-            val cur = ColorMath.whiteBalanceGains(curK.toFloat())
-            val tgt = ColorMath.whiteBalanceGains(wb.kelvin.toFloat(), wb.tint.toFloat())
-            val r = gains.red * tgt[0] / cur[0]
-            val bl = gains.blue * tgt[2] / cur[2]
+        val base = lastGains; val xf = lastTransform; val model = sensorWb
+        if (l.supportsManualPostProcessing && base != null && xf != null && model != null) {
+            val g = model.gains(wb.kelvin.toFloat())
+            val t0 = ColorMath.whiteBalanceGains(wb.kelvin.toFloat())
+            val t1 = ColorMath.whiteBalanceGains(wb.kelvin.toFloat(), wb.tint.toFloat())
+            val green = base.greenEven
+            val r = green * g[0] * (t1[0] / t0[0])
+            val bl = green * g[2] * (t1[2] / t0[2])
             b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_OFF)
             b.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
-            b.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_GAINS, RggbChannelVector(r, gains.greenEven, gains.greenOdd, bl))
+            b.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_GAINS, RggbChannelVector(r, base.greenEven, base.greenOdd, bl))
             b.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_TRANSFORM, xf)
         } else {
             val preset = nearestAwbPreset(wb.kelvin, l)

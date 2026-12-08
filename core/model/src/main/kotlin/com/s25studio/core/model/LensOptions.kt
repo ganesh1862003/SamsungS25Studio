@@ -23,7 +23,7 @@ object LensOptions {
             val r = l.equivalentFocalLength35mm / baseEq
             if (r in (range.lower - 0.05f)..(range.upper + 0.05f) && out.none { abs(it.zoomRatio - r) < 0.15f }) {
                 // Snap near-integer ratios (2.98 -> 3) so the label matches what the phone shows.
-                val snapped = if (abs(r - Math.round(r)) < 0.06f && r >= 1f) Math.round(r).toFloat() else r
+                val snapped = if (abs(r - Math.round(r)) < 0.15f && r >= 1f) Math.round(r).toFloat() else r
                 out += LensOption(fmt(snapped), snapped.coerceIn(range.lower, range.upper), true,
                     "${l.role.label} · ${l.equivalentFocalLength35mm.toInt()}mm eq · optical")
             }

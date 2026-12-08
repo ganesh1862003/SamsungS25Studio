@@ -22,8 +22,9 @@ object SceneClassifier {
         SubjectType.BIRD to listOf("bird", "feather", "beak", "duck", "parrot", "owl", "eagle", "swan", "penguin", "pigeon", "goose", "flamingo"),
         SubjectType.PET to listOf("dog", "cat", "puppy", "kitten", "pet"),
         SubjectType.ANIMAL to listOf("animal", "horse", "cattle", "insect", "butterfly", "wildlife", "zoo", "reptile", "fish", "bear", "deer", "elephant", "monkey", "lion", "tiger"),
-        SubjectType.FOOD to listOf("food", "cuisine", "dish", "meal", "dessert", "cake", "pizza", "bread", "fruit", "vegetable", "baked goods", "sushi", "burger", "noodle", "salad", "breakfast", "lunch", "dinner", "cookie", "chocolate"),
-        SubjectType.DRINK to listOf("drink", "cocktail", "coffee", "tea", "wine", "beer", "juice", "cup", "glass"),
+        SubjectType.FOOD to listOf("food", "cuisine", "dish", "meal", "dessert", "cake", "pizza", "bread", "fruit", "vegetable", "baked goods", "sushi", "burger", "noodle", "salad", "breakfast", "lunch", "dinner", "cookie", "chocolate",
+            "tableware", "plate", "bowl", "cutlery", "saucer", "snack", "biscuit", "baking", "fast food", "dishware", "kitchenware", "recipe", "produce"),
+        SubjectType.DRINK to listOf("drink", "cocktail", "coffee", "tea", "wine", "beer", "juice", "cup", "glass", "mug", "drinkware", "teacup", "coffee cup"),
         SubjectType.PERSON to listOf("person", "selfie", "smile", "face", "skin", "hair", "beard", "eyelash", "portrait", "child", "baby"),
         SubjectType.GROUP to listOf("team", "crowd", "group", "family", "friends", "audience"),
         SubjectType.EVENT to listOf("wedding", "bride", "party", "celebration", "concert", "stage", "festival", "ceremony", "dance", "event"),
@@ -47,6 +48,19 @@ object SceneClassifier {
     private val outdoorWords = listOf("sky", "cloud", "tree", "mountain", "beach", "sea", "field", "grass", "street", "road", "building", "skyscraper", "sunset", "snow", "garden", "lake", "river", "forest", "park")
     private val indoorWords = listOf("room", "ceiling", "furniture", "couch", "bed", "kitchen", "shelf", "lamp", "table", "curtain", "restaurant", "interior", "window blind", "desk")
 
+    /** Whole-word match, so "ice cream" is not snow and "fireplace" is not a landscape "place". */
+    private fun matches(text: String, word: String): Boolean {
+        if (text == word) return true
+        val words = text.split(' ', '-', '/', ',').filter { it.isNotEmpty() }
+        val parts = word.split(' ')
+        if (parts.size == 1) return words.any { it == word || it == word + "s" || it == word + "es" }
+        return words.windowed(parts.size).any { it == parts }
+    }
+
+    /** Background-type subjects lose to a foreground subject in the same frame. */
+    private val backgroundTypes = setOf(SubjectType.SNOW, SubjectType.SKY, SubjectType.LANDSCAPE, SubjectType.WATER, SubjectType.INTERIOR, SubjectType.CITYSCAPE)
+    private val outdoorOnly = setOf(SubjectType.SNOW, SubjectType.SKY, SubjectType.LANDSCAPE, SubjectType.WATER, SubjectType.CITYSCAPE)
+
     fun subject(obs: SceneObservation): Scored<SubjectType> {
         val scores = HashMap<SubjectType, Float>()
         val evidence = HashMap<SubjectType, MutableList<String>>()
@@ -54,16 +68,18 @@ object SceneClassifier {
             scores[t] = (scores[t] ?: 0f) + s
             evidence.getOrPut(t) { mutableListOf() } += why
         }
+        // Ignore ice cream as SNOW etc. via whole-word matching; ignore very weak labels.
         for (l in obs.labels) {
+            if (l.confidence < 0.3f) continue
             val text = l.text.lowercase()
             for ((type, words) in subjectKeywords) {
-                if (words.any { text == it || text.contains(it) }) add(type, l.confidence, "${l.source}: '${l.text}' ${(l.confidence * 100).toInt()}%")
+                if (words.any { matches(text, it) }) add(type, l.confidence, "${l.source}: '${l.text}' ${(l.confidence * 100).toInt()}%")
             }
         }
         // Prominent detected objects weigh by area.
         for (o in obs.objects) for (l in o.labels) {
             val text = l.text.lowercase()
-            for ((type, words) in subjectKeywords) if (words.any { text.contains(it) }) {
+            for ((type, words) in subjectKeywords) if (words.any { matches(text, it) }) {
                 add(type, l.confidence * (0.5f + o.area * 2f).coerceAtMost(1.5f), "${l.source}: object '${l.text}' covering ${(o.area * 100).toInt()}% of frame")
             }
         }
@@ -78,6 +94,17 @@ object SceneClassifier {
         val ev = sceneEv(obs)
         if (ev != null && ev < 0 && (obs.stats?.p95 ?: 1f) < 0.35f && scores.isEmpty()) add(SubjectType.NIGHT_SKY, 0.4f, "Camera metadata: very dark scene (EV100 %.1f)".format(ev))
         if (scores.isEmpty()) return Scored(SubjectType.GENERAL, 0.3f, listOf("No confident labels; using general settings"))
+        // Context: snow, sky, landscape, water and cityscape are outdoor scenes. Indoors (EV100 below 10)
+        // a bright white floor or wall is far more likely than snow, so these are heavily discounted.
+        if (ev != null && ev < 10.0) for (t in outdoorOnly) scores[t]?.let { v ->
+            scores[t] = v * 0.25f; evidence[t]?.add("discounted: indoor brightness (EV100 %.1f)".format(ev))
+        }
+        // A plate of food with a drink is a food scene.
+        val drink = scores[SubjectType.DRINK]
+        val food = scores[SubjectType.FOOD]
+        if (drink != null && food != null) { scores[SubjectType.FOOD] = food + drink * 0.5f; evidence[SubjectType.FOOD]?.add("food served with a drink") }
+        // Foreground subjects (food, people, products...) beat backgrounds they sit on.
+        if (scores.keys.any { it !in backgroundTypes }) for (t in backgroundTypes) scores[t]?.let { scores[t] = it * 0.5f }
         val total = scores.values.sum()
         val best = scores.maxBy { it.value }
         val conf = (best.value / total.coerceAtLeast(1f)).coerceIn(0f, 1f) * (best.value.coerceAtMost(1f))
@@ -131,7 +158,8 @@ object SceneClassifier {
     fun lighting(obs: SceneObservation, env: EnvironmentProfile): Scored<LightingProfile> {
         val ev = sceneEv(obs)
         val st = obs.stats
-        val cct = obs.sensor.awbCct
+        // With AWB off the gains reflect the requested Kelvin, not the light, so ignore them.
+        val cct = obs.sensor.awbCct.takeIf { obs.sensor.awbOff != true }
         val why = mutableListOf<String>()
         ev?.let { why += "EV100 %.1f".format(it) }
         cct?.let { why += "white balance ~${it}K" }

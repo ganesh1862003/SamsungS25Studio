@@ -184,7 +184,6 @@ private fun List<Float>.indexOfNearestF(v: Float) = indices.minByOrNull { kotlin
 
 @Composable
 fun DirectorSheet(report: DirectorReport?, presetNotes: List<String>, onApply: () -> Unit) {
-    val t = LocalStudio.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()) {
         Text("Smart Director", style = MaterialTheme.typography.titleLarge)
         if (report == null) { Text("Point the camera at a scene to start analysis.", style = MaterialTheme.typography.bodyMedium); return@Column }
@@ -198,7 +197,7 @@ fun DirectorSheet(report: DirectorReport?, presetNotes: List<String>, onApply: (
             Spacer(Modifier.height(12.dp)); Text("Warnings", style = MaterialTheme.typography.titleMedium)
             report.warnings.forEach { w ->
                 Column(Modifier.padding(vertical = 4.dp)) {
-                    Text((if (w.severity == Severity.WARNING) "⚠ " else "• ") + w.message, color = if (w.severity == Severity.WARNING) t.warning else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                    Text((if (w.severity == Severity.WARNING) "⚠ " else "• ") + w.message, color = if (w.severity == Severity.WARNING) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
                     w.fix?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
@@ -208,7 +207,7 @@ fun DirectorSheet(report: DirectorReport?, presetNotes: List<String>, onApply: (
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(r.title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(110.dp))
-                    Text(r.value, style = MaterialTheme.typography.labelLarge, color = t.accent, modifier = Modifier.weight(1f))
+                    Text(r.value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                     Text("${(r.confidence * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
                 }
                 Text(r.explanation, style = MaterialTheme.typography.bodySmall)
@@ -221,7 +220,7 @@ fun DirectorSheet(report: DirectorReport?, presetNotes: List<String>, onApply: (
         }
         if (report.skippedBecauseLocked.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Text("Your locked settings stay as they are: ${report.skippedBecauseLocked.joinToString()}", style = MaterialTheme.typography.bodySmall, color = t.warning)
+            Text("Your locked settings stay as they are: ${report.skippedBecauseLocked.joinToString()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         presetNotes.takeIf { it.isNotEmpty() }?.let { notes ->
             Spacer(Modifier.height(8.dp)); Text("Current preset notes", style = MaterialTheme.typography.titleMedium)

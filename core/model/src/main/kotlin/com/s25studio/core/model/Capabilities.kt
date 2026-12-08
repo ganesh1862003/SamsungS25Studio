@@ -43,6 +43,20 @@ data class FloatRangeS(val lower: Float, val upper: Float) {
     operator fun contains(v: Float) = v in lower..upper
 }
 
+/**
+ * The sensor's colour calibration as reported by Camera2 (DNG-style): XYZ-to-camera matrices for
+ * up to two reference illuminants, plus optional per-unit calibration. Row-major 3x3.
+ */
+@Serializable
+data class ColorCalibration(
+    val colorMatrix1: List<Float>,
+    val illuminant1Kelvin: Float,
+    val colorMatrix2: List<Float>? = null,
+    val illuminant2Kelvin: Float? = null,
+    val calibration1: List<Float>? = null,
+    val calibration2: List<Float>? = null,
+)
+
 /** One physical or logical camera as reported by the HAL. */
 @Serializable
 data class LensInfo(
@@ -90,6 +104,7 @@ data class LensInfo(
     val edgeModes: Set<Int> = emptySet(),
     val supportsUltraHdr: Boolean = false,
     val supportedExtensions: Set<CameraExtension> = emptySet(),
+    val colorCalibration: ColorCalibration? = null,
 ) {
     val primaryFocalLengthMm: Float get() = focalLengthsMm.firstOrNull() ?: 0f
 

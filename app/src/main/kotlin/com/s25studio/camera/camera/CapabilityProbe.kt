@@ -10,6 +10,7 @@ import com.s25studio.core.model.AeMode
 import com.s25studio.core.model.AfMode
 import com.s25studio.core.model.AwbMode
 import com.s25studio.core.model.CameraCapability
+import com.s25studio.core.model.ColorCalibration
 import com.s25studio.core.model.DeviceCapabilities
 import com.s25studio.core.model.FloatRangeS
 import com.s25studio.core.model.HardwareLevel
@@ -18,6 +19,8 @@ import com.s25studio.core.model.LensFacing
 import com.s25studio.core.model.LensInfo
 import com.s25studio.core.model.LongRange
 import com.s25studio.core.model.Size
+import com.s25studio.engine.color.SensorWhiteBalance
+import android.hardware.camera2.params.ColorSpaceTransform
 
 /**
  * Compatibility Manager / Lens Manager probe. Reads every capability from CameraCharacteristics at
@@ -114,8 +117,28 @@ class CapabilityProbe(private val context: Context) {
             flashAvailable = c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
             noiseReductionModes = c.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)?.toSet() ?: emptySet(),
             edgeModes = c.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES)?.toSet() ?: emptySet(),
+            colorCalibration = colorCalibration(c),
         )
     }
+
+    /** Reads the sensor's DNG-style colour matrices; null when the HAL does not report them. */
+    private fun colorCalibration(c: CameraCharacteristics): ColorCalibration? = runCatching {
+        val cm1 = c.get(CameraCharacteristics.SENSOR_COLOR_TRANSFORM1)?.let(::flat) ?: return null
+        val t1 = c.get(CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT1)?.let { SensorWhiteBalance.illuminantKelvin(it) } ?: return null
+        val cm2 = c.get(CameraCharacteristics.SENSOR_COLOR_TRANSFORM2)?.let(::flat)
+        val t2 = c.get(CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT2)?.toInt()?.let { SensorWhiteBalance.illuminantKelvin(it) }
+        ColorCalibration(
+            colorMatrix1 = cm1,
+            illuminant1Kelvin = t1,
+            colorMatrix2 = cm2?.takeIf { t2 != null },
+            illuminant2Kelvin = t2?.takeIf { cm2 != null },
+            calibration1 = c.get(CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM1)?.let(::flat),
+            calibration2 = c.get(CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM2)?.let(::flat),
+        )
+    }.getOrNull()
+
+    private fun flat(t: ColorSpaceTransform): List<Float> =
+        (0 until 9).map { t.getElement(it % 3, it / 3).toFloat() }
 
     private fun capability(v: Int): CameraCapability? = when (v) {
         CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE -> CameraCapability.BACKWARD_COMPATIBLE

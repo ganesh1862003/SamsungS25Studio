@@ -6,7 +6,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -30,6 +33,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -148,13 +152,23 @@ fun FocusRing(x: Float, y: Float, locked: Boolean, modifier: Modifier = Modifier
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReadoutRow(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
     val t = LocalStudio.current
-    Row(modifier.clip(RoundedCornerShape(t.cornerSmall)).background(t.overlayScrim).padding(horizontal = 10.dp, vertical = 6.dp)) {
-        items.forEachIndexed { i, (k, v) ->
-            Text(k, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(end = 3.dp))
-            Text(v, color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = if (i < items.lastIndex) 10.dp else 0.dp))
+    // Items wrap as whole units (never "1.0" / "x" split across lines), and TalkBack reads one
+    // sentence instead of a dozen fragments.
+    FlowRow(
+        modifier.clip(RoundedCornerShape(t.cornerSmall)).background(t.overlayScrim).padding(horizontal = 10.dp, vertical = 6.dp)
+            .clearAndSetSemantics { contentDescription = "Camera readout: " + items.joinToString(", ") { (k, v) -> "$k $v" } },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items.forEach { (k, v) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(k, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false,
+                    modifier = Modifier.padding(end = 3.dp))
+                Text(v, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+            }
         }
     }
 }
