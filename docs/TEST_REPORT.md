@@ -27,8 +27,8 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 | `PresetTest` | 9 | Library valid and covers all 12 genres, every preset resolves on both test devices under every lighting, portrait adaptation, birds shutter, honest fallback on a basic device, zero intensity, optical vs digital lens choice, manager operations, QR round trip |
 | `LiveCalibratorTest` | 5 | Metering from the live view (AE vs manual, compensation, clip-aware), sustained change triggers once, a single spike does not, minimum interval |
 | `LongExposurePlannerTest` | 4 | Using the S25's 1/7 s limit: 2 s = 15 frames with ISO matched to metering, frame cap, ND warning in daylight, native when within the limit |
-| `SensorWhiteBalanceTest` | 5 | Kelvin to white-balance gains from DNG colour matrices: neutral at the reference illuminants, interpolation in inverse CCT, warmer light needs more blue gain, gains to Kelvin round trip, illuminant codes |
-| `SmartDirectorTest` | 10 | Tea and food on white tiles is food, not snow; snow needs outdoor brightness; food under tungsten, backlit portrait, night noise/shake warnings, hysteresis, manual locks respected, horizon tip, CCT estimate, no false claims without ML labels |
+| `SensorWhiteBalanceTest` | 5 | Kelvin to white-balance gains from DNG colour matrices: neutral at the reference illuminants, warmer light needs less red and more blue gain, gains to Kelvin round trip on two sensors, the old uncalibrated mapping is shown to be wrong, illuminant codes |
+| `SmartDirectorTest` | 10 | Tea and food on white tiles is food, not snow; every manual setting survives a recalibration; food under tungsten, backlit portrait, night noise/shake warnings, hysteresis, manual locks respected, horizon tip, CCT estimate, no false claims without ML labels |
 
 ## Instrumented tests (emulator)
 
