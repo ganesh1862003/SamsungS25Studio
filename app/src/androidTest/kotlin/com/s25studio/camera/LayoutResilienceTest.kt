@@ -72,8 +72,10 @@ class LayoutResilienceTest {
 
     /** At the largest system font size every tab still opens and shows its controls. */
     @Test fun largestFontKeepsNavigationUsable() {
+        // fontScale is not in the activity's configChanges, so the system recreates it by itself;
+        // an extra scenario.recreate() on top raced with that.
         shell("settings put system font_scale 2.0")
-        compose.activityRule.scenario.recreate()
+        Thread.sleep(3000)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Take photo").assertIsDisplayed()
         for (t in listOf("Presets", "Looks", "Editor", "Library", "Camera")) {
