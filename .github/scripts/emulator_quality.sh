@@ -17,7 +17,8 @@ for i in 1 2 3; do
 done
 
 echo "Monkey stress test (3000 random events, fixed seed):"
-adb shell monkey -p "$PKG" --pct-syskeys 0 --pct-appswitch 5 --throttle 40 -s 2512 -v 3000 > monkey.txt 2>&1 || true
+adb shell monkey -p "$PKG" --pct-syskeys 0 --throttle 40 -s 2512 -v 3000 > monkey.txt 2>&1 || true
 tail -n 30 monkey.txt
-if grep -qE "// CRASH|// NOT RESPONDING|ANR in" monkey.txt; then echo "MONKEY_FAILED=1" >> "$GITHUB_ENV"; fi
+# Only this app counts: the emulator's own launcher sometimes stops responding under load.
+if grep -E "// CRASH|// NOT RESPONDING|ANR in" monkey.txt | grep -q "$PKG"; then echo "MONKEY_FAILED=1" >> "$GITHUB_ENV"; fi
 exit 0

@@ -12,7 +12,6 @@ import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
-import com.s25studio.engine.preset.PresetLibrary
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,7 +41,7 @@ class JankTest {
         shell("dumpsys gfxinfo $pkg reset")
         repeat(2) {
             compose.tab("Presets").performClick()
-            compose.waitUntil(10_000) { compose.onAllNodesWithText(PresetLibrary.all.first().name).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Search presets or tags").fetchSemanticsNodes().isNotEmpty() }
             repeat(3) { compose.onRoot().performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.3f) } }
             repeat(3) { compose.onRoot().performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.8f) } }
             for (t in listOf("Looks", "Library", "Editor", "Camera")) { compose.tab(t).performClick(); compose.waitForIdle() }

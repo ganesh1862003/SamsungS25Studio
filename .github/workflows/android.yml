@@ -163,7 +163,7 @@ jobs:
           python3 .github/scripts/junit_annotations.py app/build/outputs/androidTest-results
           [ -f startup.txt ] && echo "::notice title=Cold start (emulator)::$(tr '\n' ' ' < startup.txt)"
           grep -h "S25Quality FRAMES" -r app/build/outputs/androidTest-results 2>/dev/null | head -1 | sed 's/^/::notice title=Frame pacing (emulator)::/' || true
-          if [ "${MONKEY_FAILED:-0}" = "1" ]; then echo "::error title=Monkey stress test::App crashed or stopped responding under random input:%0A$(grep -A12 -E '// CRASH|// NOT RESPONDING' monkey.txt | head -25 | sed ':a;N;$!ba;s/\n/%0A/g')"; fi
+          if [ "${MONKEY_FAILED:-0}" = "1" ]; then echo "::error title=Monkey stress test::App crashed or stopped responding under random input:%0A$(grep -A12 -E '// (CRASH|NOT RESPONDING): com.s25studio' monkey.txt | head -25 | sed ':a;N;$!ba;s/\n/%0A/g')"; fi
           if [ "${INSTRUMENTED_FAILED:-0}" = "1" ] || [ "${MONKEY_FAILED:-0}" = "1" ]; then exit 1; fi
       - name: Upload instrumented test reports
         if: always()
