@@ -34,11 +34,19 @@ jobs:
         run: ./gradlew --no-daemon test -Ps25.jvmOnly=true
 
       - name: App unit tests and UI quality suite (Robolectric screenshots, accessibility audit, contrast, colour-blind)
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon :app:testDebugUnitTest 2>&1 | tee gradle-unit.log
 
       - name: Annotate failing unit tests
         if: failure()
-        run: python3 .github/scripts/junit_annotations.py app/build/test-results core engine
+        run: |
+          python3 .github/scripts/junit_annotations.py app/build/test-results core engine
+          # Compiler and build errors (no test reports exist when compilation fails).
+          if grep -qE "^e: |What went wrong" gradle-unit.log; then
+            echo "::error title=Build errors::$(grep -E -A3 '^e: |What went wrong' gradle-unit.log | head -40 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+          fi
 
       - name: Upload UI screenshots
         if: always()
