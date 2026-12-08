@@ -110,6 +110,19 @@ class ScreenQualityTest(private val v: Variant) {
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(sizeRule).around(compose)
 
+    /**
+     * Under Robolectric a Room call that resumes on the main thread is occasionally never delivered
+     * (about 1 render in 100 on CI), so a load is re-issued every 5 s instead of awaited once.
+     */
+    private fun retrying(reload: () -> Unit, done: () -> Boolean): () -> Boolean {
+        var next = System.nanoTime() + 5_000_000_000L
+        return {
+            val ok = done()
+            if (!ok && System.nanoTime() > next) { reload(); next = System.nanoTime() + 5_000_000_000L }
+            ok
+        }
+    }
+
     /** Each test starts from an empty database (Room may not be on the main thread). */
     private fun freshDatabase() = kotlin.concurrent.thread { app.graph.db.clearAllTables() }.join()
 
@@ -145,13 +158,7 @@ class ScreenQualityTest(private val v: Variant) {
     @Test fun presets() {
         freshDatabase()
         val vm = PresetsViewModel(app.graph)
-        // Under Robolectric a Room call resumed on the main thread is occasionally never delivered
-        // (see the library note below), so the load is retried every 5 s rather than awaited once.
-        var nextRetry = System.nanoTime() + 5_000_000_000L
-        render("presets", waitFor = {
-            if (vm.ui.value.visible.isEmpty() && System.nanoTime() > nextRetry) { vm.refresh(); nextRetry = System.nanoTime() + 5_000_000_000L }
-            vm.ui.value.visible.isNotEmpty()
-        }) { PresetsScreen(vm) {} }
+        render("presets", waitFor = retrying({ vm.refresh() }) { vm.ui.value.visible.isNotEmpty() }) { PresetsScreen(vm) {} }
     }
 
     @Test fun libraryEmpty() = render("library_empty") { LibraryScreen(LibraryViewModel(app.graph), {}, {}) }
@@ -168,7 +175,7 @@ class ScreenQualityTest(private val v: Variant) {
         val id = runBlocking { app.graph.db.photos().insert(Fixtures.photo(dir, 7)) }
         val vm = EditorViewModel(app.graph)
         vm.open(id)
-        render("editor", waitFor = { vm.ui.value.photo != null }) { EditorScreen(vm) {} }
+        render("editor", waitFor = retrying({ vm.open(id) }) { vm.ui.value.photo != null }) { EditorScreen(vm) {} }
     }
 
     @Test fun smartDirectorSheet() = render("director_sheet") {
