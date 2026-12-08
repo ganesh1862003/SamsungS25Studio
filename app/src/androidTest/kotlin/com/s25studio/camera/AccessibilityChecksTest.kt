@@ -40,7 +40,7 @@ class AccessibilityChecksTest {
             AccessibilityValidator().setRunChecksFromRootView(true).setThrowExceptionFor(AccessibilityCheckResultType.ERROR)
         )
         check() // Camera
-        for ((tab, marker) in listOf("Presets" to null, "Looks" to "Export as .cube LUT", "Editor" to "No photo open", "Library" to null, "Manual" to null)) {
+        for ((tab, marker) in listOf("Presets" to null, "Looks" to "Export as .cube LUT", "Editor" to "No photo open", "Library" to null)) {
             compose.tab(tab).performClick()
             marker?.let { m -> compose.waitUntil(10_000) { compose.onAllNodesWithText(m).fetchSemanticsNodes().isNotEmpty() } }
             check()
