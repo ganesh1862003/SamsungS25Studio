@@ -130,7 +130,9 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
                     color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
             }
             ScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
-                EditTab.entries.forEach { t -> Tab(t == tab, { tab = t }, text = { Text(t.title) }) }
+                // Unselected tabs in a muted colour so the current tab is not shown by the underline alone.
+                EditTab.entries.forEach { t -> Tab(t == tab, { tab = t }, text = { Text(t.title) },
+                    selectedContentColor = MaterialTheme.colorScheme.primary, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 EditPanel(tab, ui.recipe, vm, ui.subjectMaskReady, ui.segmenting)
