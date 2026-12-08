@@ -36,18 +36,27 @@ class LayoutResilienceTest {
         compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
 
-    /** The shutter and the main controls stay on screen, inside the window, in both orientations. */
-    @Test fun cameraControlsSurviveRotation() {
-        for (o in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE)) {
-            compose.activityRule.scenario.onActivity { it.requestedOrientation = o }
-            Thread.sleep(1500)
-            compose.waitForIdle()
-            val root = compose.onRoot().getBoundsInRoot()
-            for (cd in listOf("Take photo", "Switch camera", "Settings", "Open last photo")) {
-                val b = compose.onNodeWithContentDescription(cd).assertIsDisplayed().getBoundsInRoot()
-                assertTrue("$cd is outside the window in orientation $o: $b vs $root",
-                    b.left >= root.left - 1.dp && b.right <= root.right + 1.dp && b.top >= root.top - 1.dp && b.bottom <= root.bottom + 1.dp)
+    /**
+     * The camera screen is a portrait-locked viewfinder (icons rotate instead): turning the device
+     * must keep the shutter and main controls on screen and inside the window.
+     */
+    @Test fun cameraControlsStayPutWhenTheDeviceTurns() {
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        try {
+            for (r in listOf(android.app.UiAutomation.ROTATION_FREEZE_90, android.app.UiAutomation.ROTATION_FREEZE_270, android.app.UiAutomation.ROTATION_FREEZE_0)) {
+                ui.setRotation(r)
+                Thread.sleep(1500)
+                compose.waitForIdle()
+                val root = compose.onRoot().getBoundsInRoot()
+                assertTrue("Camera screen should stay portrait (rotation $r): $root", root.bottom > root.right)
+                for (cd in listOf("Take photo", "Switch camera", "Settings", "Open last photo")) {
+                    val b = compose.onNodeWithContentDescription(cd).assertIsDisplayed().getBoundsInRoot()
+                    assertTrue("$cd is outside the window at rotation $r: $b vs $root",
+                        b.left >= root.left - 1.dp && b.right <= root.right + 1.dp && b.top >= root.top - 1.dp && b.bottom <= root.bottom + 1.dp)
+                }
             }
+        } finally {
+            ui.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE)
         }
     }
 
