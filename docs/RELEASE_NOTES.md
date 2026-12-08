@@ -1,3 +1,20 @@
+# S25 Camera Studio 0.9.0-preview.6
+
+## Smart Director is more honest
+- No mode or preset is suggested below 55% confidence. The chip says "Not sure what this is · no suggestion".
+- A face on a poster, painting or screen doesn't count as a person if the labeler sees artwork. A face detector alone can't always tell, so this depends on those labels.
+- If the director is still showing an earlier subject, the sheet says so.
+- A nearly black preview is no longer named (it had been called "Sky" in a dark room). Night sky also needs the phone to be steady.
+- In very dark scenes it says to use Night mode, and to use 1× when zoomed in.
+- The sheet describes white balance as warm, neutral or cool. The exact number is only in the live readout, so the two no longer disagree.
+
+## Camera
+- The preview can use slower shutter speeds in the dark, picked from the frame-rate ranges the camera reports, so it's no longer nearly black at the highest ISO.
+- The Smart Director sheet no longer runs under the navigation bar.
+- Top-bar labels are short so they fit: "MAX", "RAW+J", and "NAT" (with a percentage only below 100%).
+- The suggestion chip sits above the lens buttons, out of the middle of the frame.
+- Accessibility: mode tabs have 48 dp targets and a clear selected marker, self-test results show Pass or Fail as text, and manual sliders announce their value.
+
 # S25 Camera Studio 0.9.0-preview.4
 
 ## New: the app checks that your settings actually took effect
