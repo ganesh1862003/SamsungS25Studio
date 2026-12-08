@@ -119,7 +119,7 @@ class LutSurfaceProcessor : SurfaceProcessor {
         st.setDefaultBufferSize(request.resolution.width, request.resolution.height)
         val surface = Surface(st)
         surfaceTexture = st; inputSurface = surface
-        st.setOnFrameAvailableListener({ drawFrame() }, handler)
+        st.setOnFrameAvailableListener({ drawFrame(it) }, handler)
         request.provideSurface(surface, executor) {
             st.setOnFrameAvailableListener(null)
             st.release(); surface.release()
@@ -137,10 +137,19 @@ class LutSurfaceProcessor : SurfaceProcessor {
         outputs[output] = egl
     }
 
-    private fun drawFrame() {
+    private fun drawFrame(source: SurfaceTexture) {
+        // A frame can still arrive after the input surface was replaced or released (e.g. rotating or
+        // leaving the camera screen); drop it instead of crashing.
         val st = surfaceTexture ?: return
-        EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)
-        st.updateTexImage()
+        if (released || st !== source) return
+        if (!EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)) return
+        try {
+            st.updateTexImage()
+        } catch (e: IllegalStateException) {
+            return
+        } catch (e: RuntimeException) {
+            return
+        }
         pendingLut?.let { uploadLut(it); pendingLut = null }
         st.getTransformMatrix(stMatrix)
         for ((out, egl) in outputs) {
