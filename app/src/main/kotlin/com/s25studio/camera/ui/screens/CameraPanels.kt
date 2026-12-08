@@ -193,9 +193,9 @@ fun DirectorSheet(report: DirectorReport?, presetNotes: List<String>, onApply: (
         Text("Confidence ${(report.overallConfidence * 100).toInt()}%" + (report.sceneEv100?.let { " · scene EV100 %.1f".format(it) } ?: ""), style = MaterialTheme.typography.bodySmall)
         (report.subject.evidence + report.lighting.evidence).take(5).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
-        if (reporMaterialTheme.colorScheme.errors.isNotEmpty()) {
+        if (report.warnings.isNotEmpty()) {
             Spacer(Modifier.height(12.dp)); Text("Warnings", style = MaterialTheme.typography.titleMedium)
-            reporMaterialTheme.colorScheme.errors.forEach { w ->
+            report.warnings.forEach { w ->
                 Column(Modifier.padding(vertical = 4.dp)) {
                     Text((if (w.severity == Severity.WARNING) "⚠ " else "• ") + w.message, color = if (w.severity == Severity.WARNING) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
                     w.fix?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
