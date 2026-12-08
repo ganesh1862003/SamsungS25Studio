@@ -68,6 +68,11 @@ class SmartDirector(
     private val engine: PresetEngine,
     private val stabilityFrames: Int = 4,
 ) {
+    companion object {
+        /** Minimum overall confidence before a mode or preset is suggested. */
+        const val MIN_SUGGEST_CONFIDENCE = 0.55f
+    }
+
     private var stableSubject: SubjectType? = null
     private var stableLighting: LightingProfile? = null
     private var candidateSubject: SubjectType? = null
@@ -103,8 +108,10 @@ class SmartDirector(
                 stableSubject = candidateSubject; stableLighting = candidateLighting; candidateCount = 0
             }
         } else candidateCount = 0
-        val subject = Scored(stableSubject ?: rawSubject.value,
-            if (stableSubject == rawSubject.value) rawSubject.confidence else (rawSubject.confidence * 0.6f), rawSubject.evidence)
+        val shownSubject = stableSubject ?: rawSubject.value
+        val subject = if (shownSubject == rawSubject.value) rawSubject
+            else Scored(shownSubject, rawSubject.confidence * 0.6f,
+                listOf("Still showing ${shownSubject.label.lowercase()} from recent frames; this frame: ${rawSubject.value.label.lowercase()}") + rawSubject.evidence)
         val lighting = Scored(stableLighting ?: rawLighting.value, rawLighting.confidence, rawLighting.evidence)
 
         // ---- Motion ----
@@ -112,7 +119,9 @@ class SmartDirector(
         val subjectSpeed = objectSpeed(obs)
         val sceneMotion = (obs.stats?.frameDifference ?: 0f) - shake * 0.02f
 
-        val preset = pickPreset(subject.value, lighting.value, env.value, subjectSpeed)
+        val conf = (subject.confidence * 0.5f + lighting.confidence * 0.5f).coerceIn(0f, 1f)
+        // Below this the scene is a guess: show what was seen, but don't push a mode or preset.
+        val preset = if (conf >= MIN_SUGGEST_CONFIDENCE) pickPreset(subject.value, lighting.value, env.value, subjectSpeed) else null
         val resolved = preset?.let {
             engine.resolve(it, Conditions(lighting.value, env.value, ev, onTripod = obs.motion?.onTripod == true))
         }
@@ -120,7 +129,6 @@ class SmartDirector(
         val recs = mutableListOf<Recommendation>()
         val warnings = mutableListOf<Warning>()
         val tips = mutableListOf<CompositionTip>()
-        val conf = (subject.confidence * 0.5f + lighting.confidence * 0.5f).coerceIn(0f, 1f)
 
         if (resolved != null) {
             val r = resolved
@@ -159,12 +167,20 @@ class SmartDirector(
                 "High noise risk (ISO ${obs.sensor.iso ?: "?"}).", if (lighting.value in listOf(LightingProfile.NIGHT, LightingProfile.LOW_LIGHT)) "Night mode stacks frames to cut noise." else "Add light or steady the phone for a lower ISO.")
             if (st.sharpness < 0.08f && st.meanLuma > 0.08f) warnings += Warning(Severity.ADVICE, "The scene looks soft.", "Tap to focus on the subject, or check the lens is clean.")
         }
+        // Very dark: point to the modes that actually help, whatever the subject confidence.
+        if (ev != null && ev < 3.0) {
+            warnings += Warning(Severity.WARNING, "Very dark: use Night mode for a brighter, cleaner photo.",
+                "Scene EV100 %.1f. Night mode stacks frames; HDR brackets don't help in the dark.".format(ev))
+            if (obs.zoomRatio > 1.2f) warnings += Warning(Severity.ADVICE, "Zoomed to %.1fx in the dark.".format(obs.zoomRatio),
+                "Use 1x: the main camera gathers the most light. Crop afterwards if needed.")
+        }
         val exposureNs = obs.sensor.exposureNs
         if (lens != null && exposureNs != null && shake > 0f) {
             val blurPx = ExposureEngine.shakeBlurPixels(shake.toDouble(), exposureNs / 1e9, lens, obs.zoomRatio, 4000) /
                 (if (lens.opticalStabilization) 4.0 else 1.0)
             if (blurPx > 3.0) warnings += Warning(Severity.WARNING, "Camera shake will blur this shot (~${blurPx.toInt()} px at ${ShutterFormat.format(exposureNs)}).",
-                "Hold steady, brace against something, or use Night mode.")
+                if (ev != null && ev < 3.0) "Switch to Night mode (it stacks short frames), or put the phone on a tripod for Long Exposure."
+                else "Hold steady, brace against something, or use Night mode.")
             else if (blurPx > 1.5) warnings += Warning(Severity.ADVICE, "Slight shake risk at ${ShutterFormat.format(exposureNs)}.", "Exhale and press gently, or use the 2 s timer.")
         }
         if (subjectSpeed > 0.15f && exposureNs != null && exposureNs > 4_000_000L) warnings += Warning(Severity.WARNING,

@@ -45,6 +45,10 @@ object SceneClassifier {
         SubjectType.TEXT_DOCUMENT to listOf("text", "paper", "document", "receipt", "book", "menu", "poster"),
     )
 
+    /** Labels that mean the frame shows a picture of something (poster, painting, screen), not the thing itself. */
+    private val artworkWords = listOf("poster", "painting", "art", "visual arts", "modern art", "picture frame", "illustration", "drawing",
+        "cartoon", "comics", "mural", "sculpture", "statue", "museum", "graphic design", "advertising", "billboard", "television", "screen", "monitor")
+
     private val outdoorWords = listOf("sky", "cloud", "tree", "mountain", "beach", "sea", "field", "grass", "street", "road", "building", "skyscraper", "sunset", "snow", "garden", "lake", "river", "forest", "park")
     private val indoorWords = listOf("room", "ceiling", "furniture", "couch", "bed", "kitchen", "shelf", "lamp", "table", "curtain", "restaurant", "interior", "window blind", "desk")
 
@@ -92,8 +96,21 @@ object SceneClassifier {
         }
         // Night sky: very dark, tripod-steady, upward-facing labels.
         val ev = sceneEv(obs)
-        if (ev != null && ev < 0 && (obs.stats?.p95 ?: 1f) < 0.35f && scores.isEmpty()) add(SubjectType.NIGHT_SKY, 0.4f, "Camera metadata: very dark scene (EV100 %.1f)".format(ev))
+        // A nearly black preview gives the labeler nothing to work with (it guesses "sky" or "night"),
+        // so don't name a subject from labels alone. Faces are still trusted.
+        val p95 = obs.stats?.p95
+        if (p95 != null && p95 < 0.15f && obs.faces.isEmpty())
+            return Scored(SubjectType.GENERAL, 0.25f, listOf("Too dark to recognise the scene (brightest 5%% of the frame at %.0f%%)".format(p95 * 100)))
+        // Night sky only from a steady, very dark, upward scene; a dark room handheld is not the sky.
+        if (ev != null && ev < 0 && (p95 ?: 1f) < 0.35f && scores.isEmpty() && obs.motion?.onTripod == true)
+            add(SubjectType.NIGHT_SKY, 0.4f, "Camera metadata: very dark scene on a steady phone (EV100 %.1f)".format(ev))
         if (scores.isEmpty()) return Scored(SubjectType.GENERAL, 0.3f, listOf("No confident labels; using general settings"))
+        // A face on a poster, painting or screen is not a live person: discount people when the
+        // labeler sees artwork. (A face detector alone cannot tell a printed face from a real one.)
+        val art = obs.labels.filter { it.confidence >= 0.5f && artworkWords.any { w -> matches(it.text.lowercase(), w) } }.maxByOrNull { it.confidence }
+        if (art != null) for (t in listOf(SubjectType.PERSON, SubjectType.GROUP)) scores[t]?.let { v ->
+            scores[t] = v * 0.3f; evidence[t]?.add("discounted: looks like artwork ('${art.text}' ${(art.confidence * 100).toInt()}%)")
+        }
         // Context: snow, sky, landscape, water and cityscape are outdoor scenes. Indoors (EV100 below 10)
         // a bright white floor or wall is far more likely than snow, so these are heavily discounted.
         if (ev != null && ev < 10.0) for (t in outdoorOnly) scores[t]?.let { v ->
@@ -162,7 +179,8 @@ object SceneClassifier {
         val cct = obs.sensor.awbCct.takeIf { obs.sensor.awbOff != true }
         val why = mutableListOf<String>()
         ev?.let { why += "EV100 %.1f".format(it) }
-        cct?.let { why += "white balance ~${it}K" }
+        // Described, not quoted: the live readout shows the exact number, which moves frame to frame.
+        cct?.let { why += if (it < 3900) "camera white balance is warm (below 3900K)" else if (it > 6000) "camera white balance is cool (above 6000K)" else "camera white balance is neutral" }
         // Backlight: bright surround with dark centre or clipped background behind faces.
         if (st != null) {
             val faceDark = obs.faces.isNotEmpty() && st.surroundToCenterRatio > 1.4f

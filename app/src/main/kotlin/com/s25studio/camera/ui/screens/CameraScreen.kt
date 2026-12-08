@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -148,9 +150,9 @@ fun CameraScreen(
                 }
                 // Pills keep their full 48dp size; on narrow screens this area scrolls instead of squeezing them.
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Pill("${ui.settings.look.code} ${(ui.settings.lookIntensity * 100).toInt()}%", false, { vm.setLook(nextLook(ui.settings.look)) }, sub = "Signature look; tap to cycle")
+                    Pill(ui.settings.look.code + ((ui.settings.lookIntensity * 100).toInt().takeIf { it < 100 }?.let { " $it%" } ?: ""), false, { vm.setLook(nextLook(ui.settings.look)) }, sub = "Signature look; tap to cycle")
                     Spacer(Modifier.width(8.dp))
-                    Pill(ui.settings.format.label.substringBefore(" ("), false, { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } }, sub = "Image format")
+                    Pill(shortFormat(ui.settings.format), false, { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } }, sub = "Image format: ${ui.settings.format.label}")
                 } }
                 IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Tune, "Manual controls", tint = if (showManual) t.accent else Color.White, modifier = Modifier.rotate(iconAngle)) }
             }
@@ -171,26 +173,8 @@ fun CameraScreen(
                     ))
                 }
             }
-            // Director chip, calibration note and warnings stack under the top bar, so they never sit
-            // behind the bottom controls on small screens.
+            // Calibration note and setting warnings stack under the top bar.
             Spacer(Modifier.height(8.dp))
-            if (settings.smartDirector) ui.report?.let { rep ->
-                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING }
-                Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(t.cornerLarge))
-                    .background(t.overlayScrim).clickable(onClickLabel = "Open recommendations", role = Role.Button) { showDirector = true }.padding(horizontal = 12.dp, vertical = 8.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = "Smart Director: ${rep.subject.value.label}, ${rep.lighting.value.label}. ${warn?.message ?: ""}" },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (warn != null) Icons.Filled.Warning else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Column {
-                        Text("${rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
-                        Text(warn?.message ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" } ?: "Analysing…"),
-                            color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 260.dp))
-                    }
-                }
-            }
             shownCalibration?.let { note ->
                 Text(note, Modifier.padding(top = 6.dp).clip(RoundedCornerShape(t.cornerSmall))
                     .background(t.overlayScrim).padding(horizontal = 10.dp, vertical = 6.dp),
@@ -217,6 +201,27 @@ fun CameraScreen(
                 }
                 Text(txt, color = t.accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
+            // Smart Director chip sits just above the lens buttons, out of the middle of the frame.
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+            if (settings.smartDirector) ui.report?.let { rep ->
+                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING }
+                Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(t.cornerLarge))
+                    .background(t.overlayScrim).clickable(onClickLabel = "Open recommendations", role = Role.Button) { showDirector = true }.padding(horizontal = 12.dp, vertical = 8.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = "Smart Director: ${rep.subject.value.label}, ${rep.lighting.value.label}. ${warn?.message ?: ""}" },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (warn != null) Icons.Filled.Warning else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text("${rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+                        Text(warn?.message ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
+                        ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),
+                            color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 260.dp))
+                    }
+                }
+            }
+            }
             if (showManual) ManualPanel(vm, ui, cam)
             // Lens selector
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
@@ -225,16 +230,25 @@ fun CameraScreen(
                         Modifier.padding(horizontal = 4.dp), sub = o.detail)
                 }
             }
-            // Mode carousel
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            // Mode carousel: tabs with 48dp targets, a clear selected state, and unsupported modes disabled.
+            Row(Modifier.fillMaxWidth().background(Color(0xA6000000)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)
+                .selectableGroup()) {
                 CameraMode.entries.forEach { m ->
                     val av = ui.availability[m]
                     val enabled = av?.available != false
-                    Text(m.title, color = when { m == ui.mode -> t.accent; enabled -> Color.White; else -> Color.White.copy(alpha = 0.35f) },
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.setMode(m, owner, previewView.surfaceProvider) }
-                            .padding(horizontal = 10.dp, vertical = 10.dp)
-                            .semantics { contentDescription = m.title + if (!enabled) ", not supported on this device: ${av?.note}" else "" })
+                    val selected = m == ui.mode
+                    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                        .selectable(selected = selected, enabled = enabled, role = Role.Tab) { vm.setMode(m, owner, previewView.surfaceProvider) }
+                        .padding(horizontal = 10.dp)
+                        .semantics { if (!enabled) contentDescription = "${m.title}, not supported on this device: ${av?.note}" },
+                        contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(m.title, color = when { selected -> t.accent; enabled -> Color.White; else -> Color.White.copy(alpha = 0.45f) },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null)
+                            if (selected) Box(Modifier.padding(top = 2.dp).size(width = 18.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(t.accent))
+                        }
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -297,12 +311,18 @@ fun SelfTestDialog(vm: CameraViewModel, state: com.s25studio.camera.ui.SelfTestS
                 items(state.results.size) { i ->
                     val c = state.results[i]
                     val color = when (c.status) {
-                        com.s25studio.core.model.SettingsVerifier.Status.OK -> Color(0xFF3DDC84)
-                        com.s25studio.core.model.SettingsVerifier.Status.MISMATCH -> Color(0xFFFF5A5A)
+                        com.s25studio.core.model.SettingsVerifier.Status.OK -> MaterialTheme.colorScheme.primary
+                        com.s25studio.core.model.SettingsVerifier.Status.MISMATCH -> MaterialTheme.colorScheme.error
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     Column(Modifier.padding(vertical = 4.dp)) {
-                        Text(c.setting, color = color, style = MaterialTheme.typography.labelLarge)
+                        val status = when (c.status) {
+                            com.s25studio.core.model.SettingsVerifier.Status.OK -> "\u2713 Pass"
+                            com.s25studio.core.model.SettingsVerifier.Status.MISMATCH -> "\u2717 Fail"
+                            com.s25studio.core.model.SettingsVerifier.Status.NOT_REPORTED -> "? Not reported"
+                            else -> "\u2013 Not applicable"
+                        }
+                        Text("$status \u00b7 ${c.setting}", color = color, style = MaterialTheme.typography.labelLarge)
                         Text("asked ${c.requested} \u00b7 camera used ${c.actual}" + (c.note?.let { " \u00b7 $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -316,4 +336,13 @@ fun SelfTestDialog(vm: CameraViewModel, state: com.s25studio.camera.ui.SelfTestS
             }) { Text("Share") }
         },
     )
+}
+
+/** Short label for the format pill so it never truncates in the top bar. */
+private fun shortFormat(f: com.s25studio.core.model.ImageFormat): String = when (f) {
+    com.s25studio.core.model.ImageFormat.JPEG -> "JPEG"
+    com.s25studio.core.model.ImageFormat.JPEG_MAX -> "MAX"
+    com.s25studio.core.model.ImageFormat.ULTRA_HDR -> "UHDR"
+    com.s25studio.core.model.ImageFormat.RAW_PLUS_JPEG -> "RAW+J"
+    com.s25studio.core.model.ImageFormat.RAW_DNG -> "RAW"
 }

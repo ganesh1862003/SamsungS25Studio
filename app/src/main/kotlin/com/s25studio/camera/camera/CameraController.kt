@@ -150,6 +150,11 @@ class CameraController(private val context: Context) {
 
         val previewBuilder = Preview.Builder()
         Camera2Interop.Extender(previewBuilder).setSessionCaptureCallback(captureCallback)
+        // Let auto-exposure use slower shutter speeds in the dark (e.g. 10-30 fps instead of a fixed
+        // 24-30), so the preview isn't nearly black at max ISO. Chosen from the ranges the camera reports.
+        lowLightFpsRange(lensInfo)?.let {
+            Camera2Interop.Extender(previewBuilder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, android.util.Range(it.lower, it.upper))
+        }
         val pv = previewBuilder.build().also { it.surfaceProvider = surfaceProvider }
 
         val analysis = analyzer?.let {
@@ -201,6 +206,10 @@ class CameraController(private val context: Context) {
             supportsRawJpeg = rawJpeg, supportsUltraHdr = ultraHdr, lookPreviewActive = effect != null,
         )
     }
+
+    private fun lowLightFpsRange(l: LensInfo): com.s25studio.core.model.IntRangeS? =
+        l.previewFpsRanges.filter { it.upper in 24..30 }.minWithOrNull(compareBy({ it.lower }, { -it.upper }))
+            ?.takeIf { it.lower < it.upper }
 
     /**
      * The camera screen is locked to portrait like a stock camera app; the physical device rotation

@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.s25studio.camera.camera.CameraState
@@ -173,7 +174,10 @@ private fun StopSlider(label: String, labels: List<String>, index: Int, auto: Bo
             onValueChange = { onIndex(it.roundToInt().coerceIn(0, labels.size - 1)) },
             valueRange = 0f..(labels.size - 1).coerceAtLeast(1).toFloat(),
             steps = (labels.size - 2).coerceAtLeast(0),
-            modifier = Modifier.semantics { contentDescription = "$label ${labels.getOrElse(index) { "" }}" },
+            modifier = Modifier.semantics {
+                contentDescription = label
+                stateDescription = if (auto) "Auto" else labels.getOrElse(index) { "" }
+            },
         )
     }
 }
@@ -184,7 +188,7 @@ private fun List<Float>.indexOfNearestF(v: Float) = indices.minByOrNull { kotlin
 
 @Composable
 fun DirectorSheet(report: DirectorReport?, presetNotes: List<String>, onApply: () -> Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
         Text("Smart Director", style = MaterialTheme.typography.titleLarge)
         if (report == null) { Text("Point the camera at a scene to start analysis.", style = MaterialTheme.typography.bodyMedium); return@Column }
         Spacer(Modifier.height(8.dp))

@@ -124,4 +124,49 @@ class SmartDirectorTest {
         assertEquals(SubjectType.GENERAL, r.subject.value)
         assertTrue(r.overallConfidence < 0.5f)
     }
+
+    @Test fun lowConfidenceSuggestsNoModeOrPreset() {
+        // Dark room, nothing recognised: report what was seen but don't push a mode.
+        val d = director()
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(emptyList(), SensorReadout(iso = 1563, exposureNs = 40_000_000L, apertureF = 2.2f, awbCct = 3700), ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        val rep = r!!
+        assertTrue("confidence ${rep.overallConfidence}", rep.overallConfidence < SmartDirector.MIN_SUGGEST_CONFIDENCE)
+        assertNull(rep.preset)
+        assertNull(rep.proposed)
+        assertTrue(rep.recommendations.none { it.key == "mode" || it.key == "preset" })
+    }
+
+    @Test fun faceOnAPosterIsNotAPerson() {
+        val d = director()
+        val face = FaceBox(0.4f, 0.2f, 0.5f, 0.32f)
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Poster" to 0.8f, "Art" to 0.6f), tungsten, listOf(face), ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        assertNotEquals(SubjectType.PERSON, r!!.subject.value)
+    }
+
+    @Test fun heldSubjectSaysSo() {
+        val d = director()
+        val face = FaceBox(0.4f, 0.3f, 0.6f, 0.55f)
+        repeat(4) { d.analyze(obs(listOf("Person" to 0.9f), tungsten, listOf(face), ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        val r = d.analyze(obs(emptyList(), tungsten, ts = 500), CaptureSettings(), ManualLocks())
+        assertEquals(SubjectType.PERSON, r.subject.value)
+        assertTrue(r.subject.evidence.first(), r.subject.evidence.first().startsWith("Still showing person"))
+    }
+
+    @Test fun darkRoomIsNotSkyAndPointsToNightMode() {
+        // Preview.5 on the S25: a dark room at ISO 7227, 1/25 s, 2x, handheld, labeled "Sky".
+        val d = director()
+        val dark = SensorReadout(iso = 7227, exposureNs = 40_000_000L, apertureF = 1.8f, awbCct = 4200)
+        val st = stats(mean = 0.02f).copy(p95 = 0.05f)
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Sky" to 0.6f), dark, st = st, motion = MotionReadout(0.3f, false, 0f, 0f), ts = it * 100L).copy(zoomRatio = 2f),
+            CaptureSettings(), ManualLocks()) }
+        val rep = r!!
+        assertNotEquals(SubjectType.SKY, rep.subject.value)
+        // Either no suggestion, or a Night-mode preset: never HDR or a daylight preset.
+        assertTrue(rep.preset?.name ?: "none", rep.preset == null || rep.preset!!.mode == CameraMode.NIGHT)
+        assertTrue(rep.warnings.first { it.severity == Severity.WARNING }.message.contains("Night mode"))
+        assertTrue(rep.warnings.any { it.fix?.contains("Use 1x") == true })
+    }
 }
