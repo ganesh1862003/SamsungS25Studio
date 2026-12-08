@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -116,7 +117,7 @@ fun ShutterButton(busy: Boolean, recordingLike: Boolean, onClick: () -> Unit, mo
 fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, sub: String? = null) {
     val t = LocalStudio.current
     Box(
-        modifier.clip(RoundedCornerShape(50)).background(if (selected) t.accent else t.overlayScrim)
+        modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(50)).background(if (selected) t.accent else t.overlayScrim)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp)
             .semantics { contentDescription = text + (sub?.let { ", $it" } ?: "") },
         contentAlignment = Alignment.Center,
