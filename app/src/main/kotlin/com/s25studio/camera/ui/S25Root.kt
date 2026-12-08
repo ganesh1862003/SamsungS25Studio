@@ -90,9 +90,12 @@ fun S25Root(settings: AppSettings) {
                     NavigationBarItem(
                         selected = current.substringBefore("?") == tab.route,
                         onClick = { go(tab.route) },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
-                        alwaysShowLabel = false,
+                        // The visible label names the tab for TalkBack; a description on the icon as
+                        // well would make it say "Camera, Camera". Labels stay visible on every tab
+                        // (Material 3: icons alone are ambiguous for most destinations).
+                        icon = { Icon(tab.icon, contentDescription = null) },
+                        label = { Text(tab.label, maxLines = 1) },
+                        alwaysShowLabel = true,
                     )
                 }
             }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -28,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.s25studio.camera.ui.theme.LocalStudio
@@ -101,23 +105,37 @@ fun ShutterButton(busy: Boolean, recordingLike: Boolean, onClick: () -> Unit, mo
         modifier.size(78.dp).clip(CircleShape).border(4.dp, Color.White, CircleShape).padding(7.dp)
             .clip(CircleShape).background(if (recordingLike) t.warning else Color.White)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = if (busy) "Capturing" else "Shutter" },
+            .semantics { contentDescription = if (busy) "Capturing" else "Take photo" },
         contentAlignment = Alignment.Center,
     ) {
         if (busy && !recordingLike) CircularProgressIndicator(Modifier.size(40.dp), color = t.accent, strokeWidth = 3.dp)
     }
 }
 
+/**
+ * Rounded chip used over the camera preview. The visible pill stays compact, but its touch target
+ * is at least 48 x 48 dp (Android accessibility guideline) and TalkBack hears whether it is selected.
+ */
 @Composable
 fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, sub: String? = null) {
     val t = LocalStudio.current
+    val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier.clip(RoundedCornerShape(50)).background(if (selected) t.accent else t.overlayScrim)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp)
-            .semantics { contentDescription = text + (sub?.let { ", $it" } ?: "") },
+        modifier.minimumInteractiveComponentSize()
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .semantics {
+                this.selected = selected
+                if (sub != null) contentDescription = "$text, $sub"
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (selected) t.accentOn else Color.White, style = MaterialTheme.typography.labelLarge)
+        Box(
+            Modifier.clip(RoundedCornerShape(50)).background(if (selected) t.accent else t.overlayScrim)
+                .indication(interaction, ripple()).padding(horizontal = 14.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text, color = if (selected) t.accentOn else Color.White, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 

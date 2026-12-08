@@ -5,7 +5,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -25,19 +24,24 @@ class NavigationUiTest {
 
     @Test fun tabsOpen() {
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Presets").performClick()
+        compose.tab("Presets").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText(PresetLibrary.all.first().name).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText(PresetLibrary.all.first().name).onFirst().assertIsDisplayed()
 
-        compose.onNodeWithContentDescription("Looks").performClick()
+        compose.tab("Looks").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Export as .cube LUT").fetchSemanticsNodes().isNotEmpty() }
 
-        compose.onNodeWithContentDescription("Editor").performClick()
+        compose.tab("Editor").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("No photo open").fetchSemanticsNodes().isNotEmpty() }
 
-        compose.onNodeWithContentDescription("Library").performClick()
+        compose.tab("Library").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }
 
-        compose.onNodeWithContentDescription("Camera").performClick()
+        compose.tab("Camera").performClick()
     }
 }
+
+/** A bottom navigation tab, found by its visible label (the merged, clickable tab node). */
+internal fun androidx.compose.ui.test.junit4.ComposeTestRule.tab(label: String) =
+    onNode(androidx.compose.ui.test.hasText(label) and androidx.compose.ui.test.hasClickAction() and
+        androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Selected))

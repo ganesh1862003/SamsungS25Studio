@@ -71,6 +71,14 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Robolectric UI quality suite: real resources, and screenshots written for review.
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("roborazzi.test.record", "true")
+            it.systemProperty("roborazzi.record.resizeScale", "0.5")
+            it.systemProperty("s25.screenshotDir", layout.buildDirectory.dir("outputs/ui-screenshots").get().asFile.absolutePath)
+            it.maxHeapSize = "3g"
+        }
     }
     lint {
         abortOnError = false
@@ -128,11 +136,19 @@ dependencies {
 
     testImplementation("junit:junit:${Versions.JUNIT}")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${Versions.COROUTINES}")
+    testImplementation("org.robolectric:robolectric:${Versions.ROBOLECTRIC}")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:${Versions.ROBORAZZI}")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:${Versions.ROBORAZZI}")
+    testImplementation("androidx.test.ext:junit:${Versions.ANDROIDX_TEST_EXT}")
+    testImplementation(platform("androidx.compose:compose-bom:${Versions.COMPOSE_BOM}"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:${Versions.ANDROIDX_TEST_EXT}")
     androidTestImplementation("androidx.test:runner:${Versions.ANDROIDX_TEST_RUNNER}")
     androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:${Versions.ESPRESSO}")
     androidTestImplementation(platform("androidx.compose:compose-bom:${Versions.COMPOSE_BOM}"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    // Google Accessibility Test Framework checks on every Compose test action (Compose 1.8+).
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4-accessibility")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

@@ -59,6 +59,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -120,9 +123,10 @@ fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             OutlinedTextField(ui.query, vm::setQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
-                placeholder = { Text("Search presets or tags") })
+                label = { Text("Search presets or tags") })
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(ui.favouritesOnly, { vm.setFavouritesOnly(!ui.favouritesOnly) }, label = { Text("★ Favourites") })
+                FilterChip(ui.favouritesOnly, { vm.setFavouritesOnly(!ui.favouritesOnly) }, label = { Text("Favourites") },
+                    leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, Modifier.size(18.dp)) })
                 FilterChip(ui.category == null, { vm.setCategory(null) }, label = { Text("All") })
                 PresetCategory.entries.forEach { c -> FilterChip(ui.category == c, { vm.setCategory(c) }, label = { Text(c.title) }) }
             }
@@ -320,6 +324,10 @@ fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<F
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             Text(fmt(value), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
-        androidx.compose.material3.Slider(value, onChange, valueRange = range, onValueChangeFinished = onFinished, modifier = Modifier.height(32.dp))
+        // Full 48 dp touch height; TalkBack hears the label and the formatted value ("Quality, 92")
+        // rather than an anonymous percentage of the slider's range.
+        val shown = fmt(value)
+        androidx.compose.material3.Slider(value, onChange, valueRange = range, onValueChangeFinished = onFinished,
+            modifier = Modifier.semantics { contentDescription = label; stateDescription = shown })
     }
 }

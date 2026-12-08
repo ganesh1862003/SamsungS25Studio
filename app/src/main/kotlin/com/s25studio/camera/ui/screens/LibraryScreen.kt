@@ -59,13 +59,15 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
     val snack = remember { SnackbarHostState() }
     var favOnly by remember { mutableStateOf(false) }
     var actionFor by remember { mutableStateOf<PhotoEntity?>(null) }
+    var confirmDelete by remember { mutableStateOf<PhotoEntity?>(null) }
     LaunchedEffect(msg) { msg?.let { snack.showSnackbar(it); vm.consumeMessage() } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.import(it, onImported) } }
 
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("Library") }, actions = {
-                FilterChip(favOnly, { favOnly = !favOnly }, label = { Text("★") })
+                FilterChip(favOnly, { favOnly = !favOnly }, label = { Text("Favourites") },
+                    leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, Modifier.size(18.dp)) })
                 IconButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                     Icon(Icons.Filled.AddPhotoAlternate, "Import a photo to edit")
                 }
@@ -86,7 +88,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
                 var bmp by remember(p.id) { mutableStateOf<Bitmap?>(null) }
                 LaunchedEffect(p.id) { bmp = vm.thumb(p) }
                 Box(Modifier.padding(2.dp).aspectRatio(1f).background(Color.DarkGray)
-                    .combinedClickable(onClick = { onOpen(p.id) }, onLongClick = { actionFor = p })) {
+                    .combinedClickable(onClickLabel = "Edit", onLongClickLabel = "More actions", onClick = { onOpen(p.id) }, onLongClick = { actionFor = p })) {
                     bmp?.let { Image(it.asImageBitmap(), p.summary.ifBlank { "Photo" }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     if (p.favourite) Icon(Icons.Filled.Star, "Favourite", Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp), tint = Color(0xFFFFC94D))
                     if (p.rawUri != null) Text("RAW", Modifier.align(Alignment.BottomEnd).background(Color(0x99000000)).padding(horizontal = 4.dp),
@@ -106,11 +108,20 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
                     Text(if (p.originalPath != null) "Original kept in app storage." else "Original is the gallery file.", style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { vm.toggleFavourite(p); actionFor = null }) { Text(if (p.favourite) "Remove favourite" else "Add to favourites") }
                     TextButton(onClick = { onOpen(p.id); actionFor = null }) { Text("Edit") }
-                    TextButton(onClick = { vm.delete(p); actionFor = null }, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { confirmDelete = p; actionFor = null }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (p.imported) "Remove from library (gallery file kept)" else "Delete photo", color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { actionFor = null }) { Text("Close") } })
+    }
+
+    // Deleting cannot be undone, so it is confirmed first (Material 3: confirm destructive actions).
+    confirmDelete?.let { p ->
+        AlertDialog(onDismissRequest = { confirmDelete = null },
+            title = { Text(if (p.imported) "Remove from library?" else "Delete this photo?") },
+            text = { Text(if (p.imported) "The photo stays in your gallery; its edits in S25 Camera Studio are removed." else "The photo and its edits are deleted from this phone. This cannot be undone.") },
+            confirmButton = { TextButton(onClick = { vm.delete(p); confirmDelete = null }) { Text(if (p.imported) "Remove" else "Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } })
     }
 }
