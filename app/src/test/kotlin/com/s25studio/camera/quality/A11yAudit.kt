@@ -58,9 +58,18 @@ object A11yAudit {
             n.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
             val r = results.firstOrNull() ?: continue
             val text = r.layoutInput.text.text
-            if (r.hasVisualOverflow && text !in options.mayTruncate) {
-                issues += "Text \"${text.take(60)}\" is cut off (${if (r.didOverflowHeight) "height" else "width"})"
+            // A paragraph is laid out at the full available width, so TextLayoutResult.didOverflowWidth
+            // is not a clipping signal on its own. Clipped means: lines cut off at the bottom, an
+            // ellipsis, or a line wider than the text's own box.
+            val lastLine = r.lineCount - 1
+            val widest = (0..lastLine).maxOfOrNull { r.getLineRight(it) - r.getLineLeft(it) } ?: 0f
+            val why = when {
+                r.didOverflowHeight -> "height"
+                lastLine >= 0 && r.isLineEllipsized(lastLine) -> "ellipsis"
+                widest > r.size.width + 1f -> "width"
+                else -> null
             }
+            if (why != null && text !in options.mayTruncate) issues += "Text \"${text.take(60)}\" is cut off ($why)"
         }
         return issues.distinct()
     }
