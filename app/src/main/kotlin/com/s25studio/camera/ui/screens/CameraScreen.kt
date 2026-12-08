@@ -141,10 +141,12 @@ fun CameraScreen(
                 IconButton(onClick = { vm.updateSettings { it.copy(flash = !it.flash) } }, modifier = Modifier.size(t.touchTarget)) {
                     Icon(if (ui.settings.flash) Icons.Filled.FlashOn else Icons.Filled.FlashOff, if (ui.settings.flash) "Flash on" else "Flash off", tint = Color.White, modifier = Modifier.rotate(iconAngle))
                 }
-                Spacer(Modifier.weight(1f))
-                Pill("${ui.settings.look.code} ${(ui.settings.lookIntensity * 100).toInt()}%", false, { vm.setLook(nextLook(ui.settings.look)) }, sub = "Signature look; tap to cycle")
-                Spacer(Modifier.width(8.dp))
-                Pill(ui.settings.format.label.substringBefore(" ("), false, { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } }, sub = "Image format")
+                // Pills keep their full 48dp size; on narrow screens this area scrolls instead of squeezing them.
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    Pill("${ui.settings.look.code} ${(ui.settings.lookIntensity * 100).toInt()}%", false, { vm.setLook(nextLook(ui.settings.look)) }, sub = "Signature look; tap to cycle")
+                    Spacer(Modifier.width(8.dp))
+                    Pill(ui.settings.format.label.substringBefore(" ("), false, { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } }, sub = "Image format")
+                } }
                 IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Tune, "Manual controls", tint = if (showManual) t.accent else Color.White, modifier = Modifier.rotate(iconAngle)) }
             }
             Row(verticalAlignment = Alignment.Top) {

@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -125,7 +125,8 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
     val t = LocalStudio.current
     val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier.minimumInteractiveComponentSize()
+        // sizeIn (not just minimumInteractiveComponentSize) so a squeezed row can't shrink the target below 48 dp.
+        modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics {
                 this.selected = selected
