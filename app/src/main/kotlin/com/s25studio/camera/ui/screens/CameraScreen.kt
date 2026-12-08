@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,12 +50,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,9 +74,11 @@ import com.s25studio.camera.ui.components.LevelIndicator
 import com.s25studio.camera.ui.components.Pill
 import com.s25studio.camera.ui.components.ReadoutRow
 import com.s25studio.camera.ui.components.ShutterButton
+import com.s25studio.camera.ui.components.portraitLockedIconRotation
 import com.s25studio.camera.ui.theme.LocalStudio
 import com.s25studio.core.model.CameraMode
 import com.s25studio.core.model.ShutterFormat
+import com.s25studio.core.model.WhiteBalance
 import com.s25studio.engine.director.Severity
 import kotlinx.coroutines.delay
 
@@ -106,6 +111,8 @@ fun CameraScreen(
         vm.bind(owner, previewView.surfaceProvider)
         onDispose { vm.unbind() }
     }
+    // Viewfinder stays portrait (no sideways preview); icons turn with the phone and photos are saved upright.
+    val iconAngle = portraitLockedIconRotation { vm.setDeviceRotation(it) }
     LaunchedEffect(focusPoint) { if (focusPoint != null) { delay(2500); focusPoint = null } }
     LaunchedEffect(ui.message) { if (ui.message != null) { delay(3500); vm.consumeMessage() } }
     LaunchedEffect(ui.selfTest.pending, cam.bound) { if (ui.selfTest.pending && cam.bound && !ui.selfTest.running && ui.selfTest.results.isEmpty()) { delay(1000); vm.runSelfTest() } }
@@ -130,26 +137,32 @@ fun CameraScreen(
         // ---- Top bar ----
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenSettings, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White) }
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White, modifier = Modifier.rotate(iconAngle)) }
                 IconButton(onClick = { vm.updateSettings { it.copy(flash = !it.flash) } }, modifier = Modifier.size(t.touchTarget)) {
-                    Icon(if (ui.settings.flash) Icons.Filled.FlashOn else Icons.Filled.FlashOff, if (ui.settings.flash) "Flash on" else "Flash off", tint = Color.White)
+                    Icon(if (ui.settings.flash) Icons.Filled.FlashOn else Icons.Filled.FlashOff, if (ui.settings.flash) "Flash on" else "Flash off", tint = Color.White, modifier = Modifier.rotate(iconAngle))
                 }
                 Spacer(Modifier.weight(1f))
                 Pill("${ui.settings.look.code} ${(ui.settings.lookIntensity * 100).toInt()}%", false, { vm.setLook(nextLook(ui.settings.look)) }, sub = "Signature look; tap to cycle")
                 Spacer(Modifier.width(8.dp))
                 Pill(ui.settings.format.label.substringBefore(" ("), false, { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } }, sub = "Image format")
-                IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Tune, "Manual controls", tint = if (showManual) t.accent else Color.White) }
+                IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Tune, "Manual controls", tint = if (showManual) t.accent else Color.White, modifier = Modifier.rotate(iconAngle)) }
             }
             Row(verticalAlignment = Alignment.Top) {
                 if (settings.histogram) Histogram(ui.stats)
-                Spacer(Modifier.weight(1f))
                 val r = cam.readout
-                ReadoutRow(listOfNotNull(
-                    r.iso?.let { "ISO" to it.toString() }, r.exposureNs?.let { "S" to ShutterFormat.format(it) },
-                    r.awbCct?.let { "WB" to "${it}K" }, "Z" to "%.1fx".format(cam.zoomRatio),
-                    if (cam.manualActive) "M" to "manual" else null,
-                    ui.meteredEv?.let { "EV" to "%.1f".format(it) },
-                ))
+                val wb = when (val w = ui.settings.whiteBalance) {
+                    is WhiteBalance.Kelvin -> "WB" to "${w.kelvin}K"
+                    is WhiteBalance.Auto -> "AWB" to (r.awbCct?.let { "~${it}K" } ?: "auto")
+                    is WhiteBalance.Preset -> "WB" to w.mode.name.lowercase().replace('_', ' ')
+                }
+                Box(Modifier.weight(1f).padding(start = 8.dp), contentAlignment = Alignment.TopEnd) {
+                    ReadoutRow(listOfNotNull(
+                        r.iso?.let { "ISO" to it.toString() }, r.exposureNs?.let { "S" to ShutterFormat.format(it) },
+                        wb, "Z" to "%.1fx".format(cam.zoomRatio),
+                        if (cam.manualActive) "M" to "manual" else null,
+                        ui.meteredEv?.let { "EV" to "%.1f".format(it) },
+                    ))
+                }
             }
         }
 
@@ -174,17 +187,18 @@ fun CameraScreen(
         // ---- Smart Director chip ----
         if (settings.smartDirector) ui.report?.let { rep ->
             val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING }
-            Row(Modifier.align(Alignment.CenterStart).padding(start = 12.dp, top = 120.dp).clip(RoundedCornerShape(t.cornerLarge))
-                .background(t.overlayScrim).clickable { showDirector = true }.padding(horizontal = 12.dp, vertical = 8.dp)
+            Row(Modifier.align(Alignment.CenterStart).padding(start = 12.dp, end = 12.dp, top = 120.dp).clip(RoundedCornerShape(t.cornerLarge))
+                .background(t.overlayScrim).clickable(onClickLabel = "Open recommendations", role = Role.Button) { showDirector = true }.padding(horizontal = 12.dp, vertical = 8.dp)
                 .semantics { contentDescription = "Smart Director: ${rep.subject.value.label}, ${rep.lighting.value.label}. Open recommendations." },
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (warn != null) Icons.Filled.Warning else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Column {
-                    Text("${rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    Text("${rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
                     Text(warn?.message ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" } ?: "Analysing…"),
-                        color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(220.dp))
+                        color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 260.dp))
                 }
             }
         }
@@ -223,14 +237,14 @@ fun CameraScreen(
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Box(Modifier.size(56.dp).clip(CircleShape).background(Color.DarkGray).clickable { onOpenLibrary(ui.lastPhotoId) }
                     .semantics { contentDescription = "Open last photo" }) {
-                    ui.lastThumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    ui.lastThumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().rotate(iconAngle), contentScale = ContentScale.Crop) }
                 }
                 ShutterButton(ui.busy, ui.panoramaRunning, {
                     if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     vm.shutter()
                 })
                 IconButton(onClick = { vm.flipCamera(owner, previewView.surfaceProvider) }, modifier = Modifier.size(56.dp)) {
-                    Icon(Icons.Filled.Cameraswitch, "Switch camera", tint = Color.White, modifier = Modifier.size(30.dp))
+                    Icon(Icons.Filled.Cameraswitch, "Switch camera", tint = Color.White, modifier = Modifier.size(30.dp).rotate(iconAngle))
                 }
             }
             Spacer(Modifier.height(4.dp))

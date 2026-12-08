@@ -151,6 +151,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         g.motion.start()
     }
 
+    fun setDeviceRotation(surfaceRotation: Int) = g.camera.setTargetRotation(surfaceRotation)
+
     fun unbind() {
         boundOwner = null; boundSurface = null
         g.camera.unbind()
@@ -321,10 +323,21 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val msg = if (!av.available) "${mode.title}: ${av.note}" else av.note
         val cur = _ui.value.settings
         val readout = cameraState.value.readout
+        val locks = _ui.value.locks
         var s = cur.copy(drive = target.defaultDrive, timerSeconds = 0)
+        // A new mode starts from automatic colour and metering, so a previous preset's Kelvin
+        // (e.g. 3200K) or spot metering does not leak into it. Locked settings are kept.
+        if (target != CameraMode.PRO_MANUAL) {
+            if (!locks.whiteBalance) s = s.copy(whiteBalance = WhiteBalance.Auto)
+            if (!locks.metering) s = s.copy(metering = com.s25studio.core.model.MeteringMode.MATRIX)
+            if (!locks.ev) s = s.copy(exposureCompensationEv = 0f)
+        }
         var preset: Preset? = null
         when (target) {
-            CameraMode.AUTO_SCENE -> s = s.copy(iso = null, shutterNs = null, focus = FocusStrategy.Continuous)
+            CameraMode.AUTO_SCENE -> s = s.copy(
+                iso = if (locks.iso) s.iso else null,
+                shutterNs = if (locks.shutter) s.shutterNs else null,
+                focus = if (locks.focus) s.focus else FocusStrategy.Continuous)
             CameraMode.PRO_MANUAL -> s = s.copy(iso = readout.iso ?: 100, shutterNs = readout.exposureNs ?: 8_000_000L)
             CameraMode.RAW_STUDIO -> s = s.copy(format = ImageFormat.RAW_PLUS_JPEG)
             CameraMode.TIMER -> s = s.copy(timerSeconds = 3)

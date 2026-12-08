@@ -6,7 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsVerifierTest {
-    private val wide = GalaxyS25Fixture.logical.copy(hyperfocalDistanceDiopters = 0.5f)
+    private val identity = listOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+    private val wide = GalaxyS25Fixture.logical.copy(hyperfocalDistanceDiopters = 0.5f, colorCalibration = ColorCalibration(identity, 6504f))
 
     private fun status(checks: List<SettingsVerifier.Check>, name: String) = checks.first { it.setting == name }.status
 
@@ -54,5 +55,12 @@ class SettingsVerifierTest {
         assertEquals(Status.OK, SettingsVerifier.verifyLens(tele, phys, SensorReadout(lensFocalLengthMm = 7.0f)).status)
         val uw = opts.first { it.label == "0.6x" }
         assertEquals("2", SettingsVerifier.physicalFor(GalaxyS25Fixture.device, GalaxyS25Fixture.logical, uw)!!.cameraId)
+    }
+
+    @Test fun kelvinWithoutColourCalibrationIsNotJudged() {
+        // No calibration: the app falls back to the nearest AWB preset, so no Kelvin number is checked.
+        val s = CaptureSettings(whiteBalance = WhiteBalance.Kelvin(3200))
+        val c = SettingsVerifier.verify(s, SensorReadout(awbCct = null), wide.copy(colorCalibration = null))
+        assertEquals(Status.NOT_APPLICABLE, status(c, "White balance"))
     }
 }

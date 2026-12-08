@@ -96,6 +96,17 @@ class SmartDirectorTest {
         assertEquals(50, free.iso); assertEquals(WhiteBalance.Kelvin(3200), free.whiteBalance)
     }
 
+    @Test fun teaAndFoodOnWhiteTilesIsFoodNotSnow() {
+        // Reported from a Galaxy S25: a cup of tea and a plate of food on a white tiled floor, indoors.
+        val labels = listOf("Snow" to 0.62f, "Tableware" to 0.7f, "Cup" to 0.66f, "Food" to 0.55f, "Tile" to 0.5f)
+        val s = SceneClassifier.subject(obs(labels, tungsten))
+        assertEquals(SubjectType.FOOD, s.value)
+        // Ice cream is not snow.
+        assertEquals(SubjectType.FOOD, SceneClassifier.subject(obs(listOf("Ice cream" to 0.8f, "Dessert" to 0.6f), tungsten)).value)
+        // Real snow outdoors in daylight is still snow.
+        assertEquals(SubjectType.SNOW, SceneClassifier.subject(obs(listOf("Snow" to 0.9f, "Winter" to 0.7f), sunny)).value)
+    }
+
     @Test fun horizonTip() {
         val d = director()
         val r = d.analyze(obs(listOf("Mountain" to 0.9f, "Sky" to 0.9f), sunny, motion = MotionReadout(0.01f, false, 4f, 0f)), CaptureSettings(), ManualLocks())
