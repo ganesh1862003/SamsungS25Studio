@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -134,6 +135,10 @@ fun CameraScreen(
             focusPoint?.let { FocusRing(it.first, it.second, cam.afLocked) }
         }
 
+        // Live calibration note (shown briefly after the mode re-tunes itself)
+        var shownCalibration by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(ui.calibration) { shownCalibration = ui.calibration; if (ui.calibration != null) { delay(4000); shownCalibration = null } }
+
         // ---- Top bar ----
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -166,41 +171,37 @@ fun CameraScreen(
                     ))
                 }
             }
-        }
-
-        // ---- Settings the camera did not apply (verified against CaptureResult) ----
-        if (ui.settingWarnings.isNotEmpty()) {
-            Column(Modifier.align(Alignment.TopCenter).padding(top = 132.dp, start = 16.dp, end = 16.dp).clip(RoundedCornerShape(t.cornerSmall))
-                .background(Color(0xCC5A1010)).padding(horizontal = 10.dp, vertical = 6.dp)
-                .semantics { contentDescription = "Camera did not apply: ${ui.settingWarnings.joinToString()}" }) {
-                ui.settingWarnings.take(3).forEach { Text("\u26A0 $it", color = Color.White, style = MaterialTheme.typography.labelMedium) }
+            // Director chip, calibration note and warnings stack under the top bar, so they never sit
+            // behind the bottom controls on small screens.
+            Spacer(Modifier.height(8.dp))
+            if (settings.smartDirector) ui.report?.let { rep ->
+                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING }
+                Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(t.cornerLarge))
+                    .background(t.overlayScrim).clickable(onClickLabel = "Open recommendations", role = Role.Button) { showDirector = true }.padding(horizontal = 12.dp, vertical = 8.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = "Smart Director: ${rep.subject.value.label}, ${rep.lighting.value.label}. ${warn?.message ?: ""}" },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (warn != null) Icons.Filled.Warning else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text("${rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+                        Text(warn?.message ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" } ?: "Analysing…"),
+                            color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 260.dp))
+                    }
+                }
             }
-        }
-
-        // ---- Live calibration note (shown briefly after the mode re-tunes itself) ----
-        var shownCalibration by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(ui.calibration) { shownCalibration = ui.calibration; if (ui.calibration != null) { delay(4000); shownCalibration = null } }
-        shownCalibration?.let { note ->
-            Text(note, Modifier.align(Alignment.TopCenter).padding(top = 96.dp).clip(RoundedCornerShape(t.cornerSmall))
-                .background(t.overlayScrim).padding(horizontal = 10.dp, vertical = 6.dp),
-                color = Color.White, style = MaterialTheme.typography.labelMedium)
-        }
-
-        // ---- Smart Director chip ----
-        if (settings.smartDirector) ui.report?.let { rep ->
-            val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING }
-            Row(Modifier.align(Alignment.CenterStart).padding(start = 12.dp, end = 12.dp, top = 120.dp).clip(RoundedCornerShape(t.cornerLarge))
-                .background(t.overlayScrim).clickable(onClickLabel = "Open recommendations", role = Role.Button) { showDirector = true }.padding(horizontal = 12.dp, vertical = 8.dp)
-                .semantics { contentDescription = "Smart Director: ${rep.subject.value.label}, ${rep.lighting.value.label}. Open recommendations." },
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (warn != null) Icons.Filled.Warning else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Column {
-                    Text("${rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
-                    Text(warn?.message ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" } ?: "Analysing…"),
-                        color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 260.dp))
+            shownCalibration?.let { note ->
+                Text(note, Modifier.padding(top = 6.dp).clip(RoundedCornerShape(t.cornerSmall))
+                    .background(t.overlayScrim).padding(horizontal = 10.dp, vertical = 6.dp),
+                    color = Color.White, style = MaterialTheme.typography.labelMedium)
+            }
+            // Settings the camera did not apply (verified against CaptureResult)
+            if (ui.settingWarnings.isNotEmpty()) {
+                Column(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(t.cornerSmall))
+                    .background(Color(0xCC5A1010)).padding(horizontal = 10.dp, vertical = 6.dp)
+                    .semantics { contentDescription = "Camera did not apply: ${ui.settingWarnings.joinToString()}" }) {
+                    ui.settingWarnings.take(3).forEach { Text("\u26A0 $it", color = Color.White, style = MaterialTheme.typography.labelMedium) }
                 }
             }
         }
