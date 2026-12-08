@@ -85,6 +85,7 @@ object SceneClassifier {
     }
 
     fun sceneEv(obs: SceneObservation): Double? {
+        obs.meteredEv100?.let { return it }
         val s = obs.sensor
         val iso = s.iso ?: return null
         val t = s.exposureNs ?: return null

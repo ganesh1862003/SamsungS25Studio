@@ -34,12 +34,19 @@ class ModeCompatibility(
             !available -> "Needs ${missing.joinToString { it.label }}. " +
                 (alt?.let { "Closest supported option: ${it.title}." } ?: "")
             mode == CameraMode.LONG_EXPOSURE && Requirement.LONG_EXPOSURE in degraded ->
-                "Sensor exposure is limited to ${back.mapNotNull { it.maxExposureNs }.maxOrNull()?.let { ShutterFormat.format(it) } ?: "short times"}; " +
+                "Sensor exposure is limited to ${longestShutterLabel()}; " +
                     "longer exposures are simulated by averaging frames."
             degraded.isNotEmpty() -> "Works with reduced capability: missing ${degraded.joinToString { it.label }}."
             else -> null
         }
         return ModeAvailability(mode, available, missing, degraded, alt, note)
+    }
+
+    /** Longest shutter of the camera the app binds by default (the logical camera on multi-camera phones). */
+    private fun longestShutterLabel(): String {
+        val main = device.defaultBackCameraId?.let(device::lens)?.maxExposureNs
+        val any = back.mapNotNull { it.maxExposureNs }.maxOrNull()
+        return (main ?: any)?.let { ShutterFormat.format(it) } ?: "short times"
     }
 
     fun evaluateAll(): List<ModeAvailability> = CameraMode.entries.map(::evaluate)

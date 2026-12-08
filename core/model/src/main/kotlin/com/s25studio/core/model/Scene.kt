@@ -98,4 +98,10 @@ data class SceneObservation(
     val motion: MotionReadout? = null,
     val activeLens: LensInfo? = null,
     val zoomRatio: Float = 1f,
+    /**
+     * Scene EV100 metered from the live preview (settings EV corrected by measured frame
+     * brightness). Preferred over the raw sensor readout, which only reflects the app's own
+     * settings while manual exposure is active.
+     */
+    val meteredEv100: Double? = null,
 )

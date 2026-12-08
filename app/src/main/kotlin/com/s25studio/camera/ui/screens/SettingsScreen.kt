@@ -73,6 +73,14 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
             Toggle("Focus peaking", s.focusPeaking) { v -> vm.update { it.copy(focusPeaking = v) } }
             Toggle("Haptic feedback", s.haptics) { v -> vm.update { it.copy(haptics = v) } }
 
+            Section("Live calibration")
+            Toggle("Calibrate to the live view", s.liveCalibration) { v -> vm.update { it.copy(liveCalibration = v) } }
+            Text("Every mode meters the scene from the live preview twice a second. When the light changes by half a stop or more " +
+                "(confirmed over a second, so a passing light is ignored), the mode's exposure, white balance, metering and focus are " +
+                "re-solved within your camera's real limits. Lens, format, drive and look stay as you set them, settings you lock are never " +
+                "changed, and Pro Manual is left fully manual.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             Section("Smart Director")
             Toggle("Scene analysis and suggestions", s.smartDirector) { v -> vm.update { it.copy(smartDirector = v) } }
             Toggle("Apply suggestions automatically", s.directorAutoApply, enabled = s.smartDirector) { v -> vm.update { it.copy(directorAutoApply = v) } }

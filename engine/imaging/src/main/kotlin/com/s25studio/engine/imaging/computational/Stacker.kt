@@ -17,7 +17,13 @@ import kotlin.math.sqrt
  *    long shutter (water, traffic, clouds).
  *  - [Mode.LIGHTEN]: per-pixel maximum (star trails, light painting).
  */
-class Stacker(private val mode: Mode, private val align: Boolean = true, private val noiseSigma: Float = 0.02f) {
+class Stacker(
+    private val mode: Mode,
+    private val align: Boolean = true,
+    private val noiseSigma: Float = 0.02f,
+    /** Frames beyond this are ignored. Up to 32 fit the 16-bit accumulators. */
+    val maxFrames: Int = 16,
+) {
     enum class Mode { DENOISE, LONG_EXPOSURE, LIGHTEN }
 
     private var ref: ArgbImage? = null
@@ -29,7 +35,10 @@ class Stacker(private val mode: Mode, private val align: Boolean = true, private
     var frames = 0; private set
     val offsets = mutableListOf<Alignment.Offset>()
 
-    private val maxFrames = 16
+    init { require(maxFrames in 1..MAX_SUPPORTED_FRAMES) }
+
+    /** Per-frame weight scale chosen so 255 * scale * maxFrames fits a 16-bit accumulator. */
+    private val wScale = (65535 / (255 * maxFrames)).coerceIn(1, 16)
 
     fun add(frame: ArgbImage) {
         val r = ref
@@ -69,9 +78,9 @@ class Stacker(private val mode: Mode, private val align: Boolean = true, private
         val inv2s2 = 1f / (2f * sigma * sigma)
         for (i in 0 until n) {
             val p = f.pixels[i]
-            val w = if (isRef || mode == Mode.LONG_EXPOSURE) 16 else {
+            val w = if (isRef || mode == Mode.LONG_EXPOSURE) wScale else {
                 val d = abs(Px.luma(p) - Px.luma(r.pixels[i]))
-                (16f * exp(-d * d * inv2s2)).toInt()
+                (wScale * exp(-d * d * inv2s2)).toInt()
             }
             if (w == 0) continue
             sr[i] = (sr[i].code + Px.r(p) * w).toChar()
@@ -95,4 +104,6 @@ class Stacker(private val mode: Mode, private val align: Boolean = true, private
 
     /** Expected noise reduction factor for the frames stacked so far. */
     val expectedNoiseReduction: Float get() = sqrt(frames.toFloat())
+
+    companion object { const val MAX_SUPPORTED_FRAMES = 32 }
 }

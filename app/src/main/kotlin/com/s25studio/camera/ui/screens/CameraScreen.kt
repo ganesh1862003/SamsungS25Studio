@@ -147,8 +147,18 @@ fun CameraScreen(
                     r.iso?.let { "ISO" to it.toString() }, r.exposureNs?.let { "S" to ShutterFormat.format(it) },
                     r.awbCct?.let { "WB" to "${it}K" }, "Z" to "%.1fx".format(cam.zoomRatio),
                     if (cam.manualActive) "M" to "manual" else null,
+                    ui.meteredEv?.let { "EV" to "%.1f".format(it) },
                 ))
             }
+        }
+
+        // ---- Live calibration note (shown briefly after the mode re-tunes itself) ----
+        var shownCalibration by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(ui.calibration) { shownCalibration = ui.calibration; if (ui.calibration != null) { delay(4000); shownCalibration = null } }
+        shownCalibration?.let { note ->
+            Text(note, Modifier.align(Alignment.TopCenter).padding(top = 96.dp).clip(RoundedCornerShape(t.cornerSmall))
+                .background(t.overlayScrim).padding(horizontal = 10.dp, vertical = 6.dp),
+                color = Color.White, style = MaterialTheme.typography.labelMedium)
         }
 
         // ---- Smart Director chip ----

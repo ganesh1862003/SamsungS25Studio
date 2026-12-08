@@ -23,6 +23,8 @@ import com.s25studio.engine.imaging.EditRenderer
 import com.s25studio.engine.imaging.computational.HdrFusion
 import com.s25studio.engine.imaging.computational.Panorama
 import com.s25studio.engine.imaging.computational.Stacker
+import com.s25studio.engine.exposure.LongExposurePlanner
+import com.s25studio.core.model.ShutterFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -144,11 +146,17 @@ class CapturePipeline(
         return CaptureOutcome(listOf(id), "HDR fused from ${frames.size} exposures")
     }
 
-    private suspend fun stack(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, mode: Stacker.Mode, align: Boolean = true): CaptureOutcome {
-        val n = s.stackFrames.coerceIn(2, 16)
-        val stacker = Stacker(mode, align = align, noiseSigma = 0.03f)
+    private suspend fun stack(
+        s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, mode: Stacker.Mode,
+        align: Boolean = true, frameExposure: Pair<Int, Long>? = null,
+    ): CaptureOutcome {
+        val n = s.stackFrames.coerceIn(2, Stacker.MAX_SUPPORTED_FRAMES)
+        val stacker = Stacker(mode, align = align, noiseSigma = 0.03f, maxFrames = n)
         var firstBytes: ByteArray? = null
-        camera.lockAutoExposure(true)
+        if (frameExposure != null) {
+            camera.setExposureOverride(frameExposure.first, frameExposure.second)
+            delay(400) // let the manual exposure reach the sensor before the first frame
+        } else camera.lockAutoExposure(true)
         try {
             for (i in 0 until n) {
                 progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Night stack"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN -> "Light trails" }))
@@ -159,7 +167,7 @@ class CapturePipeline(
                 withContext(Dispatchers.Default) { stacker.add(BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096))) }
             }
         } finally {
-            camera.lockAutoExposure(false)
+            if (frameExposure != null) camera.apply(s) else camera.lockAutoExposure(false)
         }
         progress(CaptureProgress.Processing("Merging ${stacker.frames} frames"))
         val result = withContext(Dispatchers.Default) { stacker.result() }
@@ -169,17 +177,30 @@ class CapturePipeline(
         return CaptureOutcome(listOf(id), "Merged ${stacker.frames} frames" + if (mode == Stacker.Mode.DENOISE) " (~%.1fx less noise)".format(stacker.expectedNoiseReduction) else "")
     }
 
+    /**
+     * Long exposure. Native when the sensor allows the requested time; otherwise (the Galaxy S25
+     * tops out at 1/4-1/7 s) frames are taken at the longest shutter the sensor allows, with ISO
+     * matched to the live metering, and averaged. Frame count follows the requested duration.
+     */
     private suspend fun longExposure(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
-        val requested = s.shutterNs
         val maxHw = lens.maxExposureNs ?: 0L
-        if (requested != null && lens.supportsManualSensor && requested <= maxHw && s.iso != null) {
-            // Native long exposure from the sensor.
-            progress(CaptureProgress.Processing("Exposing for ${com.s25studio.core.model.ShutterFormat.format(requested)}"))
-            return single(s, meta).copy(message = "Native ${com.s25studio.core.model.ShutterFormat.format(requested)} exposure")
+        val requested = s.shutterNs?.takeIf { it > maxHw } ?: s.shutterNs ?: DEFAULT_LONG_EXPOSURE_NS
+        if (lens.supportsManualSensor && maxHw > 0 && requested <= maxHw && s.iso != null) {
+            progress(CaptureProgress.Processing("Exposing for ${ShutterFormat.format(requested)}"))
+            return single(s.copy(shutterNs = requested), meta).copy(message = "Native ${ShutterFormat.format(requested)} exposure")
         }
         if (meta.mode == CameraMode.ASTRO) return stack(s, lens, meta, progress, Stacker.Mode.DENOISE)
-        val out = stack(s.copy(stackFrames = s.stackFrames.coerceAtLeast(8)), lens, meta, progress, Stacker.Mode.LONG_EXPOSURE)
-        return out.copy(message = "Simulated long exposure by averaging frames (sensor limit ${com.s25studio.core.model.ShutterFormat.format(maxHw.coerceAtLeast(1))})")
+        if (!lens.supportsManualSensor || maxHw <= 0) {
+            val out = stack(s.copy(stackFrames = s.stackFrames.coerceAtLeast(8)), lens, meta, progress, Stacker.Mode.LONG_EXPOSURE)
+            return out.copy(message = "Simulated long exposure by averaging ${s.stackFrames.coerceAtLeast(8)} auto-exposed frames")
+        }
+        val r = camera.state.value.readout
+        val plan = LongExposurePlanner.plan(requested, maxHw, s.iso ?: r.iso, if (s.iso != null) s.shutterNs else r.exposureNs, lens.isoRange)
+        val out = stack(s.copy(stackFrames = plan.frames), lens, meta, progress, Stacker.Mode.LONG_EXPOSURE,
+            frameExposure = plan.iso?.let { it to plan.perFrameNs })
+        val nd = if (plan.overexposureEv >= 1f) " Scene is %.0f stops too bright for this at base ISO: use an ND filter or a shorter time.".format(plan.overexposureEv) else ""
+        return out.copy(message = "Simulated ${ShutterFormat.format(requested)}: ${plan.frames} x ${ShutterFormat.format(plan.perFrameNs)} frames averaged " +
+            "(sensor limit ${ShutterFormat.format(maxHw)}).$nd")
     }
 
     private suspend fun interval(s: CaptureSettings, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
@@ -304,3 +325,6 @@ class CapturePipeline(
     @Suppress("unused")
     private fun Bitmap.sizeLabel() = "${width}x$height"
 }
+
+/** Long exposure used when the mode has no shutter time set: 2 s smooths water and crowds. */
+private const val DEFAULT_LONG_EXPOSURE_NS = 2_000_000_000L

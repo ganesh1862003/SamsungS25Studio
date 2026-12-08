@@ -36,6 +36,7 @@ import com.s25studio.core.model.WhiteBalance
 import com.s25studio.engine.color.Lut3D
 import com.s25studio.engine.color.SignatureLooks
 import com.s25studio.engine.director.DirectorReport
+import com.s25studio.engine.director.LiveCalibrator
 import com.s25studio.engine.director.SceneClassifier
 import com.s25studio.engine.director.SmartDirector
 import com.s25studio.engine.imaging.computational.Panorama
@@ -74,6 +75,9 @@ data class CameraUiState(
     val facing: LensFacing = LensFacing.BACK,
     val panoramaRunning: Boolean = false,
     val mlLatencyMs: Long = 0,
+    /** Live calibration status: metered scene EV and the last adjustment made from the live view. */
+    val calibration: String? = null,
+    val meteredEv: Double? = null,
 )
 
 class CameraViewModel(private val g: AppGraph) : ViewModel() {
@@ -86,6 +90,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private val director = SmartDirector({ PresetLibrary.all }, g.presetEngine)
     private var lastMl: MlResult? = null
     private var lastStats: FrameStats? = null
+    private val calibrator = LiveCalibrator(minIntervalMs = 2500)
     private var directorJob: Job? = null
     private var applyJob: Job? = null
     private var boundFacing: LensFacing? = null
@@ -110,7 +115,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         directorJob = viewModelScope.launch(Dispatchers.Default) {
             while (isActive) {
                 delay(500)
-                if (appSettings.smartDirector && !_ui.value.busy) runDirector()
+                if (!_ui.value.busy) liveTick()
             }
         }
     }
@@ -225,7 +230,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val r = g.presetEngine.resolve(p, Conditions(lighting, env, ev, onTripod = motion.value.onTripod))
         val (merged, skipped) = director.applyLocks(r.capture, _ui.value.settings, _ui.value.locks)
         val notes = r.notes + if (skipped.isNotEmpty()) listOf("Kept your locked settings: ${skipped.joinToString()}") else emptyList()
-        _ui.update { it.copy(settings = merged, preset = p, presetNotes = notes, mode = r.mode, message = "Preset: ${p.name}") }
+        _ui.update { it.copy(settings = merged, preset = p, presetNotes = notes, mode = r.mode, message = "Preset: ${p.name}", calibration = null) }
+        calibrator.markApplied(ev, lighting, System.currentTimeMillis())
         scheduleApply(); refreshLut()
         if (owner != null && sp != null && g.camera.needsRebind(merged.format)) bind(owner, sp)
     }
@@ -234,21 +240,70 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         viewModelScope.launch { g.presetManager.get(id)?.let { applyPreset(it) } }
     }
 
-    private fun sceneEvNow(): Double? {
+    /** Scene EV100 measured from the live view (see [LiveCalibrator.meter]). */
+    private fun meteredEvNow(): Double? {
         val st = cameraState.value
-        val obs = SceneObservation(0, sensor = st.readout, activeLens = st.activeLens)
-        return SceneClassifier.sceneEv(obs)
+        val s = _ui.value.settings
+        return LiveCalibrator.meter(st.readout, st.activeLens?.apertures?.firstOrNull(), lastStats,
+            manualExposure = s.isManualExposure, evCompensation = if (s.isManualExposure) 0f else s.exposureCompensationEv)
     }
+
+    private fun sceneEvNow(): Double? = calibrator.currentEv ?: meteredEvNow()
 
     // ---------------- Smart Director ----------------
 
-    private suspend fun runDirector() {
+    /**
+     * Runs twice a second: meters the live view, runs Smart Director (if on), and keeps the active
+     * mode calibrated to the scene.
+     */
+    private suspend fun liveTick() {
+        val metered = meteredEvNow()
+        if (appSettings.smartDirector) runDirector(metered)
+        val ui = _ui.value
+        val lighting = if (appSettings.smartDirector) ui.report?.lighting?.value else null
+        val decision = calibrator.update(metered, lighting, System.currentTimeMillis())
+        _ui.update { it.copy(meteredEv = calibrator.currentEv) }
+        val preset = ui.preset ?: return
+        if (decision == null || !appSettings.liveCalibration || ui.mode == CameraMode.PRO_MANUAL || ui.busy) return
+        withContext(Dispatchers.Main) { recalibrate(preset, decision) }
+    }
+
+    /**
+     * Re-solves the active mode's preset for the scene as it is now. Only exposure, white balance,
+     * metering and focus are re-tuned; the lens/zoom, format, drive and look the user is shooting
+     * with are kept, and manually locked settings are never touched.
+     */
+    private fun recalibrate(p: Preset, d: LiveCalibrator.Decision) {
+        val ui = _ui.value
+        val env = ui.report?.environment?.value ?: com.s25studio.core.model.EnvironmentProfile.UNKNOWN
+        val lighting = d.lighting ?: ui.report?.lighting?.value ?: LightingProfile.OVERCAST
+        val r = g.presetEngine.resolve(p, Conditions(lighting, env, d.sceneEv100, onTripod = motion.value.onTripod))
+        val cur = ui.settings
+        val tuned = cur.copy(
+            iso = r.capture.iso, shutterNs = r.capture.shutterNs, exposureCompensationEv = r.capture.exposureCompensationEv,
+            whiteBalance = r.capture.whiteBalance, metering = r.capture.metering, focus = r.capture.focus,
+        )
+        val (merged, skipped) = director.applyLocks(tuned, cur, ui.locks)
+        if (merged == cur) return
+        val what = buildList {
+            if (merged.iso != cur.iso || merged.shutterNs != cur.shutterNs || merged.exposureCompensationEv != cur.exposureCompensationEv) add("exposure")
+            if (merged.whiteBalance != cur.whiteBalance) add("white balance")
+            if (merged.metering != cur.metering) add("metering")
+            if (merged.focus != cur.focus) add("focus")
+        }.joinToString()
+        val note = "${d.reason}: re-tuned $what" + if (skipped.isNotEmpty()) " (kept locked: ${skipped.joinToString()})" else ""
+        _ui.update { it.copy(settings = merged, calibration = note, presetNotes = listOf("Live calibration: $note") + r.notes) }
+        scheduleApply()
+    }
+
+    private suspend fun runDirector(metered: Double?) {
         val st = cameraState.value
         val ml = lastMl
         val obs = SceneObservation(
             timestampMs = System.currentTimeMillis(),
             labels = ml?.labels.orEmpty(), objects = ml?.objects.orEmpty(), faces = ml?.faces.orEmpty(),
             stats = lastStats, sensor = st.readout, motion = motion.value, activeLens = st.activeLens, zoomRatio = st.zoomRatio,
+            meteredEv100 = metered,
         )
         val report = runCatching { director.analyze(obs, _ui.value.settings, _ui.value.locks) }.getOrNull() ?: return
         _ui.update { it.copy(report = report) }
@@ -266,6 +321,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 presetNotes = rep.resolved?.notes.orEmpty(),
                 message = "Applied: ${rep.preset?.name ?: "recommendation"}" + if (rep.skippedBecauseLocked.isNotEmpty()) " (kept locked: ${rep.skippedBecauseLocked.joinToString()})" else "")
         }
+        calibrator.markApplied(sceneEvNow(), rep.lighting.value, System.currentTimeMillis())
         scheduleApply(); refreshLut()
     }
 
