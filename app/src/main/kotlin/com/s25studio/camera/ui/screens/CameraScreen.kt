@@ -243,7 +243,7 @@ fun CameraScreen(
                         .semantics { if (!enabled) contentDescription = "${m.title}, not supported on this device: ${av?.note}" },
                         contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(m.title, color = when { selected -> t.accent; enabled -> Color.White; else -> Color.White.copy(alpha = 0.45f) },
+                            Text(m.title, color = if (enabled) Color.White else Color.White.copy(alpha = 0.45f),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null)
                             if (selected) Box(Modifier.padding(top = 2.dp).size(width = 18.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(t.accent))
