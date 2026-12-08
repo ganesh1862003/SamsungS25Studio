@@ -79,11 +79,13 @@ class ThemeContrastTest {
         assertTrue("Overlay contrast below WCAG AA:\n" + failures.joinToString("\n"), failures.isEmpty())
     }
 
-    @Ignore("Open finding (camera screen, being fixed in the camera thread): readout keys are 60% white, 2.8:1 over a bright scene")
+    /** ReadoutRow keys are 80% white (was 60%, 2.8:1 over a bright scene). */
     @Test fun readoutKeysOverBrightScene() {
-        val t = studioTokens(UiStyle.GALAXY_NATIVE)
-        val bg = ColorMath.scrimOver(t.overlayScrim, Color.White)
-        assertTrue(ColorMath.contrast(Color.White.copy(alpha = 0.6f), bg) >= 4.5)
+        UiStyle.entries.forEach { style ->
+            val bg = ColorMath.scrimOver(studioTokens(style).overlayScrim, Color.White)
+            val r = ColorMath.contrast(Color.White.copy(alpha = 0.8f), bg)
+            assertTrue("$style readout key contrast %.2f:1".format(r), r >= 4.5)
+        }
     }
 
     @Ignore("Open finding (camera screen): the selected mode is accent-coloured text on a 40% black bar, about 1.1:1 over a bright scene")
