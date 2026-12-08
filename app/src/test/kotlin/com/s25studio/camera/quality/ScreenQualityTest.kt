@@ -111,15 +111,19 @@ class ScreenQualityTest(private val v: Variant) {
     @get:Rule val chain: RuleChain = RuleChain.outerRule(sizeRule).around(compose)
 
     /**
-     * Under Robolectric a Room call that resumes on the main thread is occasionally never delivered
-     * (about 1 render in 100 on CI), so a load is re-issued every 5 s instead of awaited once.
+     * Loads a ViewModel's data before anything is composed, by draining the main looper directly.
+     * With the screen already composed, Robolectric spends the wait rendering frames and a Room
+     * result resumed on the main thread was sometimes not delivered within 30 s on CI. The load is
+     * re-issued every 5 s in case a resume is lost.
      */
-    private fun retrying(reload: () -> Unit, done: () -> Boolean): () -> Boolean {
+    private fun loadBeforeRender(what: String, reload: () -> Unit, done: () -> Boolean) {
+        val end = System.nanoTime() + 45_000_000_000L
         var next = System.nanoTime() + 5_000_000_000L
-        return {
-            val ok = done()
-            if (!ok && System.nanoTime() > next) { reload(); next = System.nanoTime() + 5_000_000_000L }
-            ok
+        while (!done()) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+            if (System.nanoTime() > next) { reload(); next = System.nanoTime() + 5_000_000_000L }
+            if (System.nanoTime() > end) throw AssertionError("$what data did not load within 45 s")
         }
     }
 
@@ -167,7 +171,8 @@ class ScreenQualityTest(private val v: Variant) {
         kotlin.concurrent.thread { runBlocking { warm.set(app.graph.presetManager.all().size) } }.join(15_000)
         check(warm.get() > 0) { "Preset query did not return off the main thread within 15 s (got ${warm.get()})" }
         val vm = PresetsViewModel(app.graph)
-        render("presets", waitFor = retrying({ vm.refresh() }) { vm.ui.value.visible.isNotEmpty() }) { PresetsScreen(vm) {} }
+        loadBeforeRender("presets", { vm.refresh() }) { vm.ui.value.visible.isNotEmpty() }
+        render("presets") { PresetsScreen(vm) {} }
     }
 
     @Test fun libraryEmpty() = render("library_empty") { LibraryScreen(LibraryViewModel(app.graph), {}, {}) }
@@ -184,7 +189,8 @@ class ScreenQualityTest(private val v: Variant) {
         val id = runBlocking { app.graph.db.photos().insert(Fixtures.photo(dir, 7)) }
         val vm = EditorViewModel(app.graph)
         vm.open(id)
-        render("editor", waitFor = retrying({ vm.open(id) }) { vm.ui.value.photo != null }) { EditorScreen(vm) {} }
+        loadBeforeRender("editor", { vm.open(id) }) { vm.ui.value.photo != null }
+        render("editor") { EditorScreen(vm) {} }
     }
 
     @Test fun smartDirectorSheet() = render("director_sheet") {
