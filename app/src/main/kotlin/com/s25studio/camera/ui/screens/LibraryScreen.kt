@@ -48,6 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.s25studio.camera.data.PhotoEntity
 import com.s25studio.camera.ui.LibraryViewModel
@@ -93,10 +96,14 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
                 var bmp by remember(p.id) { mutableStateOf<Bitmap?>(null) }
                 LaunchedEffect(p.id) { bmp = vm.thumb(p) }
                 Box(Modifier.padding(2.dp).aspectRatio(1f).background(Color.DarkGray)
-                    .combinedClickable(onClickLabel = "Edit", onLongClickLabel = "More actions", onClick = { onOpen(p.id) }, onLongClick = { actionFor = p })) {
-                    bmp?.let { Image(it.asImageBitmap(), p.summary.ifBlank { "Photo" }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    if (p.favourite) Icon(Icons.Filled.Star, "Favourite", Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp), tint = Color(0xFFFFC94D))
-                    if (p.rawUri != null) Text("RAW", Modifier.align(Alignment.BottomEnd).background(Color(0x99000000)).padding(horizontal = 4.dp),
+                    .combinedClickable(onClickLabel = "Edit", onLongClickLabel = "More actions", onClick = { onOpen(p.id) }, onLongClick = { actionFor = p })
+                    // Named even before (or if) its thumbnail loads; the image itself is decorative.
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = listOfNotNull(p.summary.ifBlank { "Photo" }, if (p.favourite) "favourite" else null, if (p.rawUri != null) "RAW" else null).joinToString(", ")
+                    }) {
+                    bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    if (p.favourite) Icon(Icons.Filled.Star, null, Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp), tint = Color(0xFFFFC94D))
+                    if (p.rawUri != null) Text("RAW", Modifier.align(Alignment.BottomEnd).clearAndSetSemantics {}.background(Color(0x99000000)).padding(horizontal = 4.dp),
                         color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
             }
