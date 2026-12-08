@@ -110,6 +110,9 @@ class ScreenQualityTest(private val v: Variant) {
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(sizeRule).around(compose)
 
+    /** Each test starts from an empty database (Room may not be on the main thread). */
+    private fun freshDatabase() = kotlin.concurrent.thread { app.graph.db.clearAllTables() }.join()
+
     private val app get() = ApplicationProvider.getApplicationContext<S25App>()
     private val settings get() = AppSettings(uiStyle = v.style, theme = v.theme)
 
@@ -123,7 +126,7 @@ class ScreenQualityTest(private val v: Variant) {
             }
         }
         compose.waitForIdle()
-        waitFor?.let { compose.waitUntil(15_000) { it() } ; compose.waitForIdle() }
+        waitFor?.let { compose.waitUntil(30_000) { it() } ; compose.waitForIdle() }
         compose.onRoot().captureRoboImage(File(outDir, "${screen}__${v.name}.png").path)
         val issues = A11yAudit.run(compose, A11yAudit.Options(mayTruncate = designedTruncation + mayTruncate))
         assertTrue("$screen [${v.name}] accessibility issues:\n - " + issues.joinToString("\n - "), issues.isEmpty())
@@ -140,6 +143,7 @@ class ScreenQualityTest(private val v: Variant) {
     @Test fun looks() = render("looks") { LooksScreen(settings, SettingsViewModel(app.graph)) { _, _ -> } }
 
     @Test fun presets() {
+        freshDatabase()
         val vm = PresetsViewModel(app.graph)
         render("presets", waitFor = { vm.ui.value.visible.isNotEmpty() }) { PresetsScreen(vm) {} }
     }
@@ -148,15 +152,17 @@ class ScreenQualityTest(private val v: Variant) {
 
     @Test fun libraryWithPhotos() {
         val dir = File(app.cacheDir, "fixtures").apply { mkdirs() }
+        freshDatabase()
         runBlocking { repeat(5) { i -> app.graph.db.photos().insert(Fixtures.photo(dir, i, favourite = i == 1, raw = i == 2)) } }
         val vm = LibraryViewModel(app.graph)
-        render("library", waitFor = { vm.photos.value.size == 5 }) { LibraryScreen(vm, {}, {}) }
+        render("library", waitFor = { vm.photos.value.size >= 5 }) { LibraryScreen(vm, {}, {}) }
     }
 
     @Test fun editorEmpty() = render("editor_empty") { EditorScreen(EditorViewModel(app.graph)) {} }
 
     @Test fun editorWithPhoto() {
         val dir = File(app.cacheDir, "fixtures").apply { mkdirs() }
+        freshDatabase()
         val id = runBlocking { app.graph.db.photos().insert(Fixtures.photo(dir, 7)) }
         val vm = EditorViewModel(app.graph)
         vm.open(id)

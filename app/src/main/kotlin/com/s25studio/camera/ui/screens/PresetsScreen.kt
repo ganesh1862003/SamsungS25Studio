@@ -202,7 +202,8 @@ private fun PresetCard(
         Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+                    // Names wrap rather than truncate, so they stay readable at large font sizes.
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, false))
                     if (!p.builtIn) { Spacer(Modifier.width(6.dp)); Text("MINE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
                 }
                 Text("${p.category.title} · ${p.mode.title} · ${p.look.code} ${(p.lookIntensity * 100).toInt()}% · ${p.lens.role.label}",

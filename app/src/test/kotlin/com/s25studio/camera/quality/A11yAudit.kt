@@ -50,10 +50,15 @@ object A11yAudit {
             }
         }
 
+        val window = merged.first().let { var r = it; while (r.parent != null) r = r.parent!!; r.boundsInRoot }
         val textNodes = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
             .fetchSemanticsNodes(atLeastOneRootRequired = false)
         for (n in textNodes) {
             if (n.isHiddenOrZeroSized()) continue
+            // Partly scrolled out of the window (e.g. the last tab of a scrollable row): not clipped text.
+            val b = n.boundsInRoot
+            val partlyOffscreen = b.width < n.layoutInfo.width - 1 && (b.right >= window.right - 1 || b.left <= window.left + 1)
+            if (partlyOffscreen) continue
             val results = mutableListOf<TextLayoutResult>()
             n.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
             val r = results.firstOrNull() ?: continue

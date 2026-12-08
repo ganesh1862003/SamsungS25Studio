@@ -7,26 +7,36 @@ import os
 import sys
 import xml.etree.ElementTree as ET
 
-count = 0
 failed = []
+details = []
 for root in sys.argv[1:]:
     for path in glob.glob(os.path.join(root, "**", "*.xml"), recursive=True):
         try:
-            tree = ET.parse(path)
+            cases = list(ET.parse(path).iter("testcase"))
         except ET.ParseError:
             continue
-        for case in tree.iter("testcase"):
+        for case in cases:
             for kind in ("failure", "error"):
                 for f in case.findall(kind):
-                    failed.append(f"{case.get('classname', '').split('.')[-1]}.{case.get('name', '')}")
+                    name = f"{case.get('classname', '').split('.')[-1]}.{case.get('name', '')}"
+                    failed.append(name)
                     msg = (f.get("message") or f.text or "").strip()
-                    body = msg[:3000].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
-                    title = f"{case.get('classname', '')}.{case.get('name', '')}"[-200:]
-                    print(f"::error title={title}::{body}")
-                    count += 1
-                    if count >= 40:  # GitHub keeps at most 50 annotations per step
-                        break
+                    details.append(f"[{name}] {msg[:1500]}")
+
+def esc(t):
+    return t.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+
+# GitHub shows only 10 error annotations per step: one with every failing test's name, then the
+# messages packed into at most 8 more.
 if failed:
-    names = "%0A".join(sorted(set(failed)))[:6000]
-    print(f"::error title=All failing tests ({len(set(failed))})::{names}")
-print(f"{count} failing test case(s) annotated")
+    print(f"::error title=All failing tests ({len(failed)})::" + esc("\n".join(sorted(set(failed))))[:8000])
+chunk, chunks = "", []
+for d in details:
+    if len(chunk) + len(d) > 3800:
+        chunks.append(chunk); chunk = ""
+    chunk += d + "\n"
+if chunk:
+    chunks.append(chunk)
+for i, c in enumerate(chunks[:8]):
+    print(f"::error title=Failures part {i + 1}/{min(len(chunks), 8)}::{esc(c)}")
+print(f"{len(failed)} failing test case(s)")
