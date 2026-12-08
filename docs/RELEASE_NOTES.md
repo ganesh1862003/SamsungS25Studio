@@ -12,6 +12,14 @@
 - Manual metering is now kept like the other manual settings. Presets, Smart Director and live calibration never change anything you set by hand.
 - New **Reset to auto** button in the manual panel.
 
+## Fixes from S25 screenshots
+- Tea and food on white tiles was called "Snow". Food and drink labels now win, and snow, sky, landscape and water need outdoor brightness.
+- Kelvin white balance now uses the S25's own colour calibration (the sensor's colour matrices), not a generic sRGB formula. This fixes the blue cast when 3200K was set under warm indoor light. If a phone doesn't report calibration, the nearest white-balance preset is used and the readout shows "AWB auto" instead of a made-up number.
+- Switching modes resets white balance, metering and exposure compensation to auto unless you locked them, so one preset's 3200K no longer carries into the next mode.
+- The camera screen stays upright when you turn the phone, like the stock camera: icons rotate and photos are still saved the right way up. Before, the preview turned into a narrow sideways strip with overlapping controls.
+- The readout (ISO, shutter, WB, zoom, EV) no longer splits values across lines, the Smart Director chip shows two lines so warnings aren't cut off, and the director sheet uses higher-contrast colours.
+- The tele button shows 3× instead of 2.9×.
+
 # 0.9.0-preview.3
 
 ## New: live calibration from the camera view
