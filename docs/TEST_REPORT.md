@@ -6,7 +6,7 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 
 | Level | Where | Result |
 |---|---|---|
-| Engine unit tests (JVM) | CI (JDK 17) and local (JDK 21) | **76 passed, 0 failed** (locally, 0.9.0-preview.3) |
+| Engine unit tests (JVM) | CI (JDK 17) and local (JDK 21) | **82 passed, 0 failed** (locally, 0.9.0-preview.4) |
 | Debug APK build + lint | CI, Ubuntu, AGP 8.10, compileSdk 36 | **Built**. Lint ran with no blocking errors (HTML report in the `test-reports` artifact) |
 | APK verification | CI: aapt2 + apksigner | Signed (debug key). Permissions are only CAMERA and VIBRATE. The build fails if INTERNET appears |
 | Instrumented tests | CI emulator, Android 14 (API 34), emulated cameras | **4 passed, 0 failed** |
@@ -18,6 +18,7 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 |---|---|---|
 | `ModeCompatibilityTest` | 4 | Mode availability and fallbacks on a capable and a basic synthetic device; focal-length roles |
 | `CompatibilityReportTest` | 2 | Report lists every camera and mode, and explains missing features |
+| `SettingsVerifierTest` | 5 | Requested vs camera-reported ISO, shutter, focus, WB and zoom; ignored settings fail; limits clamped before comparing; missing results reported, not failed; lens switch checked by active physical id (S25 fixture) |
 | `GalaxyS25ReportTest` | 4 | Uses the real S25 report as a fixture: lens shortcuts (0.6×/1×/3× optical, 2×/10× digital), no fake front zoom step, reduced Astro/Long Exposure, each camera listed once |
 | `ExposureEngineTest` | 11 | Sunny-16 check, bright/dim/tripod-night solutions, subject-motion shutter cap, ISO limit with under-exposure report, astro shutter rule, hardware clamping, EV index, bracketing, snapping |
 | `ColorPipelineTest` | 13 | Oklab round trip, neutral identity, neutrals stay neutral in every look, monotonic tone curves, exposure and temperature direction, skin protection, sky chroma in VIB, zero intensity, output range, LUT matches pipeline, .cube round trip, Planckian CCT locus |
@@ -35,6 +36,12 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 | `DeviceIntegrationTest.roomPresetStoreRoundTrip` | Duplicate, favourite and restore-defaults through Room |
 | `DeviceIntegrationTest.photoRecipePersists` | Edit recipes persist and reload unchanged |
 | `NavigationUiTest.tabsOpen` | The app launches with the camera permission and every tab opens |
+
+## On-device settings self-test
+
+From 0.9.0-preview.4 the app can check its own settings on the phone. Open **Settings › Device compatibility › Run settings self-test**. It steps through manual ISO (100, 800), shutter (1/250, 1/30), focus distance (0.5 m, ∞), Kelvin white balance (3200 K, 6500 K), +1 EV compensation and every lens shortcut. For each step it compares what was requested with what the camera reports in its per-frame CaptureResult, including which physical lens the logical camera is streaming from. Results are listed as pass, fail or not reported, and are appended to the shareable compatibility report.
+
+Results from the Galaxy S25: not yet run.
 
 ## Not yet verified
 

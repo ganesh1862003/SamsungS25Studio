@@ -1,4 +1,18 @@
-# S25 Camera Studio 0.9.0-preview.3
+# S25 Camera Studio 0.9.0-preview.4
+
+## New: the app checks that your settings actually took effect
+- For every frame the camera reports what it really used: ISO, shutter, focus distance, white balance, zoom and which physical lens. The app compares that with what it asked for, and shows a red warning on the viewfinder if a setting didn't apply.
+- **Settings self-test** (Settings › Device compatibility): one tap steps through ISO, shutter, focus, white balance, exposure compensation and every lens, then lists pass or fail. You can share the results, and they're added to the compatibility report.
+
+## Manual controls
+- Fixed: spot and centre-weighted metering went back to matrix after 5 seconds.
+- Fixed: tapping the screen, or changing metering, restarted autofocus even with manual focus set. It could also override manual white balance.
+- Fixed: updates such as zooming or live calibration cancelled your tap-to-focus point.
+- Fixed: switching to RAW or Ultra HDR with the format button didn't reconfigure the camera, so a shot could still be a plain JPEG.
+- Manual metering is now kept like the other manual settings. Presets, Smart Director and live calibration never change anything you set by hand.
+- New **Reset to auto** button in the manual panel.
+
+# 0.9.0-preview.3
 
 ## New: live calibration from the camera view
 - Every mode now meters the scene from the live preview twice a second. When the light changes by half a stop or more, confirmed for about a second, the mode's exposure, white balance, metering and focus are re-solved within your camera's real limits.
