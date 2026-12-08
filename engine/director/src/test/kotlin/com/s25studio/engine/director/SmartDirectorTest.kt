@@ -77,6 +77,25 @@ class SmartDirectorTest {
         assertEquals(10_000_000L, p.shutterNs)
     }
 
+    @Test fun everyManualSettingSurvivesARecalibration() {
+        val d = director()
+        val mine = CaptureSettings(iso = 400, shutterNs = 4_000_000L, whiteBalance = WhiteBalance.Kelvin(3200),
+            focus = com.s25studio.core.model.FocusStrategy.Manual(2f), metering = com.s25studio.core.model.MeteringMode.SPOT,
+            exposureCompensationEv = 0f)
+        // A recalibration proposes completely different values...
+        val proposal = CaptureSettings(iso = 50, shutterNs = 1_000_000L, whiteBalance = WhiteBalance.Auto,
+            focus = com.s25studio.core.model.FocusStrategy.Continuous, metering = com.s25studio.core.model.MeteringMode.MATRIX)
+        val locks = ManualLocks(iso = true, shutter = true, whiteBalance = true, focus = true, metering = true)
+        val (out, skipped) = d.applyLocks(proposal, mine, locks)
+        // ...and none of the user's values change.
+        assertEquals(mine.iso, out.iso); assertEquals(mine.shutterNs, out.shutterNs)
+        assertEquals(mine.whiteBalance, out.whiteBalance); assertEquals(mine.focus, out.focus); assertEquals(mine.metering, out.metering)
+        assertTrue(skipped.containsAll(listOf("ISO", "Shutter", "White balance", "Focus", "Metering")))
+        // Unlocked settings still follow the scene.
+        val (free, _) = d.applyLocks(proposal, mine, ManualLocks(whiteBalance = true))
+        assertEquals(50, free.iso); assertEquals(WhiteBalance.Kelvin(3200), free.whiteBalance)
+    }
+
     @Test fun horizonTip() {
         val d = director()
         val r = d.analyze(obs(listOf("Mountain" to 0.9f, "Sky" to 0.9f), sunny, motion = MotionReadout(0.01f, false, 4f, 0f)), CaptureSettings(), ManualLocks())

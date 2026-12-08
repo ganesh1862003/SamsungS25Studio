@@ -108,6 +108,7 @@ fun CameraScreen(
     }
     LaunchedEffect(focusPoint) { if (focusPoint != null) { delay(2500); focusPoint = null } }
     LaunchedEffect(ui.message) { if (ui.message != null) { delay(3500); vm.consumeMessage() } }
+    LaunchedEffect(ui.selfTest.pending, cam.bound) { if (ui.selfTest.pending && cam.bound && !ui.selfTest.running && ui.selfTest.results.isEmpty()) { delay(1000); vm.runSelfTest() } }
 
     if (proLayout) LaunchedEffect(Unit) { if (ui.mode != CameraMode.PRO_MANUAL && ui.availability[CameraMode.PRO_MANUAL]?.available == true) vm.setMode(CameraMode.PRO_MANUAL) }
 
@@ -149,6 +150,15 @@ fun CameraScreen(
                     if (cam.manualActive) "M" to "manual" else null,
                     ui.meteredEv?.let { "EV" to "%.1f".format(it) },
                 ))
+            }
+        }
+
+        // ---- Settings the camera did not apply (verified against CaptureResult) ----
+        if (ui.settingWarnings.isNotEmpty()) {
+            Column(Modifier.align(Alignment.TopCenter).padding(top = 132.dp, start = 16.dp, end = 16.dp).clip(RoundedCornerShape(t.cornerSmall))
+                .background(Color(0xCC5A1010)).padding(horizontal = 10.dp, vertical = 6.dp)
+                .semantics { contentDescription = "Camera did not apply: ${ui.settingWarnings.joinToString()}" }) {
+                ui.settingWarnings.take(3).forEach { Text("\u26A0 $it", color = Color.White, style = MaterialTheme.typography.labelMedium) }
             }
         }
 
@@ -232,6 +242,7 @@ fun CameraScreen(
             DirectorSheet(ui.report, ui.presetNotes, onApply = { vm.applyDirector(); showDirector = false })
         }
     }
+    SelfTestDialog(vm, ui.selfTest)
 }
 
 private fun nextLook(l: com.s25studio.core.model.LookId): com.s25studio.core.model.LookId {
@@ -253,3 +264,39 @@ private fun nextFormat(f: com.s25studio.core.model.ImageFormat, raw: Boolean, uh
 private fun Modifier.pointerInputCompat(onTap: (Float, Float) -> Unit, onZoom: (Float) -> Unit): Modifier =
     this.pointerInput("tap") { detectTapGestures { o -> onTap(o.x / size.width, o.y / size.height) } }
         .pointerInput("zoom") { detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) onZoom(zoom) } }
+
+/** Progress and results of the settings self-test, shown over the camera. */
+@Composable
+fun SelfTestDialog(vm: CameraViewModel, state: com.s25studio.camera.ui.SelfTestState) {
+    if (!state.running && state.results.isEmpty()) return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!state.running) vm.dismissSelfTest() },
+        title = { Text(if (state.running) "Testing camera settings\u2026" else "Settings self-test") },
+        text = {
+            if (state.running) Text("${state.step ?: ""}\nKeep the phone still and pointed at a normal scene.")
+            else androidx.compose.foundation.lazy.LazyColumn(Modifier.height(380.dp)) {
+                item { Text(state.report?.lineSequence()?.firstOrNull() ?: "", style = MaterialTheme.typography.titleMedium) }
+                items(state.results.size) { i ->
+                    val c = state.results[i]
+                    val color = when (c.status) {
+                        com.s25studio.core.model.SettingsVerifier.Status.OK -> Color(0xFF3DDC84)
+                        com.s25studio.core.model.SettingsVerifier.Status.MISMATCH -> Color(0xFFFF5A5A)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        Text(c.setting, color = color, style = MaterialTheme.typography.labelLarge)
+                        Text("asked ${c.requested} \u00b7 camera used ${c.actual}" + (c.note?.let { " \u00b7 $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = { if (!state.running) androidx.compose.material3.TextButton(onClick = vm::dismissSelfTest) { Text("Done") } },
+        dismissButton = {
+            if (!state.running && state.report != null) androidx.compose.material3.TextButton(onClick = {
+                ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, state.report) }, "Share self-test"))
+            }) { Text("Share") }
+        },
+    )
+}

@@ -1,0 +1,58 @@
+package com.s25studio.core.model
+
+import com.s25studio.core.model.SettingsVerifier.Status
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SettingsVerifierTest {
+    private val wide = GalaxyS25Fixture.logical.copy(hyperfocalDistanceDiopters = 0.5f)
+
+    private fun status(checks: List<SettingsVerifier.Check>, name: String) = checks.first { it.setting == name }.status
+
+    @Test fun manualSettingsThatTookEffectPass() {
+        val s = CaptureSettings(iso = 400, shutterNs = 8_000_000L, focus = FocusStrategy.Manual(2f), whiteBalance = WhiteBalance.Kelvin(5000), zoomRatio = 1f)
+        val r = SensorReadout(iso = 400, exposureNs = 8_000_000L, focusDistanceDiopters = 2.1f, awbCct = 5200, zoomRatio = 1f, aeOff = true, afOff = true)
+        val c = SettingsVerifier.verify(s, r, wide)
+        assertTrue(c.joinToString("\n") { it.line() }, c.none { it.failed })
+        listOf("ISO", "Shutter", "Focus distance", "White balance", "Zoom").forEach { assertEquals(it, Status.OK, status(c, it)) }
+    }
+
+    @Test fun settingsTheCameraIgnoredFail() {
+        val s = CaptureSettings(iso = 400, shutterNs = 8_000_000L, focus = FocusStrategy.Manual(2f))
+        // Camera kept running AE and AF: ISO and focus differ from what was asked.
+        val r = SensorReadout(iso = 1250, exposureNs = 8_000_000L, focusDistanceDiopters = 0.4f, zoomRatio = 1f, aeOff = false, afOff = false)
+        val c = SettingsVerifier.verify(s, r, wide)
+        assertEquals(Status.MISMATCH, status(c, "ISO"))
+        assertEquals(Status.OK, status(c, "Shutter"))
+        assertEquals(Status.MISMATCH, status(c, "Auto-exposure"))
+        assertEquals(Status.MISMATCH, status(c, "Focus distance"))
+    }
+
+    @Test fun requestsAreClampedToTheLensBeforeComparing() {
+        // S25 logical camera tops out at 1/7 s: asking for 1 s and getting 1/7 s is the camera doing its best, not a failure.
+        val s = CaptureSettings(iso = 100, shutterNs = 1_000_000_000L)
+        val r = SensorReadout(iso = 100, exposureNs = 1_000_000_000L / 7, zoomRatio = 1f, aeOff = true)
+        assertEquals(Status.OK, status(SettingsVerifier.verify(s, r, wide), "Shutter"))
+    }
+
+    @Test fun missingResultsAreReportedNotFailed() {
+        val c = SettingsVerifier.verify(CaptureSettings(iso = 200, shutterNs = 10_000_000L), SensorReadout(), wide)
+        assertEquals(Status.NOT_REPORTED, status(c, "ISO"))
+        assertTrue(c.none { it.failed })
+    }
+
+    @Test fun lensSwitchIsCheckedByPhysicalId() {
+        val opts = LensOptions.forCamera(GalaxyS25Fixture.device, GalaxyS25Fixture.logical)
+        val tele = opts.first { it.label == "3x" }
+        val phys = SettingsVerifier.physicalFor(GalaxyS25Fixture.device, GalaxyS25Fixture.logical, tele)!!
+        assertEquals("6", phys.cameraId)
+        assertEquals(Status.OK, SettingsVerifier.verifyLens(tele, phys, SensorReadout(activePhysicalCameraId = "6")).status)
+        // Still streaming from the wide lens at 3x: the zoom is really a crop.
+        assertEquals(Status.MISMATCH, SettingsVerifier.verifyLens(tele, phys, SensorReadout(activePhysicalCameraId = "5")).status)
+        // No physical id reported: fall back to focal length.
+        assertEquals(Status.OK, SettingsVerifier.verifyLens(tele, phys, SensorReadout(lensFocalLengthMm = 7.0f)).status)
+        val uw = opts.first { it.label == "0.6x" }
+        assertEquals("2", SettingsVerifier.physicalFor(GalaxyS25Fixture.device, GalaxyS25Fixture.logical, uw)!!.cameraId)
+    }
+}

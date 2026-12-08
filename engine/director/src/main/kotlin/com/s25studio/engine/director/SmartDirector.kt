@@ -296,6 +296,7 @@ class SmartDirector(
             exposureCompensationEv = pick(locks.ev, "Exposure compensation", rec.exposureCompensationEv, cur.exposureCompensationEv),
             whiteBalance = pick(locks.whiteBalance, "White balance", rec.whiteBalance, cur.whiteBalance),
             focus = pick(locks.focus, "Focus", rec.focus, cur.focus),
+            metering = pick(locks.metering, "Metering", rec.metering, cur.metering),
             format = pick(locks.format, "Format", rec.format, cur.format),
             zoomRatio = pick(locks.lens, "Lens / zoom", rec.zoomRatio, cur.zoomRatio),
             look = pick(locks.look, "Look", rec.look, cur.look),

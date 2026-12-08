@@ -49,10 +49,12 @@ import com.s25studio.core.model.GridType
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabilities, onBack: () -> Unit) {
+fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabilities, selfTestReport: String?, onRunSelfTest: () -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var showReport by remember { mutableStateOf(false) }
-    val report = remember(device) { CompatibilityReport.render(device, ctx.graph.compatibility, ctx.graph.motion.hasGyroscope) }
+    val report = remember(device, selfTestReport) {
+        CompatibilityReport.render(device, ctx.graph.compatibility, ctx.graph.motion.hasGyroscope) + (selfTestReport?.let { "\n\n" + it } ?: "")
+    }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Settings") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
@@ -106,6 +108,10 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
                     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, report) }, "Share report"))
                 }) { Text("Share report") }
             }
+            Text("Settings self-test: the camera steps through manual ISO, shutter, focus, white balance, exposure compensation and each lens, " +
+                "and checks what the camera reports it actually used for every frame. Takes about 20 seconds; results are added to this report.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            OutlinedButton(onClick = onRunSelfTest) { Text(if (selfTestReport == null) "Run settings self-test" else "Run self-test again") }
             if (showReport) SelectionContainer { Text(report, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 8.dp)) }
 
             Section("About")

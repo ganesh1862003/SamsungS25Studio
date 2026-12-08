@@ -9,6 +9,7 @@ import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.ColorSpaceTransform
 import android.hardware.camera2.params.RggbChannelVector
+import android.os.Build
 import android.util.Log
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
@@ -87,6 +88,7 @@ class CameraController(private val context: Context) {
     private var imageAnalysis: ImageAnalysis? = null
     private var preview: Preview? = null
     private var lens: LensInfo? = null
+    @Volatile private var lastSettings: CaptureSettings? = null
 
     private val _state = MutableStateFlow(CameraState())
     val state: StateFlow<CameraState> = _state.asStateFlow()
@@ -113,6 +115,12 @@ class CameraController(private val context: Context) {
                 lensFocalLengthMm = result.get(CaptureResult.LENS_FOCAL_LENGTH),
                 apertureF = result.get(CaptureResult.LENS_APERTURE),
                 awbCct = cct,
+                zoomRatio = if (Build.VERSION.SDK_INT >= 30) result.get(CaptureResult.CONTROL_ZOOM_RATIO) else null,
+                aeOff = result.get(CaptureResult.CONTROL_AE_MODE)?.let { it == CameraMetadata.CONTROL_AE_MODE_OFF },
+                afOff = result.get(CaptureResult.CONTROL_AF_MODE)?.let { it == CameraMetadata.CONTROL_AF_MODE_OFF },
+                awbOff = awbMode?.let { it == CameraMetadata.CONTROL_AWB_MODE_OFF },
+                activePhysicalCameraId = if (Build.VERSION.SDK_INT >= 29) result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) else null,
+                aeCompensationIndex = result.get(CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION),
             )
             val cur = _state.value
             // Throttle: only publish meaningful changes to avoid recomposition storms.
@@ -180,6 +188,7 @@ class CameraController(private val context: Context) {
             p.bindToLifecycle(owner, selector, g2)
         }
         camera = cam; imageCapture = ic; imageAnalysis = analysis; preview = pv
+        lastSettings = null
         lastAppliedFormat = format
         val zoom = cam.cameraInfo.zoomState.value
         _state.value = _state.value.copy(
@@ -214,14 +223,25 @@ class CameraController(private val context: Context) {
     }
 
     /** Tap to focus/meter at normalised preview coordinates. */
-    fun focusAt(x: Float, y: Float, metering: MeteringMode) {
+    /**
+     * Tap to focus/meter, or a persistent metering region for spot/centre-weighted metering.
+     * Only the automatic loops that are actually running are touched: a manual focus distance,
+     * manual exposure or manual white balance is never overridden by a tap.
+     */
+    fun focusAt(x: Float, y: Float, metering: MeteringMode, persistent: Boolean = false) {
         val cam = camera ?: return
+        val s = lastSettings
         val factory = SurfaceOrientedMeteringPointFactory(1f, 1f)
         val size = if (metering == MeteringMode.SPOT) 0.05f else 0.15f
         val point = factory.createPoint(x, y, size)
-        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB)
-            .setAutoCancelDuration(5, java.util.concurrent.TimeUnit.SECONDS).build()
-        cam.cameraControl.startFocusAndMetering(action)
+        var flags = 0
+        if (s == null || s.focus is FocusStrategy.Continuous || s.focus is FocusStrategy.Single || s.focus is FocusStrategy.SubjectTracking) flags = flags or FocusMeteringAction.FLAG_AF
+        if (s == null || !s.isManualExposure) flags = flags or FocusMeteringAction.FLAG_AE
+        if (s == null || s.whiteBalance == WhiteBalance.Auto) flags = flags or FocusMeteringAction.FLAG_AWB
+        if (flags == 0) return
+        val builder = FocusMeteringAction.Builder(point, flags)
+        if (persistent) builder.disableAutoCancel() else builder.setAutoCancelDuration(5, java.util.concurrent.TimeUnit.SECONDS)
+        cam.cameraControl.startFocusAndMetering(builder.build())
     }
 
     /**
@@ -283,8 +303,16 @@ class CameraController(private val context: Context) {
             }
         }
         setFlash(s.flash)
-        if (s.metering == MeteringMode.MATRIX) cam.cameraControl.cancelFocusAndMetering()
-        else focusAt(0.5f, 0.5f, s.metering)
+        val prev = lastSettings
+        lastSettings = s
+        // Only touch metering regions when the metering choice (or what is automatic) changed, so a
+        // tap-to-focus survives unrelated updates such as zoom or live calibration.
+        val meteringChanged = prev == null || prev.metering != s.metering || prev.focus != s.focus ||
+            prev.isManualExposure != s.isManualExposure || prev.whiteBalance != s.whiteBalance
+        if (meteringChanged) {
+            if (s.metering == MeteringMode.MATRIX) cam.cameraControl.cancelFocusAndMetering()
+            else focusAt(0.5f, 0.5f, s.metering, persistent = true)
+        }
         if (s.zoomRatio != _state.value.zoomRatio) setZoom(s.zoomRatio)
         _state.value = _state.value.copy(manualActive = manual)
     }

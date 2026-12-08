@@ -16,6 +16,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -122,7 +123,9 @@ fun S25Root(settings: AppSettings) {
                     LibraryScreen(libraryVm, onOpen = { id -> editorVm.open(id); go(Tab.EDITOR.route) }, onImported = { id -> editorVm.open(id); go(Tab.EDITOR.route) })
                 }
                 composable("settings") {
-                    SettingsScreen(settings, settingsVm, device = ctx.graph.device, onBack = { nav.popBackStack() })
+                    val camUi by cameraVm.ui.collectAsState()
+                    SettingsScreen(settings, settingsVm, device = ctx.graph.device, selfTestReport = camUi.selfTest.report,
+                        onRunSelfTest = { cameraVm.requestSelfTest(); go(Tab.MANUAL.route) }, onBack = { nav.popBackStack() })
                 }
             }
         }

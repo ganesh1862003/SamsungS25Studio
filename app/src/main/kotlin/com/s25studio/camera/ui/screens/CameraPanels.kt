@@ -60,9 +60,14 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(t.cornerLarge)).background(t.overlayScrim).padding(10.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             ManualTab.entries.forEach { m ->
-                val locked = when (m) { ManualTab.ISO -> ui.locks.iso; ManualTab.SHUTTER -> ui.locks.shutter; ManualTab.EV -> ui.locks.ev; ManualTab.WB -> ui.locks.whiteBalance; ManualTab.FOCUS -> ui.locks.focus; else -> false }
+                val locked = when (m) { ManualTab.ISO -> ui.locks.iso; ManualTab.SHUTTER -> ui.locks.shutter; ManualTab.EV -> ui.locks.ev; ManualTab.WB -> ui.locks.whiteBalance; ManualTab.FOCUS -> ui.locks.focus; ManualTab.METER -> ui.locks.metering; else -> false }
                 Pill(m.title + if (locked) " •" else "", tab == m, { tab = m }, Modifier.padding(end = 6.dp), sub = if (locked) "locked by you" else null)
             }
+        }
+        if (ui.locks.any) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Settings marked • are yours: presets, Smart Director and live calibration won't change them.",
+                Modifier.weight(1f), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
+            Pill("Reset to auto", false, { vm.resetToAuto() }, Modifier.padding(start = 6.dp))
         }
         Spacer(Modifier.height(8.dp))
         if (lens == null) { Text("Camera not ready", color = Color.White); return@Column }
@@ -123,7 +128,7 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
                 } else Unsupported("Manual focus distance is not available on this lens.")
             }
             ManualTab.METER -> Row {
-                MeteringMode.entries.forEach { m -> Pill(m.label, s.metering == m, { vm.updateSettings { it.copy(metering = m) } }, Modifier.padding(end = 6.dp)) }
+                MeteringMode.entries.forEach { m -> Pill(m.label, s.metering == m, { vm.updateSettings({ it.copy(metering = true) }) { it.copy(metering = m) } }, Modifier.padding(end = 6.dp)) }
             }
             ManualTab.DRIVE -> Column {
                 Row(Modifier.horizontalScroll(rememberScrollState())) {

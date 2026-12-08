@@ -25,6 +25,7 @@ import com.s25studio.core.model.LensFacing
 import com.s25studio.core.model.LensInfo
 import com.s25studio.core.model.LensOption
 import com.s25studio.core.model.LensOptions
+import com.s25studio.core.model.SettingsVerifier
 import com.s25studio.core.model.LensRole
 import com.s25studio.core.model.LightingProfile
 import com.s25studio.core.model.LookId
@@ -78,6 +79,17 @@ data class CameraUiState(
     /** Live calibration status: metered scene EV and the last adjustment made from the live view. */
     val calibration: String? = null,
     val meteredEv: Double? = null,
+    /** Settings the camera reports it did not apply (from CaptureResult), shown as a warning. */
+    val settingWarnings: List<String> = emptyList(),
+    val selfTest: SelfTestState = SelfTestState(),
+)
+
+data class SelfTestState(
+    val pending: Boolean = false,
+    val running: Boolean = false,
+    val step: String? = null,
+    val results: List<SettingsVerifier.Check> = emptyList(),
+    val report: String? = null,
 )
 
 class CameraViewModel(private val g: AppGraph) : ViewModel() {
@@ -122,7 +134,11 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     private fun activeLens(): LensInfo? = cameraState.value.activeLens
 
+    private var boundOwner: LifecycleOwner? = null
+    private var boundSurface: Preview.SurfaceProvider? = null
+
     fun bind(owner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) {
+        boundOwner = owner; boundSurface = surfaceProvider
         viewModelScope.launch {
             val facing = _ui.value.facing
             val lens = pickLens(facing) ?: run { _ui.update { it.copy(message = "No camera available") }; return@launch }
@@ -136,6 +152,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     }
 
     fun unbind() {
+        boundOwner = null; boundSurface = null
         g.camera.unbind()
         g.motion.stop()
     }
@@ -166,13 +183,119 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     fun setLocks(locks: ManualLocks) = _ui.update { it.copy(locks = locks) }
 
+    @Volatile private var lastApplyMs = 0L
+    private var pendingWarnings: List<String> = emptyList()
+
     private fun scheduleApply() {
+        lastApplyMs = System.currentTimeMillis()
         applyJob?.cancel()
         applyJob = viewModelScope.launch {
             delay(40)
             val s = _ui.value.settings
-            g.camera.apply(s)
+            val owner = boundOwner; val sp = boundSurface
+            // RAW and Ultra HDR need a differently configured capture pipeline: rebind instead of
+            // silently capturing the old format.
+            if (owner != null && sp != null && g.camera.needsRebind(s.format)) bind(owner, sp) else g.camera.apply(s)
         }
+    }
+
+    /**
+     * Compares the current settings with what the camera reports it used, once the settings have had
+     * time to reach the sensor. A failure must show on two consecutive checks before it is shown.
+     */
+    private fun verifyLive() {
+        val ui = _ui.value
+        val st = cameraState.value
+        val lens = st.activeLens
+        if (!st.bound || lens == null || ui.busy || ui.selfTest.running || System.currentTimeMillis() - lastApplyMs < 1500) return
+        val failed = SettingsVerifier.verify(ui.settings, st.readout, lens).filter { it.failed }
+            .map { "${it.setting} not applied: asked ${it.requested}, camera used ${it.actual}" }
+        val confirmed = failed.filter { it.substringBefore(":") in pendingWarnings.map { w -> w.substringBefore(":") } }
+        pendingWarnings = failed
+        if (confirmed != ui.settingWarnings) _ui.update { it.copy(settingWarnings = confirmed) }
+    }
+
+    // ---------------- Settings self-test ----------------
+
+    /** Asks the camera screen to run the self-test as soon as the camera is bound. */
+    fun requestSelfTest() = _ui.update { it.copy(selfTest = it.selfTest.copy(pending = true, results = emptyList())) }
+    fun dismissSelfTest() = _ui.update { it.copy(selfTest = it.selfTest.copy(pending = false, results = emptyList())) }
+
+    /**
+     * Steps through manual ISO, shutter, focus, white balance, exposure compensation and every lens
+     * shortcut, and for each one checks what the camera reports it actually used. Settings are
+     * restored afterwards.
+     */
+    fun runSelfTest() {
+        val start = _ui.value
+        if (start.selfTest.running) return
+        val lens = cameraState.value.activeLens ?: return
+        _ui.update { it.copy(selfTest = SelfTestState(running = true, step = "Starting")) }
+        viewModelScope.launch {
+            val results = mutableListOf<SettingsVerifier.Check>()
+            val base = start.settings.copy(iso = null, shutterNs = null, exposureCompensationEv = 0f, whiteBalance = WhiteBalance.Auto,
+                focus = FocusStrategy.Continuous, metering = com.s25studio.core.model.MeteringMode.MATRIX, zoomRatio = 1f)
+            suspend fun step(label: String, s: CaptureSettings, pick: (List<SettingsVerifier.Check>) -> List<SettingsVerifier.Check>) {
+                _ui.update { it.copy(selfTest = it.selfTest.copy(step = label)) }
+                g.camera.apply(s)
+                var last: List<SettingsVerifier.Check> = emptyList()
+                val deadline = System.currentTimeMillis() + 2500
+                delay(300)
+                while (System.currentTimeMillis() < deadline) {
+                    val l = cameraState.value.activeLens ?: lens
+                    last = pick(SettingsVerifier.verify(s, cameraState.value.readout, l))
+                    if (last.isNotEmpty() && last.none { it.failed || it.status == SettingsVerifier.Status.NOT_REPORTED }) break
+                    delay(150)
+                }
+                results += last.map { it.copy(setting = "$label · ${it.setting}") }
+            }
+            fun only(vararg names: String): (List<SettingsVerifier.Check>) -> List<SettingsVerifier.Check> = { l -> l.filter { it.setting in names } }
+            try {
+                if (lens.supportsManualSensor) {
+                    val isoR = lens.isoRange!!
+                    val isos = listOf(isoR.clamp(100), isoR.clamp(800)).distinct()
+                    for (iso in isos) step("ISO $iso", base.copy(iso = iso, shutterNs = 16_666_667L), only("ISO", "Auto-exposure"))
+                    for (t in listOf(4_000_000L, 33_333_333L)) step("Shutter ${ShutterFormat.format(t)}", base.copy(iso = isoR.clamp(200), shutterNs = t), only("Shutter"))
+                } else results += SettingsVerifier.Check("Manual exposure", "ISO/shutter", "-", SettingsVerifier.Status.NOT_APPLICABLE, "lens has no MANUAL_SENSOR")
+                if (lens.supportsManualFocus) {
+                    step("Focus 0.5 m", base.copy(focus = FocusStrategy.Manual(minOf(2f, lens.minFocusDistanceDiopters))), only("Focus distance"))
+                    step("Focus ∞", base.copy(focus = FocusStrategy.Infinity), only("Focus distance"))
+                } else results += SettingsVerifier.Check("Manual focus", "distance", "-", SettingsVerifier.Status.NOT_APPLICABLE, "lens has no manual focus")
+                if (lens.supportsManualPostProcessing) {
+                    step("WB 3200K", base.copy(whiteBalance = WhiteBalance.Kelvin(3200)), only("White balance"))
+                    step("WB 6500K", base.copy(whiteBalance = WhiteBalance.Kelvin(6500)), only("White balance"))
+                }
+                if (lens.exposureCompensationRange.upper > lens.exposureCompensationRange.lower) {
+                    step("EV +1", base.copy(exposureCompensationEv = 1f), only("Exposure compensation"))
+                }
+                for (opt in start.lensOptions) {
+                    val s = base.copy(zoomRatio = opt.zoomRatio)
+                    step("Lens ${opt.label}", s, only("Zoom"))
+                    delay(500) // a physical lens switch can take a few frames
+                    val phys = SettingsVerifier.physicalFor(g.device, lens, opt)
+                    results += SettingsVerifier.verifyLens(opt, phys, cameraState.value.readout)
+                }
+            } finally {
+                g.camera.apply(_ui.value.settings)
+            }
+            val passed = results.count { it.status == SettingsVerifier.Status.OK }
+            val failed = results.count { it.failed }
+            val nr = results.count { it.status == SettingsVerifier.Status.NOT_REPORTED }
+            val text = buildString {
+                appendLine("Settings self-test on camera ${lens.cameraId}: $passed passed, $failed failed, $nr not reported by the camera")
+                results.forEach { appendLine(it.line()) }
+            }
+            _ui.update { it.copy(selfTest = SelfTestState(pending = false, running = false, results = results, report = text)) }
+        }
+    }
+
+    /** Hands every manual setting back to auto and re-applies the active mode for the current scene. */
+    fun resetToAuto() {
+        _ui.update { it.copy(locks = ManualLocks(), settings = it.settings.copy(iso = null, shutterNs = null, exposureCompensationEv = 0f,
+            whiteBalance = WhiteBalance.Auto, focus = FocusStrategy.Continuous, metering = com.s25studio.core.model.MeteringMode.MATRIX),
+            message = "Manual settings reset to auto") }
+        val p = _ui.value.preset
+        if (p != null && _ui.value.mode != CameraMode.PRO_MANUAL) applyPreset(p) else scheduleApply()
     }
 
     fun setZoom(r: Float) { updateSettings { it.copy(zoomRatio = r) } }
@@ -257,12 +380,14 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
      * mode calibrated to the scene.
      */
     private suspend fun liveTick() {
+        if (_ui.value.selfTest.running) return
         val metered = meteredEvNow()
         if (appSettings.smartDirector) runDirector(metered)
         val ui = _ui.value
         val lighting = if (appSettings.smartDirector) ui.report?.lighting?.value else null
         val decision = calibrator.update(metered, lighting, System.currentTimeMillis())
         _ui.update { it.copy(meteredEv = calibrator.currentEv) }
+        verifyLive()
         val preset = ui.preset ?: return
         if (decision == null || !appSettings.liveCalibration || ui.mode == CameraMode.PRO_MANUAL || ui.busy) return
         withContext(Dispatchers.Main) { recalibrate(preset, decision) }

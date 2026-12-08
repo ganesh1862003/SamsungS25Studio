@@ -80,6 +80,14 @@ data class SensorReadout(
     val apertureF: Float? = null,
     val awbCct: Int? = null,
     val sceneLux: Float? = null,
+    /** What the camera reports it actually used for the frame (CaptureResult), for verification. */
+    val zoomRatio: Float? = null,
+    val aeOff: Boolean? = null,
+    val afOff: Boolean? = null,
+    val awbOff: Boolean? = null,
+    /** Physical lens a logical multi-camera is currently streaming from (API 29+). */
+    val activePhysicalCameraId: String? = null,
+    val aeCompensationIndex: Int? = null,
 )
 
 /** Device motion from the gyroscope (rad/s magnitude, smoothed). */

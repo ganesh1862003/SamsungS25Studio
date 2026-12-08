@@ -92,8 +92,9 @@ data class ManualLocks(
     val format: Boolean = false,
     val lens: Boolean = false,
     val look: Boolean = false,
+    val metering: Boolean = false,
 ) {
-    val any: Boolean get() = iso || shutter || ev || whiteBalance || focus || format || lens || look
+    val any: Boolean get() = iso || shutter || ev || whiteBalance || focus || format || lens || look || metering
 }
 
 object ShutterFormat {
