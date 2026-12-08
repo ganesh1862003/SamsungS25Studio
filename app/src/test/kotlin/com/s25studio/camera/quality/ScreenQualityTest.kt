@@ -126,6 +126,11 @@ class ScreenQualityTest(private val v: Variant) {
     /** Each test starts from an empty database (Room may not be on the main thread). */
     private fun freshDatabase() = kotlin.concurrent.thread { app.graph.db.clearAllTables() }.join()
 
+    @org.junit.After fun closeDatabase() {
+        // A fresh app (and Room instance) per test: close this one so no connection outlives the test.
+        runCatching { app.graph.db.close() }
+    }
+
     private val app get() = ApplicationProvider.getApplicationContext<S25App>()
     private val settings get() = AppSettings(uiStyle = v.style, theme = v.theme)
 
@@ -157,6 +162,10 @@ class ScreenQualityTest(private val v: Variant) {
 
     @Test fun presets() {
         freshDatabase()
+        // Warm the exact query off the main thread first; reports whether Room itself is stuck.
+        val warm = java.util.concurrent.atomic.AtomicInteger(-1)
+        kotlin.concurrent.thread { runBlocking { warm.set(app.graph.presetManager.all().size) } }.join(15_000)
+        check(warm.get() > 0) { "Preset query did not return off the main thread within 15 s (got ${warm.get()})" }
         val vm = PresetsViewModel(app.graph)
         render("presets", waitFor = retrying({ vm.refresh() }) { vm.ui.value.visible.isNotEmpty() }) { PresetsScreen(vm) {} }
     }
