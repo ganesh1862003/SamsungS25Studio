@@ -1,4 +1,21 @@
-# S25 Camera Studio 0.9.0 (preview)
+# S25 Camera Studio 0.9.0-preview.3
+
+## New: live calibration from the camera view
+- Every mode now meters the scene from the live preview twice a second. When the light changes by half a stop or more, confirmed for about a second, the mode's exposure, white balance, metering and focus are re-solved within your camera's real limits.
+- A short note on the viewfinder says what changed and why, and the readout shows the metered scene EV.
+- Lens, format, drive mode and look stay as you set them. Locked settings are never changed. Pro Manual stays fully manual.
+- You can turn this off in Settings › Live calibration.
+- Fixed: preset modes set ISO and shutter once and then judged the scene from those same settings, so they never re-adjusted when the light changed.
+
+## Long exposure on the Galaxy S25
+- The S25 allows at most 1/7 s through its main (logical) camera. Longer exposures are now planned from that limit: frames at 1/7 s with ISO matched to the metering, and as many frames as the requested time needs (up to 32). Before, the app used a fixed 8 frames at auto exposure.
+- In bright light, the app tells you how many stops of ND filter you would need.
+
+## From preview.2
+- The ultra-wide was listed twice in the compatibility report. Fixed and confirmed on an S25.
+- Only real lenses are labelled optical: 0.6×, 1× and 3× on the S25. 2× and 10× are marked as digital.
+
+# 0.9.0-preview.1
 
 First preview build. It has been tested in CI and on an Android 14 emulator, **not yet on a physical Galaxy S25**.
 
@@ -16,7 +33,7 @@ First preview build. It has been tested in CI and on an Android 14 emulator, **n
 
 ## Known limitations
 
-- Not yet verified on a Galaxy S25. Behaviour depends on which cameras and capabilities Samsung exposes to third-party apps.
+- Capture and editing have not yet been reported on a Galaxy S25 (the compatibility report has).
 - Kelvin white balance is an approximation. Long exposures beyond the sensor limit are simulated by averaging frames.
 - Person and background masks detect people only. The sky mask is heuristic.
 - Ultra HDR captures are saved without the look so that the HDR gain map is kept.

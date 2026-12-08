@@ -6,7 +6,7 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 
 | Level | Where | Result |
 |---|---|---|
-| Engine unit tests (JVM) | CI (JDK 17) and local (JDK 21) | **67 passed, 0 failed** (locally, after the S25 fixes) |
+| Engine unit tests (JVM) | CI (JDK 17) and local (JDK 21) | **76 passed, 0 failed** (locally, 0.9.0-preview.3) |
 | Debug APK build + lint | CI, Ubuntu, AGP 8.10, compileSdk 36 | **Built**. Lint ran with no blocking errors (HTML report in the `test-reports` artifact) |
 | APK verification | CI: aapt2 + apksigner | Signed (debug key). Permissions are only CAMERA and VIBRATE. The build fails if INTERNET appears |
 | Instrumented tests | CI emulator, Android 14 (API 34), emulated cameras | **4 passed, 0 failed** |
@@ -23,6 +23,8 @@ Build: 0.9.0, commit `00afaf4`, [CI run 47706454176](https://github.com/ganesh18
 | `ColorPipelineTest` | 13 | Oklab round trip, neutral identity, neutrals stay neutral in every look, monotonic tone curves, exposure and temperature direction, skin protection, sky chroma in VIB, zero intensity, output range, LUT matches pipeline, .cube round trip, Planckian CCT locus |
 | `ImagingTest` | 16 | Frame statistics (incl. rotated luma), blur, neutral recipe identity, effects, banded vs single-pass detail, masks, geometry, healing, alignment, stacking noise reduction, HDR dynamic range, panorama stitching, export planning, recipe JSON, overlays |
 | `PresetTest` | 9 | Library valid and covers all 12 genres, every preset resolves on both test devices under every lighting, portrait adaptation, birds shutter, honest fallback on a basic device, zero intensity, optical vs digital lens choice, manager operations, QR round trip |
+| `LiveCalibratorTest` | 5 | Metering from the live view (AE vs manual, compensation, clip-aware), sustained change triggers once, a single spike does not, minimum interval |
+| `LongExposurePlannerTest` | 4 | Using the S25's 1/7 s limit: 2 s = 15 frames with ISO matched to metering, frame cap, ND warning in daylight, native when within the limit |
 | `SmartDirectorTest` | 8 | Food under tungsten, backlit portrait, night noise/shake warnings, hysteresis, manual locks respected, horizon tip, CCT estimate, no false claims without ML labels |
 
 ## Instrumented tests (emulator)

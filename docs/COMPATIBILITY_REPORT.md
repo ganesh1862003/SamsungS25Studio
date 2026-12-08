@@ -33,7 +33,7 @@ Measured on 7 December 2026 from the app's own report on an SM-S931B (Android AP
 Every camera reports RAW, MANUAL_SENSOR, MANUAL_POST_PROCESSING, BURST_CAPTURE and 10-bit dynamic range. The phone has a gyroscope.
 
 **What this means for the app**
-- **23 of 25 modes are fully available.** Astrophotography and Long Exposure are reduced: the longest sensor exposure is 1/4 s on the wide lens and 1/7 s on the logical camera. Longer exposures are built by averaging frames, and the app says so.
+- **23 of 25 modes are fully available.** Astrophotography and Long Exposure are reduced: the longest sensor exposure is 1/4 s on the wide lens and 1/7 s on the logical camera the app binds. From 0.9.0-preview.3, a longer exposure is built from frames at 1/7 s, with ISO matched to the live metering. For example, a 2 s exposure is 15 frames averaged. There are small gaps between frames, so moving lights can look dotted rather than as continuous trails. In bright light the app tells you how many stops of ND filter you'd need.
 - **The 50 MP full-resolution mode is not offered to third-party apps.** No camera reports ULTRA_HIGH_RESOLUTION_SENSOR, so the largest capture is 12 MP (4080×3060), in JPEG and in RAW.
 - **Ultra HDR is not offered** to third-party apps, so that format is hidden.
 - **Lens shortcuts** on the main camera are 0.6× (ultra-wide), 1× and 3× (telephoto), which are optical, and 2× and 10×, which are digital crops. They are derived from the logical camera's physical members and its 0.6–10× zoom range.
