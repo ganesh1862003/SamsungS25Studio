@@ -88,10 +88,19 @@ class ThemeContrastTest {
         }
     }
 
-    @Ignore("Open finding (camera screen): the selected mode is accent-coloured text on a 40% black bar, about 1.1:1 over a bright scene")
+    @Ignore("Open finding (camera screen): the selected mode name is accent-coloured on the 65% bar, 2.7:1 (Galaxy) and 3.9:1 (Pro) over a bright scene; white bold text plus the accent bar would pass")
     @Test fun selectedModeTextOverBrightScene() {
-        val t = studioTokens(UiStyle.GALAXY_NATIVE)
-        val bar = ColorMath.scrimOver(Color(0x66000000), Color.White)
-        assertTrue(ColorMath.contrast(t.accent, bar) >= 4.5)
+        UiStyle.entries.forEach { style ->
+            val t = studioTokens(style)
+            val bar = ColorMath.scrimOver(Color(0xA6000000), Color.White)
+            assertTrue("$style", ColorMath.contrast(t.accent, bar) >= 4.5)
+        }
+    }
+
+    /** Mode bar text that is not selected, and the white alternative for the selected mode. */
+    @Test fun modeBarWhiteTextOverBrightScene() {
+        val bar = ColorMath.scrimOver(Color(0xA6000000), Color.White)
+        val r = ColorMath.contrast(Color.White, bar)
+        assertTrue("white on the mode bar %.2f:1".format(r), r >= 4.5)
     }
 }

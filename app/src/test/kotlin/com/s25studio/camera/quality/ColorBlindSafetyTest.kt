@@ -5,7 +5,6 @@ import com.s25studio.camera.data.UiStyle
 import com.s25studio.camera.ui.theme.studioColorScheme
 import com.s25studio.camera.ui.theme.studioTokens
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 
 /**
@@ -43,10 +42,6 @@ class ColorBlindSafetyTest {
         assertTrue("Colours that colour-blind users cannot tell apart:\n" + failures.joinToString("\n"), failures.isEmpty())
     }
 
-    @Ignore("Open finding (self-test dialog, camera thread): OK green vs mismatch red differ by dE 17 for deuteranopia and the dialog shows status by colour only")
-    @Test fun selfTestOkVersusMismatch() {
-        val failures = mutableListOf<String>()
-        distinct(failures, "self-test OK vs MISMATCH", Color(0xFF3DDC84), Color(0xFFFF5A5A))
-        assertTrue(failures.joinToString("\n"), failures.isEmpty())
-    }
+    // The self-test dialog now states each result in words ("✓ Pass", "✗ Fail"), so colour is no
+    // longer the only cue there; errorStandsOutFromPrimary covers the colours it uses.
 }
