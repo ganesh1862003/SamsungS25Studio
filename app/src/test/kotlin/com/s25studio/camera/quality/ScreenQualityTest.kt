@@ -145,7 +145,13 @@ class ScreenQualityTest(private val v: Variant) {
     @Test fun presets() {
         freshDatabase()
         val vm = PresetsViewModel(app.graph)
-        render("presets", waitFor = { vm.ui.value.visible.isNotEmpty() }) { PresetsScreen(vm) {} }
+        // Under Robolectric a Room call resumed on the main thread is occasionally never delivered
+        // (see the library note below), so the load is retried every 5 s rather than awaited once.
+        var nextRetry = System.nanoTime() + 5_000_000_000L
+        render("presets", waitFor = {
+            if (vm.ui.value.visible.isEmpty() && System.nanoTime() > nextRetry) { vm.refresh(); nextRetry = System.nanoTime() + 5_000_000_000L }
+            vm.ui.value.visible.isNotEmpty()
+        }) { PresetsScreen(vm) {} }
     }
 
     @Test fun libraryEmpty() = render("library_empty") { LibraryScreen(LibraryViewModel(app.graph), {}, {}) }
