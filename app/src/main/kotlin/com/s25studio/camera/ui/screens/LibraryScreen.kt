@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -67,8 +69,10 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
     Scaffold(
         topBar = {
             TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Library") }, actions = {
-                FilterChip(favOnly, { favOnly = !favOnly }, label = { Text("Favourites") },
-                    leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, Modifier.size(18.dp)) })
+                // Standard app-bar toggle: compact at any font size, announced as "Favourites only, on/off".
+                IconToggleButton(checked = favOnly, onCheckedChange = { favOnly = it }) {
+                    Icon(if (favOnly) Icons.Filled.Star else Icons.Filled.StarBorder, "Favourites only")
+                }
                 IconButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                     Icon(Icons.Filled.AddPhotoAlternate, "Import a photo to edit")
                 }

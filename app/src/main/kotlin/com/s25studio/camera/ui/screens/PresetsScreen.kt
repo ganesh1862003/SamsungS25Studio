@@ -111,13 +111,23 @@ fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
 
     Scaffold(
         topBar = {
+            // Import/export/restore are occasional actions with icons that are hard to tell apart, so
+            // they live in a labelled overflow menu (Material 3: keep top bar actions few and clear).
+            var barMenu by remember { mutableStateOf(false) }
             TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Presets") }, actions = {
-                IconButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Icon(Icons.Filled.FileUpload, "Import presets from file") }
-                IconButton(onClick = { dialog = PresetDialog.ImportCode }) { Icon(Icons.Filled.QrCode2, "Import preset code") }
-                IconButton(onClick = { exportSet = ui.all.filter { !it.builtIn }.ifEmpty { ui.visible }; exportLauncher.launch("s25-presets.json") }) {
-                    Icon(Icons.Filled.FileDownload, "Export presets")
+                Box {
+                    IconButton(onClick = { barMenu = true }) { Icon(Icons.Filled.MoreVert, "Import, export and restore") }
+                    DropdownMenu(barMenu, { barMenu = false }) {
+                        DropdownMenuItem(text = { Text("Import presets from file") }, leadingIcon = { Icon(Icons.Filled.FileUpload, null) },
+                            onClick = { barMenu = false; importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
+                        DropdownMenuItem(text = { Text("Import preset code") }, leadingIcon = { Icon(Icons.Filled.QrCode2, null) },
+                            onClick = { barMenu = false; dialog = PresetDialog.ImportCode })
+                        DropdownMenuItem(text = { Text("Export presets") }, leadingIcon = { Icon(Icons.Filled.FileDownload, null) },
+                            onClick = { barMenu = false; exportSet = ui.all.filter { !it.builtIn }.ifEmpty { ui.visible }; exportLauncher.launch("s25-presets.json") })
+                        DropdownMenuItem(text = { Text("Restore defaults") }, leadingIcon = { Icon(Icons.Filled.Restore, null) },
+                            onClick = { barMenu = false; dialog = PresetDialog.Restore })
+                    }
                 }
-                IconButton(onClick = { dialog = PresetDialog.Restore }) { Icon(Icons.Filled.Restore, "Restore defaults") }
             })
         },
         snackbarHost = { SnackbarHost(snack) },
@@ -199,18 +209,9 @@ private fun PresetCard(
     onShareFile: () -> Unit, onExport: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onDetails), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Names wrap rather than truncate, so they stay readable at large font sizes.
-                    Text(p.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, false))
-                    if (!p.builtIn) { Spacer(Modifier.width(6.dp)); Text("MINE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
-                }
-                Text("${p.category.title} · ${p.mode.title} · ${p.look.code} ${(p.lookIntensity * 100).toInt()}% · ${p.lens.role.label}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!available) Text("Mode not supported on this device; a fallback will be used", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-            }
+    // At large font sizes the actions move under the text so the name and details keep the full width.
+    val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+    val actions: @Composable () -> Unit = {
             IconButton(onClick = onFavourite) { Icon(if (p.favourite) Icons.Filled.Star else Icons.Filled.StarBorder, if (p.favourite) "Unfavourite" else "Favourite") }
             TextButton(onClick = onUse) { Text("Use") }
             Box {
@@ -228,6 +229,26 @@ private fun PresetCard(
                     if (!p.builtIn) item("Delete", onDelete)
                 }
             }
+    }
+    Card(Modifier.fillMaxWidth().clickable(onClick = onDetails), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        val info: @Composable (Modifier) -> Unit = { m ->
+            Column(m) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Names wrap rather than truncate, so they stay readable at large font sizes.
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, false))
+                    if (!p.builtIn) { Spacer(Modifier.width(6.dp)); Text("MINE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
+                }
+                Text("${p.category.title} · ${p.mode.title} · ${p.look.code} ${(p.lookIntensity * 100).toInt()}% · ${p.lens.role.label}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!available) Text("Mode not supported on this device; a fallback will be used", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (stacked) Column(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp, end = 14.dp)) {
+            info(Modifier.fillMaxWidth())
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { actions() }
+        } else Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            info(Modifier.weight(1f))
+            actions()
         }
     }
 }
