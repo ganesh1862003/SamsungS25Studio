@@ -169,4 +169,12 @@ class SmartDirectorTest {
         assertTrue(rep.warnings.first { it.severity == Severity.WARNING }.message.contains("Night mode"))
         assertTrue(rep.warnings.any { it.fix?.contains("Use 1x") == true })
     }
+
+    @Test fun dimInteriorWithClippedDaylightIsMixedNotIndoor() {
+        val d = director()
+        val inRickshaw = SensorReadout(iso = 48, exposureNs = 33_000_000L, apertureF = 2.2f, awbCct = null, awbOff = true)
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Vehicle" to 0.7f), inRickshaw, st = stats(mean = 0.4f, hi = 0.05f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        assertEquals(LightingProfile.MIXED, r!!.lighting.value)
+    }
 }

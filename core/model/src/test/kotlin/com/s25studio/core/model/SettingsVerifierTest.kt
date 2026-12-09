@@ -63,4 +63,15 @@ class SettingsVerifierTest {
         val c = SettingsVerifier.verify(s, SensorReadout(awbCct = null), wide.copy(colorCalibration = null))
         assertEquals(Status.NOT_APPLICABLE, status(c, "White balance"))
     }
+
+    @Test fun isoClampedByTheUltraWideIsNotAFailure() {
+        // S25 at 0.6x: asked ISO 37, the ultra-wide's minimum is 48.
+        val uw = GalaxyS25Fixture.device.lens("2")!!.copy(isoRange = IntRangeS(48, 3200))
+        val dev = GalaxyS25Fixture.device.copy(lenses = GalaxyS25Fixture.device.lenses.map { if (it.cameraId == "2") uw else it })
+        val logical = wide.copy(isoRange = IntRangeS(25, 3200))
+        val s = CaptureSettings(iso = 37, shutterNs = 33_333_333L)
+        val r = SensorReadout(iso = 48, exposureNs = 33_333_333L, aeOff = true, activePhysicalCameraId = "2", zoomRatio = 0.6f)
+        assertEquals(Status.OK, status(SettingsVerifier.verify(s, r, logical, dev), "ISO"))
+        assertEquals(Status.MISMATCH, status(SettingsVerifier.verify(s, r, logical), "ISO"))
+    }
 }

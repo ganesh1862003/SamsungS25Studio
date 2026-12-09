@@ -106,4 +106,16 @@ class PresetTest {
         val qr = PresetManager.qrMatrix(payload)
         assertTrue(qr.size >= 21)
     }
+
+    @Test fun movingPhoneGetsAFastEnoughShutter() {
+        // Auto-rickshaw on the S25: EV 7.6 indoors-ish, phone vibrating. A still phone gets 1/30;
+        // a moving one must get a shutter short enough for ~2 px of blur, even on an auto-exposure preset.
+        val p = PresetLibrary.all.first { it.capture.maxShutterS == null && it.capture.minShutterS == null && !it.capture.tripod }
+        val still = engine.resolve(p, Conditions(LightingProfile.INDOOR_COOL, sceneEv100 = 7.6))
+        val moving = engine.resolve(p, Conditions(LightingProfile.INDOOR_COOL, sceneEv100 = 7.6, shakeRadS = 0.4f))
+        assertNull("auto preset stays auto when still", still.capture.shutterNs)
+        val t = moving.capture.shutterNs!!
+        assertTrue("shutter ${t}ns", t <= 4_000_000L)
+        assertTrue(moving.notes.any { it.startsWith("Phone is moving") })
+    }
 }

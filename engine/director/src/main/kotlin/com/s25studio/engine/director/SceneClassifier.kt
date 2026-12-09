@@ -190,6 +190,12 @@ object SceneClassifier {
             }
         }
         if (ev == null) return Scored(LightingProfile.MIXED, 0.2f, listOf("No exposure metadata from camera"))
+        // Dim foreground with clipped daylight in the same frame (inside a vehicle, a doorway, a
+        // window): neither "indoor" nor "outdoor" light describes it.
+        if (st != null && ev in 5.0..11.0 && st.highlightClipFraction > 0.03f) {
+            why += "%.0f%% of the frame is clipped daylight while the metered scene is dim".format(st.highlightClipFraction * 100)
+            return Scored(LightingProfile.MIXED, 0.55f, why)
+        }
         val outdoor = env == EnvironmentProfile.OUTDOOR
         val indoor = env == EnvironmentProfile.INDOOR
         val result = when {

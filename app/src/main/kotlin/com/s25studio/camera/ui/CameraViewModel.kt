@@ -210,7 +210,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val st = cameraState.value
         val lens = st.activeLens
         if (!st.bound || lens == null || ui.busy || ui.selfTest.running || System.currentTimeMillis() - lastApplyMs < 1500) return
-        val failed = SettingsVerifier.verify(ui.settings, st.readout, lens).filter { it.failed }
+        val failed = SettingsVerifier.verify(ui.settings, st.readout, lens, g.device).filter { it.failed }
             .map { "${it.setting} not applied: asked ${it.requested}, camera used ${it.actual}" }
         val confirmed = failed.filter { it.substringBefore(":") in pendingWarnings.map { w -> w.substringBefore(":") } }
         pendingWarnings = failed
@@ -245,7 +245,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 delay(300)
                 while (System.currentTimeMillis() < deadline) {
                     val l = cameraState.value.activeLens ?: lens
-                    last = pick(SettingsVerifier.verify(s, cameraState.value.readout, l))
+                    last = pick(SettingsVerifier.verify(s, cameraState.value.readout, l, g.device))
                     if (last.isNotEmpty() && last.none { it.failed || it.status == SettingsVerifier.Status.NOT_REPORTED }) break
                     delay(150)
                 }
@@ -363,7 +363,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val lighting = _ui.value.report?.lighting?.value ?: LightingProfile.OVERCAST
         val env = _ui.value.report?.environment?.value ?: com.s25studio.core.model.EnvironmentProfile.UNKNOWN
         val ev = sceneEvNow()
-        val r = g.presetEngine.resolve(p, Conditions(lighting, env, ev, onTripod = motion.value.onTripod))
+        val r = g.presetEngine.resolve(p, Conditions(lighting, env, ev, onTripod = motion.value.onTripod, shakeRadS = motion.value.angularVelocity))
         val (merged, skipped) = director.applyLocks(r.capture, _ui.value.settings, _ui.value.locks)
         val notes = r.notes + if (skipped.isNotEmpty()) listOf("Kept your locked settings: ${skipped.joinToString()}") else emptyList()
         _ui.update { it.copy(settings = merged, preset = p, presetNotes = notes, mode = r.mode, message = "Preset: ${p.name}", calibration = null) }
@@ -415,7 +415,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val ui = _ui.value
         val env = ui.report?.environment?.value ?: com.s25studio.core.model.EnvironmentProfile.UNKNOWN
         val lighting = d.lighting ?: ui.report?.lighting?.value ?: LightingProfile.OVERCAST
-        val r = g.presetEngine.resolve(p, Conditions(lighting, env, d.sceneEv100, onTripod = motion.value.onTripod))
+        val r = g.presetEngine.resolve(p, Conditions(lighting, env, d.sceneEv100, onTripod = motion.value.onTripod, shakeRadS = motion.value.angularVelocity))
         val cur = ui.settings
         val tuned = cur.copy(
             iso = r.capture.iso, shutterNs = r.capture.shutterNs, exposureCompensationEv = r.capture.exposureCompensationEv,

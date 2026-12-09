@@ -25,6 +25,8 @@ data class Conditions(
     /** Scene EV100 from the camera's auto-exposure readout, if available. */
     val sceneEv100: Double? = null,
     val onTripod: Boolean = false,
+    /** Phone rotation rate from the gyroscope (rad/s), e.g. hand shake or a moving vehicle. */
+    val shakeRadS: Float = 0f,
 )
 
 data class LensChoice(
@@ -56,6 +58,11 @@ data class ResolvedPreset(
  * brightness and the device's real capabilities.
  */
 class PresetEngine(private val device: DeviceCapabilities, private val compatibility: ModeCompatibility) {
+    companion object {
+        /** Above this rotation rate the phone is treated as moving (normal hand shake is ~0.02-0.05 rad/s). */
+        const val SHAKE_THRESHOLD_RAD_S = 0.08f
+        const val MAX_SHAKE_BLUR_PX = 2.0
+    }
 
     fun resolve(preset: Preset, cond: Conditions, intensity: Float = preset.intensity): ResolvedPreset {
         val notes = mutableListOf<String>()
@@ -84,11 +91,22 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
 
         var iso: Int? = null
         var shutter: Long? = null
-        val wantsManual = policy.maxShutterS != null || policy.minShutterS != null || tripod
+        // A moving phone (walking, a vehicle) needs a shutter short enough to keep shake blur under
+        // ~2 px, whatever the preset's own limit is. Auto exposure can't be told that, so this switches
+        // the preset to a solved manual exposure.
+        val shakeCapS = if (lens != null && !tripod && cond.shakeRadS > SHAKE_THRESHOLD_RAD_S) {
+            val ois = if (lens.opticalStabilization) 4.0 else 1.0
+            val pxPerSecond = ExposureEngine.shakeBlurPixels(cond.shakeRadS.toDouble(), 1.0, lens, lensChoice.zoomRatio, 4000) / ois
+            if (pxPerSecond > 0) (MAX_SHAKE_BLUR_PX / pxPerSecond) else null
+        } else null
+        val wantsManual = policy.maxShutterS != null || policy.minShutterS != null || tripod || shakeCapS != null
         if (lens != null && lens.supportsManualSensor && wantsManual && cond.sceneEv100 != null) {
+            val subjectCap = listOfNotNull(policy.maxShutterS, shakeCapS).minOrNull()
+            if (shakeCapS != null && (policy.maxShutterS == null || shakeCapS < policy.maxShutterS))
+                notes += "Phone is moving: shutter kept at ${com.s25studio.core.model.ShutterFormat.format((ExposureEngine.snapShutterS(shakeCapS) * 1e9).toLong())} or faster to limit blur."
             val sol = ExposureEngine.solve(
                 cond.sceneEv100, lens, lensChoice.zoomRatio,
-                ExposureIntent(maxShutterForSubjectS = policy.maxShutterS, maxIso = maxIso, tripod = tripod,
+                ExposureIntent(maxShutterForSubjectS = subjectCap, maxIso = maxIso, tripod = tripod,
                     compensationEv = evBias.toDouble(), stabilizationFactor = if (lens.opticalStabilization) 4.0 else 1.0),
             )
             iso = sol.iso; shutter = sol.shutterNs

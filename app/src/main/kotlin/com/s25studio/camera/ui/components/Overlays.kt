@@ -83,7 +83,7 @@ fun LevelIndicator(rollDegrees: Float, modifier: Modifier = Modifier) {
 fun Histogram(stats: FrameStats?, modifier: Modifier = Modifier) {
     val st = stats ?: return
     val t = LocalStudio.current
-    Box(modifier.size(132.dp, 64.dp).clip(RoundedCornerShape(t.cornerSmall)).background(t.overlayScrim).padding(6.dp)
+    Box(modifier.size(96.dp, 48.dp).clip(RoundedCornerShape(t.cornerSmall)).background(t.overlayScrim).padding(6.dp)
         .semantics { contentDescription = "Histogram, ${(st.highlightClipFraction * 100).toInt()} percent highlights clipped" }) {
         Canvas(Modifier.fillMaxSize()) {
             val bins = st.histogram

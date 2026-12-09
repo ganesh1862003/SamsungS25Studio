@@ -123,7 +123,7 @@ class SmartDirector(
         // Below this the scene is a guess: show what was seen, but don't push a mode or preset.
         val preset = if (conf >= MIN_SUGGEST_CONFIDENCE) pickPreset(subject.value, lighting.value, env.value, subjectSpeed) else null
         val resolved = preset?.let {
-            engine.resolve(it, Conditions(lighting.value, env.value, ev, onTripod = obs.motion?.onTripod == true))
+            engine.resolve(it, Conditions(lighting.value, env.value, ev, onTripod = obs.motion?.onTripod == true, shakeRadS = obs.motion?.angularVelocity ?: 0f))
         }
 
         val recs = mutableListOf<Recommendation>()

@@ -1,3 +1,12 @@
+# S25 Camera Studio 0.9.0-preview.7
+
+## Fixes from the auto-rickshaw test on the S25
+- No more "ISO not applied: asked 37, camera used 48" at 0.6×. Settings are now checked against the lens actually in use: the ultra-wide's lowest ISO is 48, so the camera using 48 is correct.
+- Moving phone (vehicle, walking): when the gyroscope shows the phone is moving, presets keep the shutter fast enough for about 2 px of blur, even presets that normally use auto exposure. A note explains why.
+- A dim foreground with clipped daylight (inside a vehicle, a doorway, a room with a window) is now "Mixed lighting", not "Indoor cool light".
+- A burst now shows "Saving burst 3/10" while each frame gets its look and is saved. Before, there was only a spinner, so it looked stuck.
+- The look button shows the name ("Cinematic 60%" instead of "CIN 60%"). The histogram is smaller, and the readout shows "MANUAL" as one tag.
+
 # S25 Camera Studio 0.9.0-preview.6
 
 ## Smart Director is more honest

@@ -104,8 +104,12 @@ class CapturePipeline(
             camera.captureJpegToFile(f)
             files += base to f
         }
-        progress(CaptureProgress.Processing("Saving burst"))
-        val ids = files.map { (base, f) -> processAndSave(f.readBytes(), base, s.look, s.lookIntensity, meta, null).also { f.delete() } }
+        // Each frame is a full-resolution look render + JPEG encode, which takes a moment on the phone;
+        // show a counter so a long burst doesn't look stuck.
+        val ids = files.mapIndexed { i, (base, f) ->
+            progress(CaptureProgress.Frames(i, files.size, "Saving burst"))
+            processAndSave(f.readBytes(), base, s.look, s.lookIntensity, meta, null).also { f.delete() }
+        }
         return CaptureOutcome(ids, "Saved $n burst frames")
     }
 

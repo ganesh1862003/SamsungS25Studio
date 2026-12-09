@@ -26,11 +26,16 @@ object SettingsVerifier {
      * Checks every setting in [s] that the app controls manually on [lens].
      * Automatic settings are reported as N/A: there is nothing fixed to compare against.
      */
-    fun verify(s: CaptureSettings, r: SensorReadout, lens: LensInfo): List<Check> = buildList {
+    fun verify(s: CaptureSettings, r: SensorReadout, lens: LensInfo, device: DeviceCapabilities? = null): List<Check> = buildList {
         val manualExposure = s.isManualExposure && lens.supportsManualSensor
+        // On a logical multi-camera the physical lens in use (e.g. the ultra-wide at 0.6x) can have a
+        // narrower range than the logical camera reports; the camera clamping to it is not a failure.
+        val physical = r.activePhysicalCameraId?.takeIf { lens.isLogicalMultiCamera && it in lens.physicalCameraIds }?.let { device?.lens(it) }
         if (manualExposure) {
-            val wantIso = lens.isoRange?.clamp(s.iso!!) ?: s.iso!!
-            val wantT = lens.exposureTimeRangeNs?.clamp(s.shutterNs!!) ?: s.shutterNs!!
+            var wantIso = lens.isoRange?.clamp(s.iso!!) ?: s.iso!!
+            physical?.isoRange?.let { wantIso = it.clamp(wantIso) }
+            var wantT = lens.exposureTimeRangeNs?.clamp(s.shutterNs!!) ?: s.shutterNs!!
+            physical?.exposureTimeRangeNs?.let { wantT = it.clamp(wantT) }
             add(relative("ISO", wantIso.toDouble(), r.iso?.toDouble(), { it.toInt().toString() }))
             add(relative("Shutter", wantT.toDouble(), r.exposureNs?.toDouble(), { ShutterFormat.format(it.toLong()) }))
             if (r.aeOff == false) add(Check("Auto-exposure", "off", "on", Status.MISMATCH, "camera kept auto-exposure running"))

@@ -150,7 +150,7 @@ fun CameraScreen(
                 }
                 // Pills keep their full 48dp size; on narrow screens this area scrolls instead of squeezing them.
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Pill(ui.settings.look.code + ((ui.settings.lookIntensity * 100).toInt().takeIf { it < 100 }?.let { " $it%" } ?: ""), false, { vm.setLook(nextLook(ui.settings.look)) }, sub = "Signature look; tap to cycle")
+                    Pill(ui.settings.look.title.substringBefore(' ') + ((ui.settings.lookIntensity * 100).toInt().takeIf { it < 100 }?.let { " $it%" } ?: ""), false, { vm.setLook(nextLook(ui.settings.look)) }, sub = "Look: ${ui.settings.look.title} at ${(ui.settings.lookIntensity * 100).toInt()}% strength; tap to change")
                     Spacer(Modifier.width(8.dp))
                     Pill(shortFormat(ui.settings.format), false, { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } }, sub = "Image format: ${ui.settings.format.label}")
                 } }
@@ -168,7 +168,7 @@ fun CameraScreen(
                     ReadoutRow(listOfNotNull(
                         r.iso?.let { "ISO" to it.toString() }, r.exposureNs?.let { "S" to ShutterFormat.format(it) },
                         wb, "Z" to "%.1fx".format(cam.zoomRatio),
-                        if (cam.manualActive) "M" to "manual" else null,
+                        if (cam.manualActive) "MANUAL" to "" else null,
                         ui.meteredEv?.let { "EV" to "%.1f".format(it) },
                     ))
                 }
