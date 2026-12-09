@@ -347,6 +347,16 @@ class CameraController(private val context: Context) {
                 if (s.stabilization) CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON else CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF)
         }
 
+        // Zoom is also written straight into the repeating request (API 30+). On the S25 the live
+        // preview sometimes kept 1.0x even though CameraX's zoom had been set; the self-test, which
+        // applies the same settings, did zoom. Sending CONTROL_ZOOM_RATIO with every options update
+        // makes the request itself carry the zoom.
+        if (Build.VERSION.SDK_INT >= 30) {
+            val z = cam.cameraInfo.zoomState.value
+            val camZoom = if (zoomScale == 1f) l.zoomRatioRange.clamp(s.zoomRatio)
+                else (s.zoomRatio / zoomScale).coerceIn(z?.minZoomRatio ?: 1f, z?.maxZoomRatio ?: 1f)
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_ZOOM_RATIO, camZoom)
+        }
         runCatching { c2.setCaptureRequestOptions(b.build()).await() }.onFailure { Log.w(TAG, "apply options failed", it) }
 
         if (!manual) {

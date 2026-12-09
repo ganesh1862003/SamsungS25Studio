@@ -164,7 +164,10 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
         val base = device.defaultBackCameraId?.let { device.lens(it) } ?: back.first()
         val baseEq = base.equivalentFocalLength35mm.takeIf { it > 0f } ?: 24f
         val target = ((rec.minEquivMm + rec.maxEquivMm) / 2f)
-        val zr = (target / baseEq).coerceIn(base.zoomRatioRange.lower, base.zoomRatioRange.upper)
+        val raw = target / baseEq
+        // Snap near-integer ratios (2.95 -> 3) like the lens buttons do, so a preset's lens matches a button.
+        val snapped = if (raw >= 1f && kotlin.math.abs(raw - kotlin.math.round(raw)) < 0.15f) kotlin.math.round(raw) else raw
+        val zr = snapped.coerceIn(base.zoomRatioRange.lower, base.zoomRatioRange.upper)
         val achievedEq = baseEq * zr
         // Physical lens whose native focal length is at or just below the target gives optical quality.
         val physical = back.filter { it.equivalentFocalLength35mm > 0f && it.equivalentFocalLength35mm <= achievedEq * 1.05f }

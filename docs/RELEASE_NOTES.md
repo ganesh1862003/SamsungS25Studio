@@ -1,3 +1,8 @@
+# S25 Camera Studio 0.9.0-preview.10
+
+- Zoom is now written straight into every camera request as well as through CameraX. On the S25 the live view sometimes stayed at 1.0× (seen at 3× in a dim restaurant) even though the self-test zoomed correctly.
+- Presets that pick the telephoto now ask for exactly 3×, the same as the button, instead of 2.95×.
+
 # S25 Camera Studio 0.9.0-preview.9
 
 ## Telephoto at 3×
