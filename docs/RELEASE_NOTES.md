@@ -5,6 +5,8 @@
 - Moving phone (vehicle, walking): when the gyroscope shows the phone is moving, presets keep the shutter fast enough for about 2 px of blur, even presets that normally use auto exposure. A note explains why.
 - A dim foreground with clipped daylight (inside a vehicle, a doorway, a room with a window) is now "Mixed lighting", not "Indoor cool light".
 - A burst now shows "Saving burst 3/10" while each frame gets its look and is saved. Before, there was only a spinner, so it looked stuck.
+- Zoom could be lost after the camera reconfigured: the readout said 8× while the camera stayed at 1×. Zoom is now sent again after every rebind, and whenever the camera reports a different ratio than requested.
+- Sunrise and sunset (warm light under 4800K) read as golden hour, not "Bright sunlight".
 - The look button shows the name ("Cinematic 60%" instead of "CIN 60%"). The histogram is smaller, and the readout shows "MANUAL" as one tag.
 
 # S25 Camera Studio 0.9.0-preview.6

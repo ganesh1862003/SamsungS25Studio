@@ -198,6 +198,7 @@ class CameraController(private val context: Context) {
         }
         camera = cam; imageCapture = ic; imageAnalysis = analysis; preview = pv
         lastSettings = null
+        requestedZoom = null
         lastAppliedFormat = format
         val zoom = cam.cameraInfo.zoomState.value
         _state.value = _state.value.copy(
@@ -234,11 +235,22 @@ class CameraController(private val context: Context) {
         return cls(last) != cls(format)
     }
 
+    /** Last zoom sent to the camera; null after a (re)bind so the next apply always sends it. */
+    @Volatile private var requestedZoom: Float? = null
+
     fun setZoom(ratio: Float) {
         val cam = camera ?: return
         val z = cam.cameraInfo.zoomState.value
         val r = ratio.coerceIn(z?.minZoomRatio ?: 1f, z?.maxZoomRatio ?: 1f)
-        cam.cameraControl.setZoomRatio(r)
+        requestedZoom = r
+        val future = cam.cameraControl.setZoomRatio(r)
+        // A newer zoom request cancels this one, which is fine; any other failure (camera not ready
+        // during a rebind) clears the request so the next apply retries it.
+        future.addListener({
+            runCatching { future.get() }.onFailure { e ->
+                if (e !is java.util.concurrent.CancellationException && e.cause !is androidx.camera.core.CameraControl.OperationCanceledException && requestedZoom == r) requestedZoom = null
+            }
+        }, cameraExecutor)
         _state.value = _state.value.copy(zoomRatio = r)
     }
 
@@ -337,7 +349,11 @@ class CameraController(private val context: Context) {
             if (s.metering == MeteringMode.MATRIX) cam.cameraControl.cancelFocusAndMetering()
             else focusAt(0.5f, 0.5f, s.metering, persistent = true)
         }
-        if (s.zoomRatio != _state.value.zoomRatio) setZoom(s.zoomRatio)
+        // Re-send zoom when it changed, after a rebind, or when the camera reports a different ratio
+        // than requested (e.g. a request lost while the camera was reconfiguring).
+        val reported = _state.value.readout.zoomRatio
+        val drifted = reported != null && requestedZoom != null && kotlin.math.abs(reported - requestedZoom!!) > 0.03f * maxOf(1f, requestedZoom!!)
+        if (requestedZoom == null || s.zoomRatio != requestedZoom || drifted) setZoom(s.zoomRatio)
         _state.value = _state.value.copy(manualActive = manual)
     }
 

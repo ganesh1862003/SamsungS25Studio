@@ -205,7 +205,8 @@ object SceneClassifier {
             ev < 6.0 && outdoor && (cct ?: 0) >= 6500 -> LightingProfile.BLUE_HOUR
             ev < 6.5 -> LightingProfile.LOW_LIGHT
             !outdoor && ev < 10.5 -> if (cct != null && cct < 3900) LightingProfile.INDOOR_WARM else LightingProfile.INDOOR_COOL
-            outdoor && cct != null && cct < 4300 && ev < 13.0 -> LightingProfile.GOLDEN_HOUR
+            // Low sun: warm daylight. Midday sun is ~5500K, so colour separates the two even at similar EV.
+            !indoor && cct != null && cct < 4800 && ev < 14.5 -> LightingProfile.GOLDEN_HOUR
             ev >= 13.5 -> LightingProfile.BRIGHT_SUN
             cct != null && cct >= 6800 -> LightingProfile.SHADE
             st != null && (st.p95 - st.p05) < 0.45f -> LightingProfile.OVERCAST

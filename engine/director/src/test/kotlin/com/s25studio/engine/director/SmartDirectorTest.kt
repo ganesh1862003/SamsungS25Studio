@@ -177,4 +177,13 @@ class SmartDirectorTest {
         repeat(4) { r = d.analyze(obs(listOf("Vehicle" to 0.7f), inRickshaw, st = stats(mean = 0.4f, hi = 0.05f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
         assertEquals(LightingProfile.MIXED, r!!.lighting.value)
     }
+
+    @Test fun sunriseIsGoldenHourNotBrightSun() {
+        // S25 at sunrise: EV100 12.9, AWB ~4400K, sun in frame.
+        val d = director()
+        val sunrise = SensorReadout(iso = 76, exposureNs = 318_000L, apertureF = 1.8f, awbCct = 4400)
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Sky" to 0.8f, "Road" to 0.6f), sunrise, st = stats(mean = 0.35f, hi = 0.005f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        assertEquals(LightingProfile.GOLDEN_HOUR, r!!.lighting.value)
+    }
 }
