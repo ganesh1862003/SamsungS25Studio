@@ -74,4 +74,16 @@ class SettingsVerifierTest {
         assertEquals(Status.OK, status(SettingsVerifier.verify(s, r, logical, dev), "ISO"))
         assertEquals(Status.MISMATCH, status(SettingsVerifier.verify(s, r, logical), "ISO"))
     }
+
+    @Test fun zoomReportedAsOneButUltraWideActiveIsOk() {
+        // Preview.7 on the S25: 0.6x requested, result says CONTROL_ZOOM_RATIO 1.00, but the picture is ultra-wide.
+        val dev = GalaxyS25Fixture.device
+        val s = CaptureSettings(zoomRatio = 0.6f)
+        val onUw = SensorReadout(zoomRatio = 1f, activePhysicalCameraId = "2")
+        val onWide = SensorReadout(zoomRatio = 1f, activePhysicalCameraId = "5")
+        assertEquals(Status.OK, status(SettingsVerifier.verify(s, onUw, wide, dev), "Zoom"))
+        assertEquals(Status.MISMATCH, status(SettingsVerifier.verify(s, onWide, wide, dev), "Zoom"))
+        // 8x is a crop of the 3x tele: tele active counts as applied.
+        assertEquals(Status.OK, status(SettingsVerifier.verify(CaptureSettings(zoomRatio = 8f), SensorReadout(zoomRatio = 1f, activePhysicalCameraId = "6"), wide, dev), "Zoom"))
+    }
 }

@@ -186,4 +186,12 @@ class SmartDirectorTest {
         repeat(4) { r = d.analyze(obs(listOf("Sky" to 0.8f, "Road" to 0.6f), sunrise, st = stats(mean = 0.35f, hi = 0.005f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
         assertEquals(LightingProfile.GOLDEN_HOUR, r!!.lighting.value)
     }
+
+    @Test fun personSeenFromBehindIsAPersonNotAProduct() {
+        // S25: a person standing in a lift, no face visible; labels are clothing.
+        val d = director()
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Jeans" to 0.85f, "Shirt" to 0.7f, "Pocket" to 0.6f, "Fashion good" to 0.55f), tungsten, ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        assertEquals(SubjectType.PERSON, r!!.subject.value)
+    }
 }

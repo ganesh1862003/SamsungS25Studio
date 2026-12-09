@@ -237,6 +237,7 @@ class CameraController(private val context: Context) {
 
     /** Last zoom sent to the camera; null after a (re)bind so the next apply always sends it. */
     @Volatile private var requestedZoom: Float? = null
+    @Volatile private var zoomRetriedFor: Float? = null
 
     fun setZoom(ratio: Float) {
         val cam = camera ?: return
@@ -353,7 +354,11 @@ class CameraController(private val context: Context) {
         // than requested (e.g. a request lost while the camera was reconfiguring).
         val reported = _state.value.readout.zoomRatio
         val drifted = reported != null && requestedZoom != null && kotlin.math.abs(reported - requestedZoom!!) > 0.03f * maxOf(1f, requestedZoom!!)
-        if (requestedZoom == null || s.zoomRatio != requestedZoom || drifted) setZoom(s.zoomRatio)
+        // Retry a drifted zoom once per request: some HALs (Galaxy S25) always report 1.0 in results
+        // after a lens switch, and re-sending forever would not change that.
+        val retry = drifted && zoomRetriedFor != requestedZoom
+        if (retry) zoomRetriedFor = requestedZoom
+        if (requestedZoom == null || s.zoomRatio != requestedZoom || retry) setZoom(s.zoomRatio)
         _state.value = _state.value.copy(manualActive = manual)
     }
 

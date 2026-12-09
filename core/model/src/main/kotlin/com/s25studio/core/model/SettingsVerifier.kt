@@ -80,9 +80,19 @@ object SettingsVerifier {
 
         val gotZoom = r.zoomRatio
         val wantZoom = lens.zoomRatioRange.clamp(s.zoomRatio)
-        add(if (gotZoom == null) Check("Zoom", "%.2fx".format(wantZoom), "not reported", Status.NOT_REPORTED)
-            else Check("Zoom", "%.2fx".format(wantZoom), "%.2fx".format(gotZoom),
-                if (abs(gotZoom - wantZoom) <= ZOOM_TOLERANCE * maxOf(1f, wantZoom)) Status.OK else Status.MISMATCH))
+        // Some HALs (seen on the Galaxy S25) report CONTROL_ZOOM_RATIO as 1.0 in results even after
+        // switching lenses. When the reported ratio disagrees, check which physical lens is streaming:
+        // if it is the one this zoom needs, the zoom did apply and only the reported number is wrong.
+        val expectedPhys = device?.let { expectedPhysical(it, lens, wantZoom) }
+        val physMatches = expectedPhys != null && (r.activePhysicalCameraId == expectedPhys.cameraId ||
+            (r.activePhysicalCameraId == null && r.lensFocalLengthMm != null && expectedPhys.focalLengthsMm.any { abs(it - r.lensFocalLengthMm) < 0.15f }))
+        add(when {
+            gotZoom == null -> Check("Zoom", "%.2fx".format(wantZoom), "not reported", Status.NOT_REPORTED)
+            abs(gotZoom - wantZoom) <= ZOOM_TOLERANCE * maxOf(1f, wantZoom) -> Check("Zoom", "%.2fx".format(wantZoom), "%.2fx".format(gotZoom), Status.OK)
+            physMatches -> Check("Zoom", "%.2fx".format(wantZoom), "camera ${expectedPhys!!.cameraId} active (reports %.2fx)".format(gotZoom), Status.OK,
+                "the camera reports a zoom of %.2fx, but the expected lens is streaming".format(gotZoom))
+            else -> Check("Zoom", "%.2fx".format(wantZoom), "%.2fx".format(gotZoom) + (r.activePhysicalCameraId?.let { " on camera $it" } ?: ""), Status.MISMATCH)
+        })
     }
 
     /**
@@ -104,6 +114,16 @@ object SettingsVerifier {
     }
 
     /** The physical lens behind an optical shortcut on [base] (a logical camera), if any. */
+    /** The physical member of a logical camera that should stream at [zoom]: the longest lens not longer than the zoomed view. */
+    fun expectedPhysical(device: DeviceCapabilities, base: LensInfo, zoom: Float): LensInfo? {
+        if (!base.isLogicalMultiCamera) return null
+        val baseEq = base.equivalentFocalLength35mm.takeIf { it > 0f } ?: return null
+        val members = base.physicalCameraIds.mapNotNull(device::lens).filter { it.equivalentFocalLength35mm > 0f }
+        val target = baseEq * zoom * 1.05f
+        return members.filter { it.equivalentFocalLength35mm <= target }.maxByOrNull { it.equivalentFocalLength35mm }
+            ?: members.minByOrNull { it.equivalentFocalLength35mm }
+    }
+
     fun physicalFor(device: DeviceCapabilities, base: LensInfo, option: LensOption): LensInfo? {
         if (!option.optical || !base.isLogicalMultiCamera) return null
         val baseEq = base.equivalentFocalLength35mm.takeIf { it > 0f } ?: return null
