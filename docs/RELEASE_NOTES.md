@@ -1,3 +1,10 @@
+# S25 Camera Studio 0.9.0-preview.9
+
+## Telephoto at 3×
+- Your preview.8 self-test showed that at 3× the S25 kept streaming from the main camera (camera 5) instead of the telephoto (camera 6). The logical camera picks the lens itself, and Samsung phones stay on the main camera indoors, in dim light, or when the subject is closer than the telephoto can focus.
+- New option: **Settings › Telephoto › Always use the telephoto lens at 3× and above** (off by default). When it's on, the app streams straight from the telephoto through CameraX's physical-camera selection. Below 3× it goes back to the camera's own lens choice. If the phone refuses the direct stream, the app says so and falls back.
+- The self-test now explains a lens mismatch, and with the option on it checks the telephoto stream against the lens the camera reports.
+
 # S25 Camera Studio 0.9.0-preview.7
 
 ## Fixes from the auto-rickshaw test on the S25

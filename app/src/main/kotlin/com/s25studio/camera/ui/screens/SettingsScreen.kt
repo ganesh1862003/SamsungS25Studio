@@ -83,6 +83,13 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
             Toggle("Focus peaking", s.focusPeaking) { v -> vm.update { it.copy(focusPeaking = v) } }
             Toggle("Haptic feedback", s.haptics) { v -> vm.update { it.copy(haptics = v) } }
 
+            Section("Telephoto")
+            Toggle("Always use the telephoto lens at 3× and above", s.forceTelephoto) { v -> vm.update { it.copy(forceTelephoto = v) } }
+            Text("Normally the camera picks the lens. Indoors, in dim light or close up, the S25 stays on the main camera and crops it, " +
+                "even at 3×. With this on, the app streams directly from the telephoto. It is sharper at a distance but darker (smaller " +
+                "aperture) and can't focus closer than about half a metre. Run the settings self-test to check it on your phone.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             Section("Live calibration")
             Toggle("Calibrate to the live view", s.liveCalibration) { v -> vm.update { it.copy(liveCalibration = v) } }
             Text("Every mode meters the scene from the live preview twice a second. When the light changes by half a stop or more " +

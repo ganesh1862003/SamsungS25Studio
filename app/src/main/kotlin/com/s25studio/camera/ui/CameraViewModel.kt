@@ -119,7 +119,9 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         viewModelScope.launch {
             g.settings.settings.collect { s ->
                 val first = appSettings == AppSettings() && s != appSettings
+                val teleChanged = s.forceTelephoto != appSettings.forceTelephoto
                 appSettings = s
+                if (teleChanged) { physicalUnsupported = false; scheduleApply() }
                 if (first) _ui.update { it.copy(settings = it.settings.copy(look = s.defaultLook, lookIntensity = s.defaultLookIntensity, jpegQuality = s.jpegQuality)) }
                 refreshLut()
             }
@@ -142,13 +144,50 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         viewModelScope.launch {
             val facing = _ui.value.facing
             val lens = pickLens(facing) ?: run { _ui.update { it.copy(message = "No camera available") }; return@launch }
-            runCatching {
-                g.camera.bind(owner, surfaceProvider, lens, _ui.value.settings.format, analyzer, lutEffect)
-                boundFacing = facing
-                g.camera.apply(_ui.value.settings)
-            }.onFailure { e -> _ui.update { it.copy(message = "Camera error: ${e.message}") } }
+            bindNow(owner, surfaceProvider, lens)
+            boundFacing = facing
         }
         g.motion.start()
+    }
+
+    /** Binds [lens], streaming straight from the telephoto when that option is on and the zoom calls for it. */
+    private suspend fun bindNow(owner: LifecycleOwner, sp: Preview.SurfaceProvider, lens: LensInfo) {
+        val phys = wantedPhysical(_ui.value.settings)
+        val ok = runCatching {
+            g.camera.bind(owner, sp, lens, _ui.value.settings.format, analyzer, lutEffect, phys?.first, phys?.second ?: 1f)
+            g.camera.apply(_ui.value.settings)
+        }
+        if (ok.isFailure && phys != null) {
+            physicalUnsupported = true
+            _ui.update { it.copy(message = "This phone won't open the telephoto directly; using the camera's own lens choice") }
+            runCatching {
+                g.camera.bind(owner, sp, lens, _ui.value.settings.format, analyzer, lutEffect)
+                g.camera.apply(_ui.value.settings)
+            }.onFailure { e -> _ui.update { it.copy(message = "Camera error: ${e.message}") } }
+        } else ok.onFailure { e -> _ui.update { it.copy(message = "Camera error: ${e.message}") } }
+    }
+
+    @Volatile private var physicalUnsupported = false
+
+    /** The telephoto (and its zoom) to stream from directly, or null to let the logical camera choose. */
+    private fun wantedPhysical(s: CaptureSettings): Pair<LensInfo, Float>? {
+        if (!appSettings.forceTelephoto || physicalUnsupported || _ui.value.facing != LensFacing.BACK) return null
+        val base = pickLens(LensFacing.BACK) ?: return null
+        val tele = _ui.value.lensOptions.filter { it.optical && it.zoomRatio > 1.5f }.maxByOrNull { it.zoomRatio } ?: return null
+        if (s.zoomRatio < tele.zoomRatio - 0.05f) return null
+        val phys = SettingsVerifier.physicalFor(g.device, base, tele) ?: return null
+        return phys to tele.zoomRatio
+    }
+
+    private fun physicalChange(s: CaptureSettings) = wantedPhysical(s)?.first?.cameraId != g.camera.boundPhysicalId
+
+    /** Rebinds if the format or the forced-telephoto stream needs it; true if it rebound. */
+    private suspend fun rebindIfNeeded(s: CaptureSettings): Boolean {
+        val owner = boundOwner ?: return false; val sp = boundSurface ?: return false
+        if (!g.camera.needsRebind(s.format) && !physicalChange(s)) return false
+        val lens = pickLens(_ui.value.facing) ?: return false
+        bindNow(owner, sp, lens)
+        return true
     }
 
     fun setDeviceRotation(surfaceRotation: Int) = g.camera.setTargetRotation(surfaceRotation)
@@ -197,7 +236,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             val owner = boundOwner; val sp = boundSurface
             // RAW and Ultra HDR need a differently configured capture pipeline: rebind instead of
             // silently capturing the old format.
-            if (owner != null && sp != null && g.camera.needsRebind(s.format)) bind(owner, sp) else g.camera.apply(s)
+            if (owner == null || sp == null || !rebindIfNeeded(s)) g.camera.apply(s)
         }
     }
 
@@ -272,12 +311,21 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 }
                 for (opt in start.lensOptions) {
                     val s = base.copy(zoomRatio = opt.zoomRatio)
+                    if (rebindIfNeeded(s)) delay(1200) // forced telephoto: a new stream takes a moment
                     step("Lens ${opt.label}", s, only("Zoom"))
                     delay(500) // a physical lens switch can take a few frames
                     val phys = SettingsVerifier.physicalFor(g.device, lens, opt)
-                    results += SettingsVerifier.verifyLens(opt, phys, cameraState.value.readout)
+                    val check = SettingsVerifier.verifyLens(opt, phys, cameraState.value.readout)
+                    val why = when {
+                        !check.failed -> null
+                        g.camera.boundPhysicalId != null -> "the app streamed directly from camera ${g.camera.boundPhysicalId}, but the camera reported a different lens"
+                        else -> "the camera chose this lens itself (the S25 stays on the main camera indoors, in dim light or close up)" +
+                            if (!appSettings.forceTelephoto) "; Settings › Telephoto can force the telephoto" else ""
+                    }
+                    results += if (why != null) check.copy(note = listOfNotNull(check.note, why).joinToString("; ")) else check
                 }
             } finally {
+                rebindIfNeeded(_ui.value.settings)
                 g.camera.apply(_ui.value.settings)
             }
             val passed = results.count { it.status == SettingsVerifier.Status.OK }

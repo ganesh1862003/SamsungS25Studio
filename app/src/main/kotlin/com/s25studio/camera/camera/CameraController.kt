@@ -117,7 +117,7 @@ class CameraController(private val context: Context) {
                 lensFocalLengthMm = result.get(CaptureResult.LENS_FOCAL_LENGTH),
                 apertureF = result.get(CaptureResult.LENS_APERTURE),
                 awbCct = cct,
-                zoomRatio = if (Build.VERSION.SDK_INT >= 30) result.get(CaptureResult.CONTROL_ZOOM_RATIO) else null,
+                zoomRatio = if (Build.VERSION.SDK_INT >= 30) result.get(CaptureResult.CONTROL_ZOOM_RATIO)?.let { it * zoomScale } else null,
                 aeOff = result.get(CaptureResult.CONTROL_AE_MODE)?.let { it == CameraMetadata.CONTROL_AE_MODE_OFF },
                 afOff = result.get(CaptureResult.CONTROL_AF_MODE)?.let { it == CameraMetadata.CONTROL_AF_MODE_OFF },
                 awbOff = awbMode?.let { it == CameraMetadata.CONTROL_AWB_MODE_OFF },
@@ -139,6 +139,8 @@ class CameraController(private val context: Context) {
         format: ImageFormat,
         analyzer: ImageAnalysis.Analyzer?,
         effect: CameraEffect?,
+        physical: LensInfo? = null,
+        physicalZoomScale: Float = 1f,
     ) {
         val p = provider ?: ProcessCameraProvider.awaitInstance(context).also { provider = it }
         p.unbindAll()
@@ -146,7 +148,10 @@ class CameraController(private val context: Context) {
         val selector = CameraSelector.Builder()
             .requireLensFacing(if (lensInfo.facing == LensFacing.FRONT) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK)
             .addCameraFilter { infos -> infos.filter { Camera2CameraInfo.from(it).cameraId == lensInfo.cameraId }.ifEmpty { infos } }
+            .also { if (physical != null && Build.VERSION.SDK_INT >= 28) it.setPhysicalCameraId(physical.cameraId) }
             .build()
+        zoomScale = if (physical != null) physicalZoomScale else 1f
+        boundPhysicalId = physical?.cameraId
 
         val previewBuilder = Preview.Builder()
         Camera2Interop.Extender(previewBuilder).setSessionCaptureCallback(captureCallback)
@@ -203,7 +208,11 @@ class CameraController(private val context: Context) {
         val zoom = cam.cameraInfo.zoomState.value
         _state.value = _state.value.copy(
             bound = true, activeLens = lensInfo,
-            zoomRatio = zoom?.zoomRatio ?: 1f, minZoom = zoom?.minZoomRatio ?: 1f, maxZoom = zoom?.maxZoomRatio ?: 1f,
+            // With a physical stream the pinch range stays the logical camera's, so you can zoom back out
+            // (the view model rebinds to the logical camera below the telephoto's zoom).
+            zoomRatio = (zoom?.zoomRatio ?: 1f) * zoomScale,
+            minZoom = if (physical != null) lensInfo.zoomRatioRange.lower else zoom?.minZoomRatio ?: 1f,
+            maxZoom = if (physical != null) maxOf(lensInfo.zoomRatioRange.upper, (zoom?.maxZoomRatio ?: 1f) * zoomScale) else zoom?.maxZoomRatio ?: 1f,
             supportsRawJpeg = rawJpeg, supportsUltraHdr = ultraHdr, lookPreviewActive = effect != null,
         )
     }
@@ -237,14 +246,21 @@ class CameraController(private val context: Context) {
 
     /** Last zoom sent to the camera; null after a (re)bind so the next apply always sends it. */
     @Volatile private var requestedZoom: Float? = null
+    /**
+     * When streaming straight from a physical lens (e.g. the 3x telephoto), that lens's 1.0 zoom is the
+     * logical camera's [zoomScale]. Zoom values in and out of the controller stay in logical units.
+     */
+    @Volatile private var zoomScale: Float = 1f
+    @Volatile var boundPhysicalId: String? = null
+        private set
     @Volatile private var zoomRetriedFor: Float? = null
 
     fun setZoom(ratio: Float) {
         val cam = camera ?: return
         val z = cam.cameraInfo.zoomState.value
-        val r = ratio.coerceIn(z?.minZoomRatio ?: 1f, z?.maxZoomRatio ?: 1f)
+        val r = (ratio / zoomScale).coerceIn(z?.minZoomRatio ?: 1f, z?.maxZoomRatio ?: 1f) * zoomScale
         requestedZoom = r
-        val future = cam.cameraControl.setZoomRatio(r)
+        val future = cam.cameraControl.setZoomRatio(r / zoomScale)
         // A newer zoom request cancels this one, which is fine; any other failure (camera not ready
         // during a rebind) clears the request so the next apply retries it.
         future.addListener({
