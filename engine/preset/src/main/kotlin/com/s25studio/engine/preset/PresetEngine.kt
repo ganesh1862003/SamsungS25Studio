@@ -62,6 +62,8 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
         /** Above this rotation rate the phone is treated as moving (normal hand shake is ~0.02-0.05 rad/s). */
         const val SHAKE_THRESHOLD_RAD_S = 0.08f
         const val MAX_SHAKE_BLUR_PX = 2.0
+        /** Slowest shutter auto exposure uses handheld at normal frame rates. */
+        const val AUTO_HANDHELD_LIMIT_S = 1.0 / 30
     }
 
     fun resolve(preset: Preset, cond: Conditions, intensity: Float = preset.intensity): ResolvedPreset {
@@ -99,9 +101,13 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
             val pxPerSecond = ExposureEngine.shakeBlurPixels(cond.shakeRadS.toDouble(), 1.0, lens, lensChoice.zoomRatio, 4000) / ois
             if (pxPerSecond > 0) (MAX_SHAKE_BLUR_PX / pxPerSecond) else null
         } else null
-        val wantsManual = policy.maxShutterS != null || policy.minShutterS != null || tripod || shakeCapS != null
+        // A shutter limit of 1/30 s or slower is what auto exposure already keeps to handheld, so it
+        // does not justify manual exposure: auto lets the camera's own processing (multi-frame noise
+        // reduction on the S25) run, which manual sensor settings turn off.
+        val subjectNeedsFast = policy.maxShutterS?.let { it < AUTO_HANDHELD_LIMIT_S - 1e-6 } == true
+        val wantsManual = subjectNeedsFast || policy.minShutterS != null || tripod || shakeCapS != null
         if (lens != null && lens.supportsManualSensor && wantsManual && cond.sceneEv100 != null) {
-            val subjectCap = listOfNotNull(policy.maxShutterS, shakeCapS).minOrNull()
+            val subjectCap = listOfNotNull(policy.maxShutterS?.takeIf { subjectNeedsFast }, shakeCapS).minOrNull()
             if (shakeCapS != null && (policy.maxShutterS == null || shakeCapS < policy.maxShutterS))
                 notes += "Phone is moving: shutter kept at ${com.s25studio.core.model.ShutterFormat.format((ExposureEngine.snapShutterS(shakeCapS) * 1e9).toLong())} or faster to limit blur."
             val sol = ExposureEngine.solve(
@@ -125,7 +131,11 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
             notes += "Manual exposure not supported on this lens; using auto exposure with ${"%+.1f".format(evBias)} EV."
         }
 
-        val wb = (adapt.whiteBalanceK ?: policy.whiteBalanceK)?.let { WhiteBalance.Kelvin(it) } ?: WhiteBalance.Auto
+        // Lighting adaptations used to pin a Kelvin value for the guessed light. A Kelvin setting only
+        // moves warm/cool, so under LED or tube light it left a green cast the camera's auto white
+        // balance (which also corrects tint) avoids. Only a preset's deliberate creative Kelvin is kept;
+        // the adaptation's warmth intent stays in its grade.
+        val wb = policy.whiteBalanceK?.let { WhiteBalance.Kelvin(it) } ?: WhiteBalance.Auto
         var format = policy.format
         if (format.needsRaw && lens?.supportsRaw != true) { format = ImageFormat.JPEG_MAX; notes += "RAW not available; capturing max-quality JPEG." }
         val focus = when (val f = policy.focus) {

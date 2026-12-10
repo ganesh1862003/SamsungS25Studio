@@ -4,6 +4,7 @@ import com.s25studio.engine.color.ColorMath
 import com.s25studio.engine.color.ColorPipeline
 import com.s25studio.engine.color.GlobalGrade
 import com.s25studio.engine.color.Lut3D
+import com.s25studio.engine.color.Parallel
 import com.s25studio.engine.color.Rgb
 import com.s25studio.engine.color.SignatureLooks
 import kotlin.math.abs
@@ -81,9 +82,10 @@ class EditRenderer(private val bandHeight: Int = 256) {
 
     private fun applyMasks(img: ArgbImage, masks: List<MaskAdjustment>, luts: List<Lut3D>, subject: FloatPlane?, clarityMap: FloatPlane?) {
         val w = img.width; val h = img.height
-        val tmp = Rgb(); val lin = Rgb(); val lab = Rgb()
         val skyHint = MaskEvaluator.skyPrior(img)
-        for (y in 0 until h) {
+        Parallel.forRanges(h, minChunk = 16) { ya, yb ->
+        val tmp = Rgb(); val lin = Rgb(); val lab = Rgb()
+        for (y in ya until yb) {
             val yn = (y + 0.5f) / h
             for (x in 0 until w) {
                 val i = y * w + x
@@ -104,6 +106,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
                 img.pixels[i] = p
             }
         }
+        }
     }
 
     /** Luminance detail + chroma noise reduction, band by band. */
@@ -121,8 +124,15 @@ class EditRenderer(private val bandHeight: Int = 256) {
             Blur.reach(sigTexture), Blur.reach(sigSharp), Blur.reach(sigChroma), nrRadius * 2 + 2,
         )
         val out = ArgbImage(w, h)
-        var y0 = 0
-        while (y0 < h) {
+        // Bands are independent (read img, write disjoint rows of out), so they run on all cores,
+        // as many at once as the heap allows (~14 float planes per band in flight).
+        val bandBytes = w.toLong() * (bandHeight + 2 * margin) * 4L * 14L
+        val rt = Runtime.getRuntime()
+        val free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())
+        val threads = (free / 2 / bandBytes.coerceAtLeast(1)).toInt().coerceIn(1, Parallel.cores)
+        val bands = (h + bandHeight - 1) / bandHeight
+        Parallel.forEach(bands, threads) { band ->
+            val y0 = band * bandHeight
             val y1 = minOf(h, y0 + bandHeight)
             val a0 = maxOf(0, y0 - margin); val a1 = minOf(h, y1 + margin)
             val bh = a1 - a0
@@ -179,7 +189,6 @@ class EditRenderer(private val bandHeight: Int = 256) {
                     else Px.packF(a, r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
                 }
             }
-            y0 = y1
         }
         return out
     }
@@ -189,7 +198,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
         val cx = w / 2f; val cy = h / 2f
         val rmax = sqrt(cx * cx + cy * cy)
         val grainScale = e.grainSize.coerceIn(0.5f, 3f) * max(1f, max(w, h) / 4000f)
-        for (y in 0 until h) for (x in 0 until w) {
+        Parallel.forRanges(h, minChunk = 16) { ya, yb -> for (y in ya until yb) for (x in 0 until w) {
             val i = y * w + x
             val p = img.pixels[i]
             var r = Px.r(p) * Px.INV255; var g = Px.g(p) * Px.INV255; var b = Px.b(p) * Px.INV255
@@ -207,7 +216,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
                 r += n * amt; g += n * amt; b += n * amt
             }
             img.pixels[i] = Px.packF(Px.a(p), r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
-        }
+        } }
     }
 }
 
@@ -298,7 +307,7 @@ object Dehaze {
         val t = FloatPlane(pw, ph, FloatArray(pw * ph) { 1f - omega * t0.data[it] })
         val tRef = Blur.guidedSelf(t, 6, 1e-3f)
         val w = img.width; val h = img.height
-        for (y in 0 until h) {
+        Parallel.forRanges(h, minChunk = 16) { ya, yb -> for (y in ya until yb) {
             val py = (y + 0.5f) / h * ph - 0.5f
             for (x in 0 until w) {
                 val px = (x + 0.5f) / w * pw - 0.5f
@@ -313,7 +322,7 @@ object Dehaze {
                 }
                 img.pixels[i] = Px.packF(Px.a(p), r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
             }
-        }
+        } }
     }
 }
 

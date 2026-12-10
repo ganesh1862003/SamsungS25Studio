@@ -1,3 +1,12 @@
+# S25 Camera Studio 0.9.0-preview.13
+
+- Faster shots: the shutter is ready again as soon as the camera delivers the photo. The thumbnail appears straight away, and the look is applied and saved in the background (a ring on the thumbnail shows photos still saving). Before, the full 12 MP photo was graded on one CPU core before the next shot was allowed.
+- Look processing now uses all CPU cores (the S25 has 8), and the colour lookup no longer allocates memory for every pixel.
+- Closer to Samsung Camera indoors (from a side-by-side shot of a plate of food: ours was 1/400 s at ISO 1684, darker and green; Samsung's was 1/100 s at ISO 500):
+  - Presets keep auto white balance for indoor light instead of a fixed Kelvin. Kelvin only fixes warm against cool, not the green tint of LED and tube lights.
+  - A preset whose only limit is a 1/30 s or slower shutter stays in auto exposure. Auto lets the S25's own multi-frame noise reduction run, which manual sensor settings switch off.
+  - The fast shutter picked while the phone was moving is dropped once the phone has been held still for about 0.7 s.
+
 # S25 Camera Studio 0.9.0-preview.12
 
 - The camera is full screen, like the stock camera: no tab bar along the bottom, so the viewfinder and controls have more room. Presets, Looks, Editor and Library are in the new menu button (the grid icon, top left). The photo thumbnail still opens your latest photo. The other screens keep the tab bar, with Camera to come back.

@@ -27,6 +27,8 @@ import com.s25studio.engine.exposure.LongExposurePlanner
 import com.s25studio.core.model.ShutterFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
@@ -46,7 +48,14 @@ sealed interface CaptureProgress {
     data class Processing(val label: String) : CaptureProgress
 }
 
-data class CaptureOutcome(val photoIds: List<Long>, val message: String)
+data class CaptureOutcome(
+    val photoIds: List<Long>,
+    val message: String,
+    /** Single shots: small preview decoded straight from the camera's JPEG, shown before saving finishes. */
+    val quickThumb: Bitmap? = null,
+    /** Single shots: look processing and saving continue in the background; completes with the saved photo. */
+    val pendingSave: kotlinx.coroutines.Deferred<CaptureOutcome>? = null,
+)
 
 /**
  * Orchestrates drive modes (single, timer, burst, bracket, interval, HDR, night and long-exposure
@@ -59,6 +68,14 @@ class CapturePipeline(
     private val motion: MotionSensor,
 ) {
     private val renderer = EditRenderer()
+
+    /**
+     * Saving outlives the shutter press: the next shot can be taken while earlier ones are graded
+     * and written. One save at a time keeps full-resolution buffers from piling up in memory; each
+     * save itself uses every CPU core.
+     */
+    private val saveScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+    private val saveLock = kotlinx.coroutines.sync.Mutex()
 
     suspend fun capture(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
         if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
@@ -88,10 +105,17 @@ class CapturePipeline(
         } else {
             camera.captureJpegToFile(jpeg)
         }
-        val id = processAndSave(jpeg.readBytes(), base, s.look, s.lookIntensity, meta, rawUri, passthrough = s.format == ImageFormat.ULTRA_HDR)
+        val bytes = jpeg.readBytes()
         jpeg.delete()
         val msg = if (s.format.needsRaw && rawUri == null) "Saved JPEG (RAW not supported by this camera configuration)" else if (rawUri != null) "Saved RAW + JPEG" else "Saved"
-        return CaptureOutcome(listOf(id), msg)
+        val thumb = withContext(Dispatchers.Default) { runCatching { BitmapIO.decodeUpright(bytes, 256) }.getOrNull() }
+        val save = saveScope.async {
+            saveLock.withLock {
+                val id = processAndSave(bytes, base, s.look, s.lookIntensity, meta, rawUri, passthrough = s.format == ImageFormat.ULTRA_HDR)
+                CaptureOutcome(listOf(id), msg)
+            }
+        }
+        return CaptureOutcome(emptyList(), msg, thumb, save)
     }
 
     private suspend fun burst(s: CaptureSettings, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {

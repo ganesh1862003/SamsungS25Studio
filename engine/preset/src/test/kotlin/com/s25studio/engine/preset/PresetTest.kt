@@ -38,7 +38,8 @@ class PresetTest {
         assertTrue(sun.grade.highlights < 0f)
         assertEquals(CameraMode.HDR, back.mode)
         assertTrue(back.grade.shadows > sun.grade.shadows)
-        assertEquals(WhiteBalance.Kelvin(3300), tung.capture.whiteBalance)
+        // Indoor light keeps auto white balance: a fixed Kelvin cannot correct LED/tube green tint.
+        assertEquals(WhiteBalance.Auto, tung.capture.whiteBalance)
         assertTrue(sun.notes.isNotEmpty())
     }
 

@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -272,6 +273,9 @@ fun CameraScreen(
                 Box(Modifier.size(56.dp).clip(CircleShape).background(Color.DarkGray).clickable { onOpenLibrary(ui.lastPhotoId) }
                     .semantics { contentDescription = "Open last photo" }) {
                     ui.lastThumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().rotate(iconAngle), contentScale = ContentScale.Crop) }
+                    if (ui.savingCount > 0) androidx.compose.material3.CircularProgressIndicator(
+                        Modifier.fillMaxSize().semantics { stateDescription = "Saving ${ui.savingCount} photo" + if (ui.savingCount > 1) "s" else "" },
+                        color = Color.White, strokeWidth = 3.dp)
                 }
                 ShutterButton(ui.busy, ui.panoramaRunning, {
                     if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)

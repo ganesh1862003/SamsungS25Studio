@@ -72,6 +72,8 @@ data class CameraUiState(
     val message: String? = null,
     val lastThumb: Bitmap? = null,
     val lastPhotoId: Long? = null,
+    /** Shots taken but still being graded and saved in the background. */
+    val savingCount: Int = 0,
     val lensOptions: List<LensOption> = emptyList(),
     val facing: LensFacing = LensFacing.BACK,
     val panoramaRunning: Boolean = false,
@@ -464,6 +466,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     }
 
     private var lastShakeTuneMs = 0L
+    private var stillSinceMs = 0L
 
     /**
      * The light can stay the same while the phone starts moving (walking, a vehicle). If the current
@@ -475,7 +478,18 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val t = ui.settings.shutterNs ?: return null
         val lens = activeLens() ?: return null
         val now = System.currentTimeMillis()
-        if (ui.locks.shutter || m.onTripod || m.angularVelocity <= com.s25studio.engine.preset.PresetEngine.SHAKE_THRESHOLD_RAD_S || now - lastShakeTuneMs < 2500) return null
+        val threshold = com.s25studio.engine.preset.PresetEngine.SHAKE_THRESHOLD_RAD_S
+        // Once the phone is held still again, drop the fast "moving" shutter. Otherwise a shutter
+        // chosen while the phone was being swung into position stays for a still shot (seen on the S25:
+        // 1/400 s at ISO 1684 for a plate of food, where Samsung Camera used 1/100 s at ISO 500).
+        if (m.angularVelocity < threshold * 0.5f) { if (stillSinceMs == 0L) stillSinceMs = now } else stillSinceMs = 0L
+        val shakeCapped = ui.presetNotes.any { it.contains("Phone is moving") }
+        if (shakeCapped && !ui.locks.shutter && stillSinceMs != 0L && now - stillSinceMs >= 700) {
+            val ev = metered ?: sceneEvNow() ?: return null
+            lastShakeTuneMs = now
+            return LiveCalibrator.Decision(ev, ui.report?.lighting?.value, "Phone held still")
+        }
+        if (ui.locks.shutter || m.onTripod || m.angularVelocity <= threshold || now - lastShakeTuneMs < 2500) return null
         val ois = if (lens.opticalStabilization) 4.0 else 1.0
         val blurPx = com.s25studio.engine.exposure.ExposureEngine.shakeBlurPixels(m.angularVelocity.toDouble(), t / 1e9, lens, cameraState.value.zoomRatio, 4000) / ois
         if (blurPx <= com.s25studio.engine.preset.PresetEngine.MAX_SHAKE_BLUR_PX * 1.3) return null
@@ -554,6 +568,18 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 g.pipeline.capture(ui.settings, lens, meta(ui, lens)) { p -> _ui.update { it.copy(progress = p) } }
             }
             outcome.onSuccess { o ->
+                val pending = o.pendingSave
+                if (pending != null) {
+                    // Shutter is free again right away; the thumbnail comes from the camera's own JPEG.
+                    _ui.update { it.copy(busy = false, progress = null, lastThumb = o.quickThumb ?: it.lastThumb, savingCount = it.savingCount + 1) }
+                    val saved = runCatching { pending.await() }
+                    _ui.update { st ->
+                        st.copy(savingCount = (st.savingCount - 1).coerceAtLeast(0),
+                            message = saved.getOrNull()?.message ?: "Save failed: ${saved.exceptionOrNull()?.message}",
+                            lastPhotoId = saved.getOrNull()?.photoIds?.lastOrNull() ?: st.lastPhotoId)
+                    }
+                    return@onSuccess
+                }
                 _ui.update { it.copy(busy = false, progress = null, message = o.message, lastPhotoId = o.photoIds.lastOrNull() ?: it.lastPhotoId) }
                 o.photoIds.lastOrNull()?.let { loadThumb(it) }
             }.onFailure { e ->

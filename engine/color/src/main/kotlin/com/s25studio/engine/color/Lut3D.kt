@@ -20,39 +20,44 @@ class Lut3D(val size: Int, val data: FloatArray) {
         val r0 = fr.toInt().coerceAtMost(n - 1); val g0 = fg.toInt().coerceAtMost(n - 1); val b0 = fb.toInt().coerceAtMost(n - 1)
         val dr = fr - r0; val dg = fg - g0; val db = fb - b0
         val c000 = idx(r0, g0, b0); val c111 = idx(r0 + 1, g0 + 1, b0 + 1)
-        val o = FloatArray(3)
-        fun mix(w0: Float, i0: Int, w1: Float, i1: Int, w2: Float, i2: Int, w3: Float, i3: Int) {
-            for (k in 0 until 3) o[k] = w0 * data[i0 + k] + w1 * data[i1 + k] + w2 * data[i2 + k] + w3 * data[i3 + k]
-        }
+        // Tetrahedron weights and corner indices; no allocation per pixel (exports run this ~50M times).
+        val w0: Float; val w1: Float; val w2: Float; val w3: Float; val i1: Int; val i2: Int
         if (dr > dg) {
             if (dg > db) { // r > g > b
-                mix(1 - dr, c000, dr - dg, idx(r0 + 1, g0, b0), dg - db, idx(r0 + 1, g0 + 1, b0), db, c111)
+                w0 = 1 - dr; w1 = dr - dg; i1 = idx(r0 + 1, g0, b0); w2 = dg - db; i2 = idx(r0 + 1, g0 + 1, b0); w3 = db
             } else if (dr > db) { // r > b >= g
-                mix(1 - dr, c000, dr - db, idx(r0 + 1, g0, b0), db - dg, idx(r0 + 1, g0, b0 + 1), dg, c111)
+                w0 = 1 - dr; w1 = dr - db; i1 = idx(r0 + 1, g0, b0); w2 = db - dg; i2 = idx(r0 + 1, g0, b0 + 1); w3 = dg
             } else { // b >= r > g
-                mix(1 - db, c000, db - dr, idx(r0, g0, b0 + 1), dr - dg, idx(r0 + 1, g0, b0 + 1), dg, c111)
+                w0 = 1 - db; w1 = db - dr; i1 = idx(r0, g0, b0 + 1); w2 = dr - dg; i2 = idx(r0 + 1, g0, b0 + 1); w3 = dg
             }
         } else {
             if (db > dg) { // b > g >= r
-                mix(1 - db, c000, db - dg, idx(r0, g0, b0 + 1), dg - dr, idx(r0, g0 + 1, b0 + 1), dr, c111)
+                w0 = 1 - db; w1 = db - dg; i1 = idx(r0, g0, b0 + 1); w2 = dg - dr; i2 = idx(r0, g0 + 1, b0 + 1); w3 = dr
             } else if (db > dr) { // g >= b > r
-                mix(1 - dg, c000, dg - db, idx(r0, g0 + 1, b0), db - dr, idx(r0, g0 + 1, b0 + 1), dr, c111)
+                w0 = 1 - dg; w1 = dg - db; i1 = idx(r0, g0 + 1, b0); w2 = db - dr; i2 = idx(r0, g0 + 1, b0 + 1); w3 = dr
             } else { // g >= r >= b
-                mix(1 - dg, c000, dg - dr, idx(r0, g0 + 1, b0), dr - db, idx(r0 + 1, g0 + 1, b0), db, c111)
+                w0 = 1 - dg; w1 = dg - dr; i1 = idx(r0, g0 + 1, b0); w2 = dr - db; i2 = idx(r0 + 1, g0 + 1, b0); w3 = db
             }
         }
-        return out.set(o[0], o[1], o[2])
+        val d = data
+        return out.set(
+            w0 * d[c000] + w1 * d[i1] + w2 * d[i2] + w3 * d[c111],
+            w0 * d[c000 + 1] + w1 * d[i1 + 1] + w2 * d[i2 + 1] + w3 * d[c111 + 1],
+            w0 * d[c000 + 2] + w1 * d[i1 + 2] + w2 * d[i2 + 2] + w3 * d[c111 + 2],
+        )
     }
 
-    /** Apply to packed ARGB pixels in place (alpha preserved). Uses an 8-bit fast path cache-free loop. */
+    /** Apply to packed ARGB pixels in place (alpha preserved), split across the CPU cores. */
     fun applyArgb(pixels: IntArray, offset: Int = 0, count: Int = pixels.size - offset) {
-        val out = Rgb()
         val inv = 1f / 255f
-        for (i in offset until offset + count) {
-            val p = pixels[i]
-            apply(((p shr 16) and 0xFF) * inv, ((p shr 8) and 0xFF) * inv, (p and 0xFF) * inv, out)
-            pixels[i] = (p and 0xFF000000.toInt()) or
-                (to8(out.r) shl 16) or (to8(out.g) shl 8) or to8(out.b)
+        Parallel.forRanges(count, minChunk = 65_536) { from, to ->
+            val out = Rgb()
+            for (i in offset + from until offset + to) {
+                val p = pixels[i]
+                apply(((p shr 16) and 0xFF) * inv, ((p shr 8) and 0xFF) * inv, (p and 0xFF) * inv, out)
+                pixels[i] = (p and 0xFF000000.toInt()) or
+                    (to8(out.r) shl 16) or (to8(out.g) shl 8) or to8(out.b)
+            }
         }
     }
 
