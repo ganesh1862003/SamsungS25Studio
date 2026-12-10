@@ -154,20 +154,27 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private suspend fun bindNow(owner: LifecycleOwner, sp: Preview.SurfaceProvider, lens: LensInfo) {
         val phys = wantedPhysical(_ui.value.settings)
         val ok = runCatching {
-            g.camera.bind(owner, sp, lens, _ui.value.settings.format, analyzer, lutEffect, phys?.first, phys?.second ?: 1f)
+            g.camera.bind(owner, sp, lens, _ui.value.settings.format, analyzer, previewEffectFor(_ui.value.settings.format), phys?.first, phys?.second ?: 1f)
             g.camera.apply(_ui.value.settings)
         }
         if (ok.isFailure && phys != null) {
             physicalUnsupported = true
             _ui.update { it.copy(message = "This phone won't open the telephoto directly; using the camera's own lens choice") }
             runCatching {
-                g.camera.bind(owner, sp, lens, _ui.value.settings.format, analyzer, lutEffect)
+                g.camera.bind(owner, sp, lens, _ui.value.settings.format, analyzer, previewEffectFor(_ui.value.settings.format))
                 g.camera.apply(_ui.value.settings)
             }.onFailure { e -> _ui.update { it.copy(message = "Camera error: ${e.message}") } }
         } else ok.onFailure { e -> _ui.update { it.copy(message = "Camera error: ${e.message}") } }
     }
 
     @Volatile private var physicalUnsupported = false
+
+    /**
+     * Ultra HDR photos are saved as the camera made them (the look isn't applied), and the GL look
+     * effect on an Ultra HDR session made the S25 preview nearly black. So no preview effect then:
+     * the viewfinder shows what will be saved.
+     */
+    private fun previewEffectFor(f: com.s25studio.core.model.ImageFormat) = if (f == com.s25studio.core.model.ImageFormat.ULTRA_HDR) null else lutEffect
 
     /** The telephoto (and its zoom) to stream from directly, or null to let the logical camera choose. */
     private fun wantedPhysical(s: CaptureSettings): Pair<LensInfo, Float>? {
@@ -450,8 +457,31 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         _ui.update { it.copy(meteredEv = calibrator.currentEv) }
         verifyLive()
         val preset = ui.preset ?: return
-        if (decision == null || !appSettings.liveCalibration || ui.mode == CameraMode.PRO_MANUAL || ui.busy) return
-        withContext(Dispatchers.Main) { recalibrate(preset, decision) }
+        if (!appSettings.liveCalibration || ui.mode == CameraMode.PRO_MANUAL || ui.busy) return
+        val shakeDecision = if (decision == null) shakeRetune(ui, metered) else null
+        val d = decision ?: shakeDecision ?: return
+        withContext(Dispatchers.Main) { recalibrate(preset, d) }
+    }
+
+    private var lastShakeTuneMs = 0L
+
+    /**
+     * The light can stay the same while the phone starts moving (walking, a vehicle). If the current
+     * manual shutter would blur by more than ~2 px at the measured rotation rate, re-solve the preset
+     * (it then raises ISO for a faster shutter). At most every 2.5 s.
+     */
+    private fun shakeRetune(ui: CameraUiState, metered: Double?): LiveCalibrator.Decision? {
+        val m = motion.value
+        val t = ui.settings.shutterNs ?: return null
+        val lens = activeLens() ?: return null
+        val now = System.currentTimeMillis()
+        if (ui.locks.shutter || m.onTripod || m.angularVelocity <= com.s25studio.engine.preset.PresetEngine.SHAKE_THRESHOLD_RAD_S || now - lastShakeTuneMs < 2500) return null
+        val ois = if (lens.opticalStabilization) 4.0 else 1.0
+        val blurPx = com.s25studio.engine.exposure.ExposureEngine.shakeBlurPixels(m.angularVelocity.toDouble(), t / 1e9, lens, cameraState.value.zoomRatio, 4000) / ois
+        if (blurPx <= com.s25studio.engine.preset.PresetEngine.MAX_SHAKE_BLUR_PX * 1.3) return null
+        val ev = metered ?: sceneEvNow() ?: return null
+        lastShakeTuneMs = now
+        return LiveCalibrator.Decision(ev, ui.report?.lighting?.value, "Phone is moving (~${blurPx.toInt()} px blur at ${ShutterFormat.format(t)})")
     }
 
     /**

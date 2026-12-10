@@ -1,3 +1,8 @@
+# S25 Camera Studio 0.9.0-preview.11
+
+- Ultra HDR: the viewfinder no longer goes nearly black. The look's live preview effect is now off while Ultra HDR is selected. Ultra HDR photos are saved as the camera makes them, without the look, so the viewfinder now matches the photo.
+- Phone moving while the light stays the same: if the current shutter would blur by more than about 2 px, the mode is re-tuned (a higher ISO for a faster shutter). Before, this only happened when the light changed, so a food preset could stay at ISO 25 at 1/50 with a shake warning.
+
 # S25 Camera Studio 0.9.0-preview.10
 
 - Zoom is now written straight into every camera request as well as through CameraX. On the S25 the live view sometimes stayed at 1.0× (seen at 3× in a dim restaurant) even though the self-test zoomed correctly.
