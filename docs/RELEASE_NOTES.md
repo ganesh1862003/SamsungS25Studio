@@ -1,6 +1,7 @@
 # S25 Camera Studio 0.9.0-preview.12
 
 - The camera is full screen, like the stock camera: no tab bar along the bottom, so the viewfinder and controls have more room. Presets, Looks, Editor and Library are in the new menu button (the grid icon, top left). The photo thumbnail still opens your latest photo. The other screens keep the tab bar, with Camera to come back.
+- Less stacked over the viewfinder: the Smart Director chip hides while the manual panel is open, the manual panel is tighter, and the EV tab only appears in auto exposure (it did nothing with manual ISO and shutter).
 
 # S25 Camera Studio 0.9.0-preview.11
 

@@ -55,14 +55,18 @@ private enum class ManualTab(val title: String) { ISO("ISO"), SHUTTER("Shutter")
 @Composable
 fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
     val t = LocalStudio.current
-    var tab by remember { mutableStateOf(ManualTab.ISO) }
+    var chosen by remember { mutableStateOf(ManualTab.ISO) }
     val lens = cam.activeLens
     val s = ui.settings
-    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(t.cornerLarge)).background(t.overlayScrim).padding(10.dp)) {
+    // EV only does something in auto exposure, so its tab is hidden while ISO/shutter are manual
+    // (instead of a tab that only says it doesn't apply).
+    val tabs = ManualTab.entries.filter { it != ManualTab.EV || !s.isManualExposure }
+    val tab = if (chosen in tabs) chosen else ManualTab.ISO
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(t.cornerLarge)).background(t.overlayScrim).padding(horizontal = 8.dp, vertical = 4.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            ManualTab.entries.forEach { m ->
+            tabs.forEach { m ->
                 val locked = when (m) { ManualTab.ISO -> ui.locks.iso; ManualTab.SHUTTER -> ui.locks.shutter; ManualTab.EV -> ui.locks.ev; ManualTab.WB -> ui.locks.whiteBalance; ManualTab.FOCUS -> ui.locks.focus; ManualTab.METER -> ui.locks.metering; else -> false }
-                Pill(m.title + if (locked) " •" else "", tab == m, { tab = m }, Modifier.padding(end = 6.dp), sub = if (locked) "locked by you" else null)
+                Pill(m.title + if (locked) " •" else "", tab == m, { chosen = m }, Modifier.padding(end = 6.dp), sub = if (locked) "locked by you" else null)
             }
         }
         if (ui.locks.any) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -70,7 +74,7 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
                 Modifier.weight(1f), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
             Pill("Reset to auto", false, { vm.resetToAuto() }, Modifier.padding(start = 6.dp))
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(2.dp))
         if (lens == null) { Text("Camera not ready", color = Color.White); return@Column }
         when (tab) {
             ManualTab.ISO -> {

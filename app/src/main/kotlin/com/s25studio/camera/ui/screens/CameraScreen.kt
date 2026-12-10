@@ -218,8 +218,9 @@ fun CameraScreen(
                 Text(txt, color = t.accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
             // Smart Director chip sits just above the lens buttons, out of the middle of the frame.
-            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
-            if (settings.smartDirector) ui.report?.let { rep ->
+            if (settings.smartDirector && !showManual && ui.report != null) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
+            // Hidden while the manual panel is open, so the two don't stack over the viewfinder.
+            if (settings.smartDirector && !showManual) ui.report?.let { rep ->
                 val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING }
                 Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(t.cornerLarge))
                     .background(t.overlayScrim).clickable(onClickLabel = "Open recommendations", role = Role.Button) { showDirector = true }.padding(horizontal = 12.dp, vertical = 8.dp)
