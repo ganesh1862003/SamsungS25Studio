@@ -83,6 +83,13 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
             Toggle("Focus peaking", s.focusPeaking) { v -> vm.update { it.copy(focusPeaking = v) } }
             Toggle("Haptic feedback", s.haptics) { v -> vm.update { it.copy(haptics = v) } }
 
+            Section("Shutter")
+            Toggle("Fast shutter", s.fastShutter) { v -> vm.update { it.copy(fastShutter = v) } }
+            Text("On: the photo is taken the moment you press, using the frame the camera already has ready where the phone supports it. " +
+                "Off: the camera re-meters and settles before each shot, which can take up to a second but gives it the most time to process. " +
+                "RAW and Ultra HDR always use the slower, maximum-quality capture.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             Section("Telephoto")
             Toggle("Always use the telephoto lens at 3× and above", s.forceTelephoto) { v -> vm.update { it.copy(forceTelephoto = v) } }
             Text("Normally the camera picks the lens. Indoors, in dim light or close up, the S25 stays on the main camera and crops it, " +

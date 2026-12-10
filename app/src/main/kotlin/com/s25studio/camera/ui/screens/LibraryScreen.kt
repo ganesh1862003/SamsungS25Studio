@@ -99,7 +99,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
                     .combinedClickable(onClickLabel = "Edit", onLongClickLabel = "More actions", onClick = { onOpen(p.id) }, onLongClick = { actionFor = p })
                     // Named even before (or if) its thumbnail loads; the image itself is decorative.
                     .semantics(mergeDescendants = true) {
-                        contentDescription = listOfNotNull(p.summary.ifBlank { "Photo" }, if (p.favourite) "favourite" else null, if (p.rawUri != null) "RAW" else null).joinToString(", ")
+                        contentDescription = listOfNotNull(p.summary.lineSequence().firstOrNull()?.ifBlank { null } ?: "Photo", if (p.favourite) "favourite" else null, if (p.rawUri != null) "RAW" else null).joinToString(", ")
                     }) {
                     bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     if (p.favourite) Icon(Icons.Filled.Star, null, Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp), tint = Color(0xFFFFC94D))

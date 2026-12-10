@@ -331,7 +331,7 @@ class CapturePipeline(
             // The merged result becomes the "original" for later re-editing (recipe re-applies only the look).
             val originalBytes = BitmapIO.encodeJpeg(BitmapIO.toBitmap(img), 97)
             val original = if (meta.keepOriginal) media.storeOriginal(base, originalBytes) else null
-            val id = insert(base, outBytes, exifSource, original, null, bmp.width, bmp.height, look, recipe.copy(detail = Detail()), meta.copy(summary = meta.summary + " · " + note), rewriteExif = true)
+            val id = insert(base, outBytes, exifSource, original, null, bmp.width, bmp.height, look, recipe.copy(detail = Detail()), meta.copy(summary = meta.summary + "\nProcessing: " + note), rewriteExif = true)
             bmp.recycle()
             id
         }
@@ -340,15 +340,41 @@ class CapturePipeline(
                                look: LookId, recipe: EditRecipe, meta: CaptureMeta, rewriteExif: Boolean): Long {
         val tmp = File(media.tempDir(), "$base.out.jpg")
         tmp.writeBytes(outBytes)
-        if (rewriteExif) BitmapIO.copyExif(exifSource, tmp, meta.stripLocation, "S25 Camera Studio", "${look.code} ${meta.mode.title}")
+        // Record the camera's actual values (from the EXIF the camera wrote into this very frame)
+        // next to what the app asked for, so every photo says which preset and settings made it.
+        val actual = actualSettings(exifSource)
+        val details = listOfNotNull(actual?.let { "Camera used: $it" }, meta.summary.ifBlank { null }).joinToString("\n")
+        if (rewriteExif) BitmapIO.copyExif(exifSource, tmp, meta.stripLocation, "S25 Camera Studio",
+            "S25 Camera Studio | " + details.replace("\n", " | ").replace(" · ", ", ").replace("×", "x"))
         val uri = media.saveFile("$base.jpg", "image/jpeg", tmp)
         tmp.delete()
         return photos.insert(PhotoEntity(
             displayUri = uri.toString(), originalPath = original?.absolutePath, rawUri = rawUri?.toString(),
             createdAt = System.currentTimeMillis(), width = w, height = h, mode = meta.mode.name, presetId = meta.presetId,
-            look = look.name, recipeJson = recipe.toJson(), summary = meta.summary,
+            look = look.name, recipeJson = recipe.toJson(), summary = details,
         ))
     }
+
+    /** ISO, shutter, aperture, focal length, white balance, EV and flash as the camera recorded them. */
+    private fun actualSettings(jpeg: ByteArray): String? = runCatching {
+        val e = androidx.exifinterface.media.ExifInterface(java.io.ByteArrayInputStream(jpeg))
+        val iso = e.getAttribute(androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
+        val t = e.getAttributeDouble(androidx.exifinterface.media.ExifInterface.TAG_EXPOSURE_TIME, 0.0)
+        val f = e.getAttributeDouble(androidx.exifinterface.media.ExifInterface.TAG_F_NUMBER, 0.0)
+        val eq = e.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0)
+        val wb = e.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_WHITE_BALANCE, -1)
+        val ev = e.getAttributeDouble(androidx.exifinterface.media.ExifInterface.TAG_EXPOSURE_BIAS_VALUE, Double.NaN)
+        val flash = e.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_FLASH, -1)
+        listOfNotNull(
+            iso?.let { "ISO $it" },
+            t.takeIf { it > 0 }?.let { com.s25studio.core.model.ShutterFormat.format((it * 1e9).toLong()) },
+            f.takeIf { it > 0 }?.let { "f/%.1f".format(it) },
+            eq.takeIf { it > 0 }?.let { "$it mm eq" },
+            when (wb) { 0 -> "WB auto"; 1 -> "WB manual"; else -> null },
+            ev.takeIf { !it.isNaN() }?.let { "EV %+.1f".format(it) },
+            when { flash < 0 -> null; flash and 1 == 1 -> "flash fired"; else -> "no flash" },
+        ).joinToString(" · ").ifBlank { null }
+    }.getOrNull()
 
     @Suppress("unused")
     private fun Bitmap.sizeLabel() = "${width}x$height"

@@ -123,7 +123,10 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 val first = appSettings == AppSettings() && s != appSettings
                 val teleChanged = s.forceTelephoto != appSettings.forceTelephoto
                 appSettings = s
+                val fastChanged = g.camera.fastCapture != s.fastShutter
+                g.camera.fastCapture = s.fastShutter
                 if (teleChanged) { physicalUnsupported = false; scheduleApply() }
+                if (fastChanged && !teleChanged) scheduleApply()
                 if (first) _ui.update { it.copy(settings = it.settings.copy(look = s.defaultLook, lookIntensity = s.defaultLookIntensity, jpegQuality = s.jpegQuality)) }
                 refreshLut()
             }
@@ -588,14 +591,38 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         }
     }
 
+    /**
+     * What the app asked the camera for at the moment of the press: preset, mode, scene and every
+     * capture setting. The camera's actual values are read back from the photo itself when it is
+     * saved (see CapturePipeline.actualSettings), so the photo records both.
+     */
     private fun meta(ui: CameraUiState, lens: LensInfo): CaptureMeta {
-        val r = cameraState.value.readout
-        val iso = ui.settings.iso ?: r.iso
-        val t = ui.settings.shutterNs ?: r.exposureNs
+        val st = ui.settings
         val eq = (lens.equivalentFocalLength35mm * cameraState.value.zoomRatio).toInt()
-        val scene = ui.report?.let { "${it.subject.value.label} · ${it.lighting.value.label}" } ?: ""
-        val summary = listOfNotNull(iso?.let { "ISO $it" }, t?.let { ShutterFormat.format(it) }, "${eq}mm eq", ui.settings.look.code, scene.ifBlank { null }).joinToString(" · ")
-        return CaptureMeta(ui.mode, ui.preset?.id, summary, appSettings.stripLocation, appSettings.keepOriginals, ui.settings.jpegQuality)
+        val scene = ui.report?.let { "${it.subject.value.label} · ${it.lighting.value.label}" }
+        val wb = when (val w = st.whiteBalance) {
+            WhiteBalance.Auto -> "auto"
+            is WhiteBalance.Kelvin -> "${w.kelvin} K"
+            is WhiteBalance.Preset -> w.mode.name.lowercase().replace('_', ' ')
+        }
+        val focus = when (val f = st.focus) {
+            is FocusStrategy.Manual -> "manual %.1f dpt".format(f.diopters)
+            else -> f::class.simpleName.orEmpty().replace(Regex("([a-z])([A-Z])"), "$1 $2").lowercase()
+        }
+        val lines = listOfNotNull(
+            "Preset: " + (ui.preset?.let { "${it.name} (${it.category.title})" } ?: "none"),
+            "Mode: ${ui.mode.title}" + (scene?.let { " · Scene: $it" } ?: ""),
+            "Asked for: " + listOfNotNull(
+                "ISO " + (st.iso?.toString() ?: "auto"),
+                "shutter " + (st.shutterNs?.let { ShutterFormat.format(it) } ?: "auto"),
+                if (st.iso == null) "EV %+.1f".format(st.exposureCompensationEv) else null,
+                "WB $wb", "metering ${st.metering.label.lowercase()}", "focus $focus",
+                "%.1f× (%d mm eq)".format(cameraState.value.zoomRatio, eq), st.format.label,
+                "look ${st.look.title} ${(st.lookIntensity * 100).toInt()}%",
+                if (st.flash) "flash on" else null,
+            ).joinToString(" · "),
+        )
+        return CaptureMeta(ui.mode, ui.preset?.id, lines.joinToString("\n"), appSettings.stripLocation, appSettings.keepOriginals, st.jpegQuality)
     }
 
     private fun panorama() {

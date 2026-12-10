@@ -1,3 +1,12 @@
+# S25 Camera Studio 0.9.0-preview.14
+
+- Shorter shutter lag: photos are now taken with zero shutter lag where the camera supports it (the frame already captured when you press), otherwise in minimum-latency mode. Before, every shot ran the camera's full "maximum quality" sequence, re-metering and waiting for exposure and focus to settle first. Settings > Shutter > Fast shutter switches back. RAW and Ultra HDR keep the maximum-quality capture.
+- Every photo now records how it was made. Long-press a photo in the Library to see:
+  - Camera used: the ISO, shutter, aperture, focal length, white balance, EV and flash the camera actually applied, read from the photo itself.
+  - Preset (or none), mode and recognised scene.
+  - Asked for: every setting the app requested (ISO, shutter, EV, WB, metering, focus, zoom, format, look and strength).
+  The same text is written into the photo's EXIF user comment, so other apps can read it too.
+
 # S25 Camera Studio 0.9.0-preview.13
 
 - Faster shots: the shutter is ready again as soon as the camera delivers the photo. The thumbnail appears straight away, and the look is applied and saved in the background (a ring on the thumbnail shows photos still saving). Before, the full 12 MP photo was graded on one CPU core before the next shot was allowed.

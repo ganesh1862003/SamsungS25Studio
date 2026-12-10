@@ -178,8 +178,20 @@ class CameraController(private val context: Context) {
         val rawJpeg = capCaps?.supportedOutputFormats?.contains(ImageCapture.OUTPUT_FORMAT_RAW_JPEG) == true
         val ultraHdr = capCaps?.supportedOutputFormats?.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) == true
 
+        // Shutter lag: MAXIMIZE_QUALITY runs a full auto-exposure precapture sequence and waits for 3A
+        // to settle before every shot (most of the delay felt on the S25). Fast capture uses zero
+        // shutter lag where the camera supports it (the frame already in the ring buffer when the
+        // button is pressed), otherwise MINIMIZE_LATENCY. RAW and Ultra HDR keep MAXIMIZE_QUALITY.
+        val plainJpeg = !(format.needsRaw && rawJpeg) && !(format == ImageFormat.ULTRA_HDR && ultraHdr)
+        val captureMode = when {
+            !fastCapture || !plainJpeg -> ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+            camInfo?.isZslSupported == true -> ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG
+            else -> ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+        }
+        boundFastCapture = fastCapture
+        boundCaptureMode = captureMode
         val icBuilder = ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setCaptureMode(captureMode)
             .setJpegQuality(100)
             .setTargetRotation(targetRotation)
         when {
@@ -238,7 +250,15 @@ class CameraController(private val context: Context) {
         _state.value = _state.value.copy(bound = false)
     }
 
+    /** Prefer a short shutter lag over the camera's slower "maximum quality" capture sequence. */
+    @Volatile var fastCapture: Boolean = true
+    private var boundFastCapture: Boolean? = null
+    /** The ImageCapture mode in use (for the self-test and diagnostics). */
+    var boundCaptureMode: Int = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+        private set
+
     fun needsRebind(format: ImageFormat): Boolean {
+        if (boundFastCapture != null && boundFastCapture != fastCapture) return true
         val last = lastAppliedFormat ?: return true
         fun cls(f: ImageFormat) = when { f.needsRaw -> 1; f == ImageFormat.ULTRA_HDR -> 2; else -> 0 }
         return cls(last) != cls(format)
