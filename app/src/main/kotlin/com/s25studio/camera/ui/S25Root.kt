@@ -86,7 +86,10 @@ fun S25Root(settings: AppSettings) {
 
     Scaffold(
         bottomBar = {
-            if (current != "settings") NavigationBar {
+            // The camera is full screen like a stock camera app: no tab bar there. Other screens are in
+            // the camera's top-bar menu (and the thumbnail opens Library); they show the tab bar.
+            val route = current.substringBefore("?")
+            if (current != "settings" && route != Tab.CAMERA.route && route != Tab.MANUAL.route) NavigationBar {
                 // Five destinations (Material 3: 3 to 5). Manual is the camera with the Pro panel open,
                 // so the Camera tab stays selected there.
                 Tab.entries.filter { it != Tab.MANUAL }.forEach { tab ->
@@ -109,12 +112,16 @@ fun S25Root(settings: AppSettings) {
                 composable(Tab.CAMERA.route) {
                     CameraScreen(cameraVm, settings, proLayout = false,
                         onOpenLibrary = { id -> if (id != null) { editorVm.open(id); go(Tab.EDITOR.route) } else go(Tab.LIBRARY.route) },
-                        onOpenSettings = { nav.navigate("settings") })
+                        onOpenSettings = { nav.navigate("settings") },
+                        screens = Tab.entries.filter { it != Tab.CAMERA && it != Tab.MANUAL }.map { Triple(it.label, it.icon, it.route) },
+                        onOpenScreen = { go(it) })
                 }
                 composable(Tab.MANUAL.route) {
                     CameraScreen(cameraVm, settings, proLayout = true,
                         onOpenLibrary = { id -> if (id != null) { editorVm.open(id); go(Tab.EDITOR.route) } else go(Tab.LIBRARY.route) },
-                        onOpenSettings = { nav.navigate("settings") })
+                        onOpenSettings = { nav.navigate("settings") },
+                        screens = Tab.entries.filter { it != Tab.CAMERA && it != Tab.MANUAL }.map { Triple(it.label, it.icon, it.route) },
+                        onOpenScreen = { go(it) })
                 }
                 composable(Tab.PRESETS.route) {
                     PresetsScreen(presetsVm, onUse = { p -> cameraVm.applyPreset(p); go(Tab.CAMERA.route) })

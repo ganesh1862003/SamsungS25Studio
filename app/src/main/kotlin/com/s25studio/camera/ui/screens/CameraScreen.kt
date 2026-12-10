@@ -27,6 +27,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.FlashOff
@@ -93,6 +94,9 @@ fun CameraScreen(
     proLayout: Boolean,
     onOpenLibrary: (Long?) -> Unit,
     onOpenSettings: () -> Unit,
+    /** Other screens (label, icon, route), shown in the top-bar menu because the camera has no tab bar. */
+    screens: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, String>> = emptyList(),
+    onOpenScreen: (String) -> Unit = {},
 ) {
     val ui by vm.ui.collectAsState()
     val cam by vm.cameraState.collectAsState()
@@ -144,6 +148,18 @@ fun CameraScreen(
         // ---- Top bar ----
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (screens.isNotEmpty()) Box {
+                    var menu by remember { mutableStateOf(false) }
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(t.touchTarget)) {
+                        Icon(Icons.Filled.Apps, "Presets, looks, editor and library", tint = Color.White, modifier = Modifier.rotate(iconAngle))
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        screens.forEach { (label, icon, route) ->
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, null) },
+                                onClick = { menu = false; onOpenScreen(route) })
+                        }
+                    }
+                }
                 IconButton(onClick = onOpenSettings, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White, modifier = Modifier.rotate(iconAngle)) }
                 IconButton(onClick = { vm.updateSettings { it.copy(flash = !it.flash) } }, modifier = Modifier.size(t.touchTarget)) {
                     Icon(if (ui.settings.flash) Icons.Filled.FlashOn else Icons.Filled.FlashOff, if (ui.settings.flash) "Flash on" else "Flash off", tint = Color.White, modifier = Modifier.rotate(iconAngle))
