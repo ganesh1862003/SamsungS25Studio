@@ -41,7 +41,19 @@ class NavigationUiTest {
     }
 }
 
-/** A bottom navigation tab, found by its visible label (the merged, clickable tab node). */
-internal fun androidx.compose.ui.test.junit4.ComposeTestRule.tab(label: String) =
-    onNode(androidx.compose.ui.test.hasText(label) and androidx.compose.ui.test.hasClickAction() and
-        androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Selected))
+/**
+ * Opens a screen by its label. Other screens show the bottom bar; the camera is full screen,
+ * so from there the screen is picked from its top-left menu. Returns the node to click.
+ */
+internal fun androidx.compose.ui.test.junit4.ComposeTestRule.tab(label: String): androidx.compose.ui.test.SemanticsNodeInteraction {
+    val barTab = androidx.compose.ui.test.hasText(label) and androidx.compose.ui.test.hasClickAction() and
+        androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Selected)
+    waitForIdle()
+    if (onAllNodes(barTab).fetchSemanticsNodes().isNotEmpty()) return onNode(barTab)
+    val menu = androidx.compose.ui.test.hasContentDescription("Presets, looks, editor and library") and androidx.compose.ui.test.hasClickAction()
+    waitUntil(10_000) { onAllNodes(menu).fetchSemanticsNodes().isNotEmpty() }
+    onNode(menu).performClick()
+    val item = androidx.compose.ui.test.hasText(label) and androidx.compose.ui.test.hasClickAction()
+    waitUntil(5_000) { onAllNodes(item).fetchSemanticsNodes().isNotEmpty() }
+    return onNode(item)
+}
