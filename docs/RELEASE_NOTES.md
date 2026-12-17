@@ -1,3 +1,9 @@
+# S25 Camera Studio 0.9.0-preview.16
+
+- Dim rooms no longer go black. When the phone moved, the app picked a fast "anti-shake" shutter (1/400 s at ISO 1591 in a room at EV 2.7), about 4 stops too dark. A shake-limited shutter may now cost at most 0.7 EV; beyond that the camera's auto exposure and stabilisation take over, with a "hold still" note.
+- In low light (below EV 6) presets no longer use digital zoom: a food preset framed at 2x, a crop of the main sensor, so the photo was softer and noisier (ISO 3753) than Samsung Camera's 1x shot. It now stays at the lens's native framing; you can still zoom by hand.
+- Faster look processing: the wide local-contrast ("clarity") step is computed on a downscaled image. Vibrant on a 12 MP photo went from about 3.1 s to 1.0 s in a 4-core benchmark (CIN 1.9 s to 0.7 s), so background saving finishes sooner.
+
 # S25 Camera Studio 0.9.0-preview.15
 
 - Luxury Editorial (LUX) no longer washes photos out. At 80% it lifted blacks to 8% grey, capped whites at 92%, lifted shadows further and softened local contrast, so a backlit window portrait came out grey and faded. Blacks now stay near black and whites reach about 97%; the muted palette, warm highlights and skin protection are unchanged. The Window Light preset no longer adds its own extra shadow lift.

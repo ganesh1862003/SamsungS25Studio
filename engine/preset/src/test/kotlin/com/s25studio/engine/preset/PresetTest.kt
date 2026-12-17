@@ -119,4 +119,21 @@ class PresetTest {
         assertTrue("shutter ${t}ns", t <= 4_000_000L)
         assertTrue(moving.notes.any { it.startsWith("Phone is moving") })
     }
+
+    @Test fun movingPhoneInDimLightStaysBright() {
+        // S25, dim room (EV 2.7), food preset at 2x, phone moving: the shake cap chose 1/400 s at
+        // ISO 1591, about 4 stops under and a black viewfinder. It must fall back to auto exposure.
+        val p = PresetLibrary.byId("food.restaurant")!!
+        val r = engine.resolve(p, Conditions(LightingProfile.LOW_LIGHT, sceneEv100 = 2.7, shakeRadS = 0.4f))
+        assertNull("no dark manual shutter", r.capture.shutterNs)
+        assertTrue(r.notes.any { it.contains("too low for a fast shutter") })
+    }
+
+    @Test fun lowLightAvoidsDigitalZoom() {
+        val p = PresetLibrary.byId("food.restaurant")!!
+        val bright = engine.resolve(p, Conditions(LightingProfile.INDOOR_WARM, sceneEv100 = 8.0))
+        val dim = engine.resolve(p, Conditions(LightingProfile.LOW_LIGHT, sceneEv100 = 3.0))
+        if (bright.lens?.optical == false) assertTrue("dim ${dim.lens?.zoomRatio} < bright ${bright.lens?.zoomRatio}", dim.lens!!.zoomRatio < bright.lens!!.zoomRatio)
+        assertTrue(dim.lens?.optical != false)
+    }
 }

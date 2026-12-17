@@ -64,6 +64,10 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
         const val MAX_SHAKE_BLUR_PX = 2.0
         /** Slowest shutter auto exposure uses handheld at normal frame rates. */
         const val AUTO_HANDHELD_LIMIT_S = 1.0 / 30
+        /** Scene EV100 below which a preset avoids digital zoom. */
+        const val LOW_LIGHT_EV = 6.0
+        /** A shake-limited shutter may cost at most this much exposure before auto exposure takes over. */
+        const val MAX_SHAKE_UNDEREXPOSURE_EV = 0.7
     }
 
     fun resolve(preset: Preset, cond: Conditions, intensity: Float = preset.intensity): ResolvedPreset {
@@ -81,7 +85,20 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
         val unmet = preset.requirements.filterNot { compatibility.has(it) }.toSet()
         unmet.forEach { notes += "Device lacks ${it.label}; preset runs with a fallback." }
 
-        val lensChoice = chooseLens(preset.lens)
+        var lensChoice = chooseLens(preset.lens)
+        // In low light a digital crop throws away light and detail (seen on the S25: a food preset at
+        // 2x, ISO 3753, soft and grey next to Samsung Camera's 1x shot). Fall back to the lens's native
+        // framing; the photographer can still zoom by hand.
+        val dim = (cond.sceneEv100 ?: 10.0) < LOW_LIGHT_EV
+        if (dim && lensChoice != null && !lensChoice.optical) {
+            val native = lensChoice.lens.equivalentFocalLength35mm
+            val baseEq = lensChoice.targetEquivMm / lensChoice.zoomRatio.coerceAtLeast(0.01f)
+            if (native > 0f && baseEq > 0f) {
+                val zr = native / baseEq
+                lensChoice = lensChoice.copy(zoomRatio = zr, targetEquivMm = native, optical = true,
+                    note = "Low light: ${native.toInt()}mm-equivalent without digital zoom for a brighter, cleaner photo.")
+            }
+        }
         lensChoice?.let { notes += it.note }
 
         val policy = preset.capture
@@ -116,6 +133,15 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
                     compensationEv = evBias.toDouble(), stabilizationFactor = if (lens.opticalStabilization) 4.0 else 1.0),
             )
             iso = sol.iso; shutter = sol.shutterNs
+            // The shake cap alone must never leave the photo dark: in dim light auto exposure with
+            // stabilisation gives a far better picture than a frozen but black one (seen on the S25:
+            // 1/400 s at ISO 1591 in a dim room, a black viewfinder).
+            val onlyForShake = shakeCapS != null && !subjectNeedsFast && policy.minShutterS == null && !tripod
+            if (onlyForShake && sol.underexposureEv > MAX_SHAKE_UNDEREXPOSURE_EV) {
+                iso = null; shutter = null
+                notes.removeAll { it.startsWith("Phone is moving") }
+                notes += "Phone is moving but the light is too low for a fast shutter: hold still for a sharp photo."
+            }
             policy.minShutterS?.let { minS ->
                 val minNs = (minS * 1e9).toLong()
                 if (shutter!! < minNs) {
@@ -126,7 +152,7 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
                     if (iso == lens.isoRange?.lower && factor > 1.5) notes += "Scene too bright for ${com.s25studio.core.model.ShutterFormat.format(minNs)} at base ISO; expect some overexposure (no ND filter)."
                 }
             }
-            if (sol.underexposureEv > 0.5) notes += "Light is limited: about %.1f EV under target at ISO %d. Consider Night mode or a support.".format(sol.underexposureEv, sol.iso)
+            if (iso != null && sol.underexposureEv > 0.5) notes += "Light is limited: about %.1f EV under target at ISO %d. Consider Night mode or a support.".format(sol.underexposureEv, sol.iso)
         } else if (wantsManual && (lens == null || !lens.supportsManualSensor)) {
             notes += "Manual exposure not supported on this lens; using auto exposure with ${"%+.1f".format(evBias)} EV."
         }

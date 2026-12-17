@@ -119,14 +119,31 @@ class EditRenderer(private val bandHeight: Int = 256) {
         val sigChroma = (3f * scale).coerceAtLeast(1f)
         val nrRadius = (2f * scale).toInt().coerceAtLeast(1)
         val needClarity = d.clarity != 0f || clarityMap != null
+        // Clarity is a very wide blur (sigma ~50 px at 12 MP). Computing it at full resolution meant
+        // every band also processed ~150 rows of margin above and below. It is smooth by nature, so it
+        // is computed once on a downscaled luma image and sampled back bilinearly: same result to the
+        // eye, a fraction of the work, and the bands only need the small detail margins.
+        val clarityDown = maxOf(1, (sigClarity / 6f).toInt())
+        val clarityBase: FloatPlane? = if (needClarity) {
+            val dw = (w + clarityDown - 1) / clarityDown; val dh = (h + clarityDown - 1) / clarityDown
+            val small = FloatPlane(dw, dh)
+            Parallel.forRanges(dh, minChunk = 8) { ya, yb ->
+                for (sy in ya until yb) for (sx in 0 until dw) {
+                    var acc = 0f; var n = 0
+                    val x0 = sx * clarityDown; val y0 = sy * clarityDown
+                    for (yy in y0 until minOf(h, y0 + clarityDown)) for (xx in x0 until minOf(w, x0 + clarityDown)) { acc += Px.luma(img.pixels[yy * w + xx]); n++ }
+                    small.data[sy * dw + sx] = acc / n
+                }
+            }
+            Blur.gaussianApprox(small, sigClarity / clarityDown)
+        } else null
         val margin = maxOf(
-            if (needClarity) Blur.reach(sigClarity) else 0,
             Blur.reach(sigTexture), Blur.reach(sigSharp), Blur.reach(sigChroma), nrRadius * 2 + 2,
         )
         val out = ArgbImage(w, h)
         // Bands are independent (read img, write disjoint rows of out), so they run on all cores,
         // as many at once as the heap allows (~14 float planes per band in flight).
-        val bandBytes = w.toLong() * (bandHeight + 2 * margin) * 4L * 14L
+        val bandBytes = w.toLong() * (bandHeight + 2 * margin) * 4L * 12L
         val rt = Runtime.getRuntime()
         val free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())
         val threads = (free / 2 / bandBytes.coerceAtLeast(1)).toInt().coerceIn(1, Parallel.cores)
@@ -148,7 +165,6 @@ class EditRenderer(private val bandHeight: Int = 256) {
                 val g = Blur.guidedSelf(L, nrRadius, eps)
                 FloatPlane(w, bh, FloatArray(w * bh) { ColorMath.lerp(L.data[it], g.data[it], d.noiseReduction) })
             } else L
-            val bc = if (needClarity) Blur.gaussianApprox(l1, sigClarity) else null
             val bt = if (d.texture != 0f) Blur.gaussianApprox(l1, sigTexture) else null
             val bs1 = if (d.texture != 0f) Blur.gaussianApprox(l1, 1f * scale.coerceAtLeast(1f)) else null
             val bs = if (d.sharpening > 0f) Blur.gaussianApprox(l1, sigSharp) else null
@@ -161,11 +177,12 @@ class EditRenderer(private val bandHeight: Int = 256) {
                     val i = yy * w + x
                     val lv = l1.data[i]
                     var ln = lv
-                    if (bc != null) {
+                    if (clarityBase != null) {
                         val amount = d.clarity + (clarityMap?.data?.get(y * w + x) ?: 0f)
                         // Midtone-weighted local contrast; halo-limited by clamping the detail term.
                         val mid = 1f - abs(lv - 0.5f) * 2f
-                        val det = (lv - bc.data[i]).coerceIn(-0.25f, 0.25f)
+                        val blurred = clarityBase.sample((x + 0.5f) / clarityDown - 0.5f, (y + 0.5f) / clarityDown - 0.5f)
+                        val det = (lv - blurred).coerceIn(-0.25f, 0.25f)
                         ln += det * amount * 0.9f * (0.35f + 0.65f * mid)
                     }
                     if (bt != null && bs1 != null) ln += (bs1.data[i] - bt.data[i]) * d.texture * 1.2f
