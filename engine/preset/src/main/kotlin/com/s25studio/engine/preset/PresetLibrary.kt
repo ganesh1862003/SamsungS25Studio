@@ -63,7 +63,7 @@ object PresetLibrary {
             dev = Development(effects = Effects(vignette = -0.15f)), out = social, desc = "Warm rim-lit portraits with cinematic roll-off."),
         preset("portrait.window", "Window Light", PresetCategory.PORTRAIT, SubjectType.PERSON, LightingProfile.INDOOR_COOL, EnvironmentProfile.INDOOR, CameraMode.PORTRAIT, normal,
             CapturePolicy(maxShutterS = 1.0 / 60, maxIso = 1600, metering = MeteringMode.SPOT, focus = FocusStrategy.SubjectTracking),
-            LookId.LUX, 0.8f, dev = Development(grade = n.copy(shadows = 0.1f)), out = hq, desc = "Soft directional indoor light with editorial tonality."),
+            LookId.LUX, 0.8f, out = hq, desc = "Soft directional indoor light with editorial tonality."),
         preset("portrait.environmental", "Environmental Portrait", PresetCategory.PORTRAIT, SubjectType.PERSON, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.PORTRAIT, wide,
             CapturePolicy(maxShutterS = 1.0 / 250, maxIso = 400, focus = FocusStrategy.SubjectTracking),
             LookId.NAT, out = hq, desc = "Subject in context: wider lens, deep focus, protected highlights."),

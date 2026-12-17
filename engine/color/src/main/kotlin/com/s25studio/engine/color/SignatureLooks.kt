@@ -120,10 +120,13 @@ object SignatureLooks {
         id = LookId.LUX,
         description = "Luxury Editorial: refined low-contrast tonality, creamy highlights, elegant " +
             "muted palette with deep blues and greens, warm-neutral blacks, true skin texture.",
+        // Tuned on an S25 backlit window portrait (2026-12-17): the earlier matte curve (blacks lifted to
+        // 8%, whites capped at 92%, extra shadow lift and negative clarity) washed out photos that were
+        // already flat from window glare. Blacks now stay near black and whites reach ~97%.
         grade = GlobalGrade(
-            contrast = -0.06f,
-            highlights = -0.3f,
-            shadows = 0.18f,
+            contrast = 0.04f,
+            highlights = -0.2f,
+            shadows = 0.06f,
             whites = -0.05f,
             saturation = -0.14f,
             vibrance = 0.08f,
@@ -139,12 +142,12 @@ object SignatureLooks {
             ),
             highlightsWheel = GradeWheel(hueDeg = 75f, strength = 0.18f, luminance = 0.05f),
             shadowsWheel = GradeWheel(hueDeg = 50f, strength = 0.12f),
-            highlightRolloff = 0.85f,
-            blackLift = 0.025f,
+            highlightRolloff = 0.5f,
+            blackLift = 0.008f,
             skinProtection = 1f,
             highlightDesaturation = 0.4f,
         ),
-        finish = LocalFinish(clarity = -0.08f, texture = 0.05f, sharpenAmount = 0.1f, vignette = 0.1f, noiseReduction = 0.12f),
+        finish = LocalFinish(clarity = 0f, texture = 0.05f, sharpenAmount = 0.1f, vignette = 0.1f, noiseReduction = 0.12f),
     )
 
     val STANDARD = LookDefinition(LookId.NONE, "Unmodified camera rendering.", GlobalGrade.NEUTRAL, LocalFinish())

@@ -1,3 +1,7 @@
+# S25 Camera Studio 0.9.0-preview.15
+
+- Luxury Editorial (LUX) no longer washes photos out. At 80% it lifted blacks to 8% grey, capped whites at 92%, lifted shadows further and softened local contrast, so a backlit window portrait came out grey and faded. Blacks now stay near black and whites reach about 97%; the muted palette, warm highlights and skin protection are unchanged. The Window Light preset no longer adds its own extra shadow lift.
+
 # S25 Camera Studio 0.9.0-preview.14
 
 - Shorter shutter lag: photos are now taken with zero shutter lag where the camera supports it (the frame already captured when you press), otherwise in minimum-latency mode. Before, every shot ran the camera's full "maximum quality" sequence, re-metering and waiting for exposure and focus to settle first. Settings > Shutter > Fast shutter switches back. RAW and Ultra HDR keep the maximum-quality capture.
