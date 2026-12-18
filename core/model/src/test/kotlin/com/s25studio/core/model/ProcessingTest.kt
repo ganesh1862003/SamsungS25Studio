@@ -11,8 +11,8 @@ class ProcessingTest {
     }
 
     @Test fun stockUsesHighQuality() {
-        assertEquals(Camera2Modes.NR_HIGH_QUALITY to Camera2Modes.EDGE_HIGH_QUALITY, Camera2Modes.forLevel(ProcessingLevel.STOCK, all, setOf(0, 1, 2)))
-        assertEquals(null to Camera2Modes.EDGE_HIGH_QUALITY, Camera2Modes.forLevel(ProcessingLevel.STOCK, all, setOf(0, 1, 2), highQualityNr = false))
+        assertEquals(Camera2Modes.NR_HIGH_QUALITY to null, Camera2Modes.forLevel(ProcessingLevel.STOCK, all, setOf(0, 1, 2)))
+        assertEquals(null to null, Camera2Modes.forLevel(ProcessingLevel.STOCK, all, setOf(0, 1, 2), highQualityNr = false))
     }
 
     @Test fun neverAsksForAnUnsupportedMode() {

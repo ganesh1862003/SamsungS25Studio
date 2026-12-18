@@ -6,6 +6,7 @@ import com.s25studio.camera.camera.CameraController
 import com.s25studio.camera.camera.CapabilityProbe
 import com.s25studio.camera.camera.MotionSensor
 import com.s25studio.camera.data.AppDatabase
+import com.s25studio.camera.data.LookStore
 import com.s25studio.camera.data.MediaRepository
 import com.s25studio.camera.data.RoomPresetStore
 import com.s25studio.camera.data.SettingsRepository
@@ -29,6 +30,7 @@ class AppGraph(val context: Context) {
     val camera: CameraController by lazy { CameraController(context) }
     val pipeline: CapturePipeline by lazy { CapturePipeline(camera, media, db.photos(), motion) }
     val exporter: Exporter by lazy { Exporter(context, media) }
+    val looks: LookStore by lazy { LookStore(context) }
 }
 
 class S25App : Application() {

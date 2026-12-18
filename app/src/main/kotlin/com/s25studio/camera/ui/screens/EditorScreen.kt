@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,19 +13,29 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -32,12 +43,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -45,42 +57,55 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.s25studio.camera.ui.EditorViewModel
-import com.s25studio.core.model.LookId
-import com.s25studio.engine.color.GlobalGrade
-import com.s25studio.engine.color.GradeWheel
-import com.s25studio.engine.color.HueBand
-import com.s25studio.engine.imaging.EditRecipe
+import com.s25studio.engine.imaging.ApplyTarget
+import com.s25studio.engine.imaging.EditorTool
 import com.s25studio.engine.imaging.ExportFormat
 import com.s25studio.engine.imaging.ExportOptions
 import com.s25studio.engine.imaging.HealSpot
-import com.s25studio.engine.imaging.MaskAdjustment
-import com.s25studio.engine.imaging.MaskShape
+import com.s25studio.engine.imaging.RecipeStep
 import com.s25studio.engine.imaging.SocialTarget
-import java.util.UUID
+import com.s25studio.engine.imaging.ToolGroup
+import kotlin.math.abs
 
-private enum class EditTab(val title: String) { LOOK("Look"), LIGHT("Light"), COLOUR("Colour"), HSL("HSL"), GRADING("Grading"),
-    DETAIL("Detail"), EFFECTS("Effects"), GEOMETRY("Crop & rotate"), MASKS("Masks"), HEAL("Heal") }
-
+/**
+ * Editor. Tools are in four groups (Looks, Adjust, Fix, Style) with a Faves row of the five tools
+ * this person uses most. Every slider can also be changed by swiping on the photo: left/right
+ * changes the value, up/down picks the slider. Holding the photo shows the original.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
     val ui by vm.ui.collectAsState()
     val snack = remember { SnackbarHostState() }
-    var tab by remember { mutableStateOf(EditTab.LOOK) }
+    var tool by remember { mutableStateOf(EditorTool.LOOK) }
+    var target by remember { mutableStateOf(ApplyTarget.WHOLE) }
+    var curveChannel by remember { mutableStateOf(CurveChannel.MASTER) }
+    var swipeIndex by remember { mutableIntStateOf(0) }
     var exportSheet by remember { mutableStateOf(false) }
+    var historySheet by remember { mutableStateOf(false) }
+    var saveLookDialog by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     LaunchedEffect(ui.message) { ui.message?.let { snack.showSnackbar(it); vm.consumeMessage() } }
 
@@ -94,49 +119,68 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
         return
     }
 
+    fun selectTool(t: EditorTool) {
+        if (t != tool) { tool = t; swipeIndex = 0; vm.noteToolUse(t) }
+        if (t !in TARGETED_TOOLS) target = ApplyTarget.WHOLE
+    }
+    val params = paramsFor(tool, target, curveChannel, ui.recipe)
+    val swipe = params.getOrNull(swipeIndex.coerceIn(0, (params.size - 1).coerceAtLeast(0)))
+
     Scaffold(
         topBar = {
-            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text(if (ui.dirty) "Editor • unsaved" else "Editor") }, actions = {
+            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Editor") }, actions = {
                 IconButton(onClick = vm::undo, enabled = ui.undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
                 IconButton(onClick = vm::redo, enabled = ui.redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
-                IconButton(onClick = { vm.save() }, enabled = ui.dirty) { Icon(Icons.Filled.Save, "Save edits") }
+                IconButton(onClick = { vm.save() }, enabled = ui.dirty) {
+                    Icon(Icons.Filled.Save, if (ui.dirty) "Save edits, unsaved changes" else "Save edits, all saved",
+                        tint = if (ui.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 IconButton(onClick = { exportSheet = true }) { Icon(Icons.Filled.IosShare, "Export") }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More: history, copy and paste edits, save as look") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("History (${RecipeStep.of(ui.recipe).size})") }, onClick = { menu = false; historySheet = true })
+                        DropdownMenuItem(text = { Text("Copy edits") }, onClick = { menu = false; vm.copyEdits() })
+                        DropdownMenuItem(text = { Text("Paste edits") }, enabled = ui.hasClipboard, onClick = { menu = false; vm.pasteEdits() })
+                        DropdownMenuItem(text = { Text("Save as look") }, onClick = { menu = false; saveLookDialog = true })
+                        DropdownMenuItem(text = { Text("Reset all edits") }, onClick = { menu = false; vm.reset() })
+                    }
+                }
             })
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
-            // ---- Preview: hold to see the original; tap to place heal spots on the Heal tab.
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
-                val bmp = if (ui.showOriginal) ui.original else ui.preview ?: ui.original
-                val iw = bmp?.width ?: 1; val ih = bmp?.height ?: 1
-                val boxW = constraints.maxWidth.toFloat(); val boxH = constraints.maxHeight.toFloat()
-                val scale = minOf(boxW / iw, boxH / ih)
-                val offX = (boxW - iw * scale) / 2f; val offY = (boxH - ih * scale) / 2f
-                bmp?.let { Image(it.asImageBitmap(), "Photo preview", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                Box(Modifier.fillMaxSize().pointerInput(tab, iw, ih) {
-                    detectTapGestures(
-                        onPress = { tryAwaitRelease(); vm.setShowOriginal(false) },
-                        onLongPress = { vm.setShowOriginal(true) },
-                        onTap = { o ->
-                            if (tab == EditTab.HEAL) {
-                                val nx = ((o.x - offX) / (iw * scale)); val ny = ((o.y - offY) / (ih * scale))
-                                if (nx in 0f..1f && ny in 0f..1f) vm.edit { r -> r.copy(heals = r.heals + HealSpot(nx, ny, 0.025f)) }
-                            }
-                        },
-                    )
-                })
-                if (ui.rendering || ui.exporting || ui.segmenting) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(12.dp))
-                Text(if (ui.showOriginal) "ORIGINAL" else "Hold to compare", Modifier.align(Alignment.BottomStart).padding(8.dp),
-                    color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
-            }
-            ScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
-                // Unselected tabs in a muted colour so the current tab is not shown by the underline alone.
-                EditTab.entries.forEach { t -> Tab(t == tab, { tab = t }, text = { Text(t.title) },
-                    selectedContentColor = MaterialTheme.colorScheme.primary, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                EditPanel(tab, ui.recipe, vm, ui.subjectMaskReady, ui.segmenting)
+        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+            val controlsMax = maxHeight * 0.5f
+            Column(Modifier.fillMaxSize()) {
+                PhotoPreview(ui, vm, tool, swipe, params, onSwipeIndex = { swipeIndex = it }, swipeIndex = swipeIndex, modifier = Modifier.fillMaxWidth().weight(1f))
+                Column(Modifier.fillMaxWidth().heightIn(max = controlsMax).verticalScroll(rememberScrollState())) {
+                    // ---- Faves: the tools this person uses most ----
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Faves", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ui.faves.forEach { f -> FilterChip(f == tool, { selectTool(f) }, label = { Text(f.label) },
+                            modifier = Modifier.semantics { contentDescription = "Fave: ${f.label}" }) }
+                    }
+                    // ---- The four groups ----
+                    TabRow(selectedTabIndex = tool.group.ordinal) {
+                        ToolGroup.entries.forEach { gr -> Tab(gr == tool.group, { selectTool(EditorTool.inGroup(gr).first()) }, text = { Text(gr.label) },
+                            selectedContentColor = MaterialTheme.colorScheme.primary, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    if (EditorTool.inGroup(tool.group).size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EditorTool.inGroup(tool.group).forEach { t -> FilterChip(t == tool, { selectTool(t) }, label = { Text(t.label) }) }
+                    }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        ToolHeader(tool, pinned = tool in ui.pinned, onPin = { vm.togglePin(tool) },
+                            onAuto = when (tool) { EditorTool.LIGHT -> ({ vm.autoLight(target) }); EditorTool.COLOUR -> ({ vm.autoColour(target) }); else -> null })
+                        if (tool in TARGETED_TOOLS) ApplyToRow(target, ui.subjectMaskReady, ui.segmenting) { t -> target = t; if (t.needsPersonMask) vm.segmentSubject() }
+                        if (swipe != null) Text("Tip: swipe left or right on the photo to change ${swipe.label}; up or down to pick another slider.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ToolPanel(tool, target, curveChannel, { curveChannel = it }, params, ui, vm, onSaveLook = { saveLookDialog = true })
+                        Spacer(Modifier.height(12.dp))
+                    }
+                }
             }
         }
     }
@@ -149,6 +193,147 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
             }
         }
     }
+    if (historySheet) {
+        ModalBottomSheet(onDismissRequest = { historySheet = false }) {
+            HistorySheet(RecipeStep.of(ui.recipe), onEdit = { s -> historySheet = false; selectTool(s.tool) }, onRemove = vm::removeStep)
+        }
+    }
+    if (saveLookDialog) SaveLookDialog(onDismiss = { saveLookDialog = false }) { name -> saveLookDialog = false; vm.saveLook(name) }
+}
+
+/** Tools that offer the Apply to selector (whole photo, subject, background, sky). */
+internal val TARGETED_TOOLS = setOf(EditorTool.LIGHT, EditorTool.COLOUR, EditorTool.CURVE)
+
+@Composable
+private fun PhotoPreview(
+    ui: com.s25studio.camera.ui.EditorUiState, vm: EditorViewModel, tool: EditorTool, swipe: Param?, params: List<Param>,
+    swipeIndex: Int, onSwipeIndex: (Int) -> Unit, modifier: Modifier,
+) {
+    var dragLabel by remember { mutableStateOf<String?>(null) }
+    val density = LocalDensity.current
+    val stepPx = with(density) { 40.dp.toPx() }
+    val currentParams by rememberUpdatedState(params)
+    val currentIndex by rememberUpdatedState(swipeIndex)
+    val recipe by rememberUpdatedState(ui.recipe)
+    BoxWithConstraints(modifier.background(Color.Black)) {
+        val bmp = if (ui.showOriginal) ui.original else ui.preview ?: ui.original
+        val iw = bmp?.width ?: 1; val ih = bmp?.height ?: 1
+        val boxW = constraints.maxWidth.toFloat(); val boxH = constraints.maxHeight.toFloat()
+        val scale = minOf(boxW / iw, boxH / ih)
+        val offX = (boxW - iw * scale) / 2f; val offY = (boxH - ih * scale) / 2f
+        bmp?.let { Image(it.asImageBitmap(), if (ui.showOriginal) "Original photo" else "Edited photo", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+        Box(Modifier.fillMaxSize()
+            .pointerInput(tool, iw, ih) {
+                detectTapGestures(
+                    onPress = { tryAwaitRelease(); vm.setShowOriginal(false) },
+                    onLongPress = { vm.setShowOriginal(true) },
+                    onTap = { o ->
+                        if (tool == EditorTool.HEAL) {
+                            val nx = ((o.x - offX) / (iw * scale)); val ny = ((o.y - offY) / (ih * scale))
+                            if (nx in 0f..1f && ny in 0f..1f) vm.edit { r -> r.copy(heals = r.heals + HealSpot(nx, ny, 0.025f)) }
+                        }
+                    },
+                )
+            }
+            .pointerInput(tool) {
+                // Swipe to edit: the first 16 px decide the axis, like Snapseed.
+                var axis = 0 // 0 undecided, 1 horizontal (value), 2 vertical (which slider)
+                var accX = 0f; var accY = 0f; var startValue = 0f; var startIndex = 0
+                detectDragGestures(
+                    onDragStart = {
+                        axis = 0; accX = 0f; accY = 0f; startIndex = currentIndex
+                        startValue = currentParams.getOrNull(currentIndex)?.get?.invoke(recipe) ?: 0f
+                    },
+                    onDragEnd = { if (axis == 1) vm.commitGesture(); dragLabel = null },
+                    onDragCancel = { if (axis == 1) vm.commitGesture(); dragLabel = null },
+                    onDrag = { change, d ->
+                        val ps = currentParams
+                        if (ps.isEmpty()) return@detectDragGestures
+                        change.consume()
+                        accX += d.x; accY += d.y
+                        if (axis == 0 && (abs(accX) > 16f || abs(accY) > 16f)) axis = if (abs(accX) >= abs(accY)) 1 else 2
+                        if (axis == 1) {
+                            val p = ps[currentIndex.coerceIn(0, ps.size - 1)]
+                            val span = p.range.endInclusive - p.range.start
+                            val v = (startValue + accX / size.width * span).coerceIn(p.range.start, p.range.endInclusive)
+                            vm.edit(commit = false) { p.set(it, v) }
+                            dragLabel = "${p.label} ${p.fmt(v)}"
+                        } else if (axis == 2) {
+                            val i = (startIndex + (accY / stepPx).toInt()).coerceIn(0, ps.size - 1)
+                            if (i != currentIndex) onSwipeIndex(i)
+                            dragLabel = ps.mapIndexed { k, p -> if (k == i) "▶ ${p.label}" else p.label }.joinToString("\n")
+                        }
+                    },
+                )
+            })
+        if (ui.rendering || ui.exporting || ui.segmenting) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(12.dp))
+        dragLabel?.let { Text(it, Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp)).background(Color(0xB3000000)).padding(12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }, color = Color.White, style = MaterialTheme.typography.titleMedium) }
+        Text(if (ui.showOriginal) "ORIGINAL" else "Hold to compare", Modifier.align(Alignment.BottomStart).padding(8.dp),
+            color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+        if (swipe != null && dragLabel == null) Text(swipe.label + " " + swipe.fmt(swipe.get(ui.recipe)), Modifier.align(Alignment.BottomEnd).padding(8.dp),
+            color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun ToolHeader(tool: EditorTool, pinned: Boolean, onPin: () -> Unit, onAuto: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(tool.label, style = MaterialTheme.typography.titleSmall)
+            Text(tool.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (onAuto != null) TextButton(onClick = onAuto) { Text("Auto") }
+        androidx.compose.material3.IconToggleButton(checked = pinned, onCheckedChange = { onPin() }) {
+            Icon(if (pinned) Icons.Filled.Star else Icons.Outlined.StarBorder, if (pinned) "Unpin ${tool.label} from Faves" else "Pin ${tool.label} to Faves")
+        }
+    }
+}
+
+@Composable
+private fun ApplyToRow(target: ApplyTarget, subjectReady: Boolean, segmenting: Boolean, onTarget: (ApplyTarget) -> Unit) {
+    Text("Apply to", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ApplyTarget.entries.forEach { t -> FilterChip(t == target, { onTarget(t) }, label = { Text(t.label) },
+            modifier = Modifier.semantics { contentDescription = "Apply to ${t.label}" }) }
+    }
+    if (target.needsPersonMask) Text(when {
+        segmenting -> "Finding people on this phone…"
+        subjectReady -> "Edits apply to the ${if (target == ApplyTarget.SUBJECT) "person" else "background"} only."
+        else -> "No person found in this photo, so these edits have no effect. Subject and Background detect people."
+    }, style = MaterialTheme.typography.bodySmall, color = if (!subjectReady && !segmenting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun HistorySheet(steps: List<RecipeStep>, onEdit: (RecipeStep) -> Unit, onRemove: (RecipeStep) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Text("History", style = MaterialTheme.typography.titleLarge)
+        Text("Every edit on this photo, in the order it is applied. Change one, or remove it and keep the rest.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (steps.isEmpty()) Text("No edits yet.", Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodyMedium)
+        steps.forEach { s ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(s.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                TextButton(onClick = { onEdit(s) }, modifier = Modifier.semantics { contentDescription = "Edit ${s.label}" }) { Text("Edit") }
+                TextButton(onClick = { onRemove(s) }, modifier = Modifier.semantics { contentDescription = "Remove ${s.label}" }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaveLookDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Save as look") },
+        text = {
+            Column {
+                Text("Saves the colour, tone and effects so you can use them on other photos and share them. Crop and spot fixes are not included.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(name) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
 private fun shareImage(ctx: android.content.Context, uri: Uri, mime: String) {
@@ -158,190 +343,21 @@ private fun shareImage(ctx: android.content.Context, uri: Uri, mime: String) {
 }
 
 @Composable
-private fun EditPanel(tab: EditTab, r: EditRecipe, vm: EditorViewModel, subjectReady: Boolean, segmenting: Boolean) {
-    // Slider helper: live preview while dragging, one undo step per drag.
-    @Composable
-    fun s(label: String, v: Float, range: ClosedFloatingPointRange<Float> = -1f..1f, fmt: (Float) -> String = { "%+d".format((it * 100).toInt()) }, set: (EditRecipe, Float) -> EditRecipe) =
-        LabeledSlider(label, v, range, fmt, onFinished = vm::commitGesture) { x -> vm.edit(commit = false) { set(it, x) } }
-    fun g(r: EditRecipe, f: (GlobalGrade) -> GlobalGrade) = r.copy(grade = f(r.grade))
-
-    when (tab) {
-        EditTab.LOOK -> {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LookId.entries.forEach { l -> FilterChip(r.look == l, { vm.edit { it.copy(look = l) } }, label = { Text(if (l == LookId.NONE) "None" else l.code) }) }
-            }
-            if (r.look != LookId.NONE) s("${r.look.title} intensity", r.lookIntensity, 0f..1.5f, { "${(it * 100).toInt()}%" }) { x, v -> x.copy(lookIntensity = v) }
-            TextButton(onClick = vm::reset) { Text("Reset all edits") }
-        }
-        EditTab.LIGHT -> {
-            s("Exposure", r.grade.exposureEv, -3f..3f, { "%+.2f EV".format(it) }) { x, v -> g(x) { it.copy(exposureEv = v) } }
-            s("Contrast", r.grade.contrast) { x, v -> g(x) { it.copy(contrast = v) } }
-            s("Highlights", r.grade.highlights) { x, v -> g(x) { it.copy(highlights = v) } }
-            s("Shadows", r.grade.shadows) { x, v -> g(x) { it.copy(shadows = v) } }
-            s("Whites", r.grade.whites) { x, v -> g(x) { it.copy(whites = v) } }
-            s("Blacks", r.grade.blacks) { x, v -> g(x) { it.copy(blacks = v) } }
-            s("Highlight roll-off", r.grade.highlightRolloff, 0f..1f) { x, v -> g(x) { it.copy(highlightRolloff = v) } }
-            s("Black lift (fade)", r.grade.blackLift, 0f..0.3f) { x, v -> g(x) { it.copy(blackLift = v) } }
-        }
-        EditTab.COLOUR -> {
-            s("Temperature", r.grade.temperature) { x, v -> g(x) { it.copy(temperature = v) } }
-            s("Tint", r.grade.tint) { x, v -> g(x) { it.copy(tint = v) } }
-            s("Vibrance", r.grade.vibrance) { x, v -> g(x) { it.copy(vibrance = v) } }
-            s("Saturation", r.grade.saturation) { x, v -> g(x) { it.copy(saturation = v) } }
-            s("Skin protection", r.grade.skinProtection, 0f..1f, { "${(it * 100).toInt()}%" }) { x, v -> g(x) { it.copy(skinProtection = v) } }
-            s("Highlight desaturation", r.grade.highlightDesaturation, 0f..1f, { "${(it * 100).toInt()}%" }) { x, v -> g(x) { it.copy(highlightDesaturation = v) } }
-        }
-        EditTab.HSL -> HueBand.entries.forEach { b ->
-            val h = r.grade.hslFor(b)
-            Text(b.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-            s("Hue", h.hueShiftDeg, -30f..30f, { "%+.0f°".format(it) }) { x, v -> g(x) { gr -> gr.copy(hsl = gr.hsl + (b to gr.hslFor(b).copy(hueShiftDeg = v))) } }
-            s("Saturation", h.saturation) { x, v -> g(x) { gr -> gr.copy(hsl = gr.hsl + (b to gr.hslFor(b).copy(saturation = v))) } }
-            s("Luminance", h.luminance) { x, v -> g(x) { gr -> gr.copy(hsl = gr.hsl + (b to gr.hslFor(b).copy(luminance = v))) } }
-        }
-        EditTab.GRADING -> {
-            @Composable fun wheel(name: String, w: GradeWheel, set: (GlobalGrade, GradeWheel) -> GlobalGrade) {
-                Text(name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-                s("Hue", w.hueDeg, 0f..360f, { "%.0f°".format(it) }) { x, v -> g(x) { set(it, w.copy(hueDeg = v)) } }
-                s("Strength", w.strength, 0f..1f, { "${(it * 100).toInt()}%" }) { x, v -> g(x) { set(it, w.copy(strength = v)) } }
-                s("Luminance", w.luminance) { x, v -> g(x) { set(it, w.copy(luminance = v)) } }
-            }
-            wheel("Shadows", r.grade.shadowsWheel) { gr, w -> gr.copy(shadowsWheel = w) }
-            wheel("Midtones", r.grade.midtonesWheel) { gr, w -> gr.copy(midtonesWheel = w) }
-            wheel("Highlights", r.grade.highlightsWheel) { gr, w -> gr.copy(highlightsWheel = w) }
-            s("Balance", r.grade.gradeBalance) { x, v -> g(x) { it.copy(gradeBalance = v) } }
-        }
-        EditTab.DETAIL -> {
-            s("Sharpening", r.detail.sharpening, 0f..1f, { "${(it * 100).toInt()}" }) { x, v -> x.copy(detail = x.detail.copy(sharpening = v)) }
-            s("Sharpen radius", r.detail.sharpenRadius, 0.5f..3f, { "%.1f px".format(it) }) { x, v -> x.copy(detail = x.detail.copy(sharpenRadius = v)) }
-            s("Edge masking", r.detail.sharpenMasking, 0f..1f, { "${(it * 100).toInt()}" }) { x, v -> x.copy(detail = x.detail.copy(sharpenMasking = v)) }
-            s("Noise reduction", r.detail.noiseReduction, 0f..1f, { "${(it * 100).toInt()}" }) { x, v -> x.copy(detail = x.detail.copy(noiseReduction = v)) }
-            s("Colour noise reduction", r.detail.colorNoiseReduction, 0f..1f, { "${(it * 100).toInt()}" }) { x, v -> x.copy(detail = x.detail.copy(colorNoiseReduction = v)) }
-            s("Texture", r.detail.texture) { x, v -> x.copy(detail = x.detail.copy(texture = v)) }
-            s("Clarity", r.detail.clarity) { x, v -> x.copy(detail = x.detail.copy(clarity = v)) }
-            Text("Preview is rendered at reduced size; detail is applied at full resolution on export.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        EditTab.EFFECTS -> {
-            s("Dehaze", r.effects.dehaze) { x, v -> x.copy(effects = x.effects.copy(dehaze = v)) }
-            s("Vignette", r.effects.vignette) { x, v -> x.copy(effects = x.effects.copy(vignette = v)) }
-            s("Vignette midpoint", r.effects.vignetteMidpoint, 0f..1f, { "${(it * 100).toInt()}" }) { x, v -> x.copy(effects = x.effects.copy(vignetteMidpoint = v)) }
-            s("Grain", r.effects.grain, 0f..1f, { "${(it * 100).toInt()}" }) { x, v -> x.copy(effects = x.effects.copy(grain = v)) }
-            s("Grain size", r.effects.grainSize, 0.5f..3f, { "%.1f".format(it) }) { x, v -> x.copy(effects = x.effects.copy(grainSize = v)) }
-        }
-        EditTab.GEOMETRY -> {
-            val geo = r.geometry
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { vm.edit { it.copy(geometry = geo.copy(quarterTurns = (geo.quarterTurns + 1) % 4)) } }) { Text("Rotate 90°") }
-                OutlinedButton(onClick = { vm.edit { it.copy(geometry = geo.copy(flipHorizontal = !geo.flipHorizontal)) } }) { Text("Flip") }
-                OutlinedButton(onClick = vm::autoStraighten) { Text("Auto level") }
-            }
-            s("Straighten", geo.straightenDeg, -45f..45f, { "%+.1f°".format(it) }) { x, v -> x.copy(geometry = x.geometry.copy(straightenDeg = v)) }
-            s("Vertical perspective", geo.perspectiveVertical) { x, v -> x.copy(geometry = x.geometry.copy(perspectiveVertical = v)) }
-            s("Horizontal perspective", geo.perspectiveHorizontal) { x, v -> x.copy(geometry = x.geometry.copy(perspectiveHorizontal = v)) }
-            Text("Crop", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf<Pair<String, Pair<Float, Float>?>>("Free" to null, "1:1" to (1f to 1f), "4:5" to (4f to 5f), "3:2" to (3f to 2f), "16:9" to (16f to 9f), "9:16" to (9f to 16f)).forEach { (label, ar) ->
-                    FilterChip(false, { vm.edit { it.copy(geometry = it.geometry.copy(crop = centreCrop(ar, vm.aspect()))) } }, label = { Text(label) })
-                }
-            }
-        }
-        EditTab.MASKS -> MasksPanel(r, vm, subjectReady, segmenting)
-        EditTab.HEAL -> {
-            Text("Tap the photo to remove a spot. Texture is copied from a nearby area automatically.", style = MaterialTheme.typography.bodySmall)
-            Text("${r.heals.size} spot(s)", style = MaterialTheme.typography.labelMedium)
-            if (r.heals.isNotEmpty()) {
-                s("Last spot size", r.heals.last().radius, 0.005f..0.08f, { "${(it * 1000).toInt()}" }) { x, v -> x.copy(heals = x.heals.dropLast(1) + x.heals.last().copy(radius = v)) }
-                Row { TextButton(onClick = { vm.edit { it.copy(heals = it.heals.dropLast(1)) } }) { Text("Remove last") }
-                    TextButton(onClick = { vm.edit { it.copy(heals = emptyList()) } }) { Text("Clear all") } }
-            }
-        }
-    }
-}
-
-private fun centreCrop(ar: Pair<Float, Float>?, imageAspect: Float): com.s25studio.engine.imaging.NormRect {
-    if (ar == null) return com.s25studio.engine.imaging.NormRect()
-    val target = ar.first / ar.second
-    return if (imageAspect > target) { val w = target / imageAspect; com.s25studio.engine.imaging.NormRect((1 - w) / 2, 0f, (1 + w) / 2, 1f) }
-    else { val h = imageAspect / target; com.s25studio.engine.imaging.NormRect(0f, (1 - h) / 2, 1f, (1 + h) / 2) }
-}
-
-@Composable
-private fun MasksPanel(r: EditRecipe, vm: EditorViewModel, subjectReady: Boolean, segmenting: Boolean) {
-    fun add(name: String, shape: MaskShape) = vm.edit { it.copy(masks = it.masks + MaskAdjustment(UUID.randomUUID().toString().take(8), name, shape)) }
-    Text("Add a mask", style = MaterialTheme.typography.labelLarge)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(onClick = { vm.segmentSubject(); add("Subject", MaskShape.Subject) }) { Text("Person") }
-        OutlinedButton(onClick = { vm.segmentSubject(); add("Background", MaskShape.Background) }) { Text("Background") }
-        OutlinedButton(onClick = { add("Sky", MaskShape.Sky) }) { Text("Sky") }
-        OutlinedButton(onClick = { add("Radial", MaskShape.Radial(0.5f, 0.5f, 0.3f, 0.3f)) }) { Text("Radial") }
-        OutlinedButton(onClick = { add("Graduated", MaskShape.Linear(0.5f, 0f, 0.5f, 0.5f)) }) { Text("Linear") }
-        OutlinedButton(onClick = { add("Highlights", MaskShape.LuminanceRange(0.7f, 1f)) }) { Text("Luminance") }
-        OutlinedButton(onClick = { add("Colour", MaskShape.ColorRange(258f)) }) { Text("Colour") }
-    }
-    if (segmenting) Text("Finding people on device…", style = MaterialTheme.typography.bodySmall)
-    Text("Person and background masks use on-device ML and detect people only. Sky is a colour-and-position heuristic.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    r.masks.forEachIndexed { i, m ->
-        fun upd(f: (MaskAdjustment) -> MaskAdjustment): (EditRecipe) -> EditRecipe = { x -> x.copy(masks = x.masks.toMutableList().also { l -> l[i] = f(l[i]) }) }
-        @Composable fun ms(label: String, v: Float, range: ClosedFloatingPointRange<Float> = -1f..1f, set: (MaskAdjustment, Float) -> MaskAdjustment) =
-            LabeledSlider(label, v, range, { "%+d".format((it * 100).toInt()) }, onFinished = vm::commitGesture) { nv -> vm.edit(commit = false, upd { set(it, nv) }) }
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small).padding(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(m.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Text("Invert", style = MaterialTheme.typography.labelSmall); Switch(m.invert, { vm.edit(true, upd { it.copy(invert = !it.invert) }) })
-                Switch(m.enabled, { vm.edit(true, upd { it.copy(enabled = !it.enabled) }) })
-                TextButton(onClick = { vm.edit { x -> x.copy(masks = x.masks.filterIndexed { j, _ -> j != i }) } }) { Text("Delete") }
-            }
-            if ((m.shape is MaskShape.Subject || m.shape is MaskShape.Background) && !subjectReady && !segmenting)
-                Text("No person detected; this mask has no effect.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            when (val sh = m.shape) {
-                is MaskShape.Radial -> {
-                    ms("Centre X", sh.cx, 0f..1f) { a, v -> a.copy(shape = sh.copy(cx = v)) }
-                    ms("Centre Y", sh.cy, 0f..1f) { a, v -> a.copy(shape = sh.copy(cy = v)) }
-                    ms("Size", sh.rx, 0.05f..0.8f) { a, v -> a.copy(shape = sh.copy(rx = v, ry = v)) }
-                    ms("Feather", sh.feather, 0f..1f) { a, v -> a.copy(shape = sh.copy(feather = v)) }
-                }
-                is MaskShape.Linear -> {
-                    ms("Start", sh.y0, 0f..1f) { a, v -> a.copy(shape = sh.copy(y0 = v)) }
-                    ms("End", sh.y1, 0f..1f) { a, v -> a.copy(shape = sh.copy(y1 = v)) }
-                }
-                is MaskShape.LuminanceRange -> {
-                    ms("Low", sh.low, 0f..1f) { a, v -> a.copy(shape = sh.copy(low = v)) }
-                    ms("High", sh.high, 0f..1f) { a, v -> a.copy(shape = sh.copy(high = v)) }
-                }
-                is MaskShape.ColorRange -> {
-                    ms("Hue", sh.hueDeg / 360f, 0f..1f) { a, v -> a.copy(shape = sh.copy(hueDeg = v * 360f)) }
-                    ms("Tolerance", sh.toleranceDeg / 90f, 0.05f..1f) { a, v -> a.copy(shape = sh.copy(toleranceDeg = v * 90f)) }
-                }
-                else -> Unit
-            }
-            ms("Amount", m.amount, 0f..1f) { a, v -> a.copy(amount = v) }
-            ms("Exposure", m.grade.exposureEv / 2f) { a, v -> a.copy(grade = a.grade.copy(exposureEv = v * 2f)) }
-            ms("Contrast", m.grade.contrast) { a, v -> a.copy(grade = a.grade.copy(contrast = v)) }
-            ms("Shadows", m.grade.shadows) { a, v -> a.copy(grade = a.grade.copy(shadows = v)) }
-            ms("Temperature", m.grade.temperature) { a, v -> a.copy(grade = a.grade.copy(temperature = v)) }
-            ms("Saturation", m.grade.saturation) { a, v -> a.copy(grade = a.grade.copy(saturation = v)) }
-            ms("Clarity", m.clarity) { a, v -> a.copy(clarity = v) }
-        }
-    }
-}
-
-@Composable
 private fun ExportSheet(hasRaw: Boolean, busy: Boolean, onExport: (ExportOptions, Boolean) -> Unit) {
     var format by remember { mutableStateOf(ExportFormat.JPEG) }
-    var quality by remember { mutableIntStateOf(95) }
+    var quality by remember { mutableFloatStateOf(95f) }
     var size by remember { mutableStateOf<Int?>(null) }
     var social by remember { mutableStateOf<SocialTarget?>(null) }
     var keepMeta by remember { mutableStateOf(true) }
     var stripLoc by remember { mutableStateOf(true) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Export", style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ExportFormat.entries.filter { it != ExportFormat.DNG || hasRaw }.forEach { f ->
                 FilterChip(format == f, { format = f }, label = { Text(if (f == ExportFormat.DNG) "DNG (original RAW)" else f.name) })
             }
         }
-        if (format == ExportFormat.JPEG) LabeledSlider("Quality", quality.toFloat(), 60f..100f, { "${it.toInt()}" }) { quality = it.toInt() }
+        if (format == ExportFormat.JPEG) LabeledSlider("Quality", quality, 60f..100f, { "${it.toInt()}" }) { quality = it }
         if (format != ExportFormat.DNG) {
             Text("Size", style = MaterialTheme.typography.labelLarge)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -356,7 +372,7 @@ private fun ExportSheet(hasRaw: Boolean, busy: Boolean, onExport: (ExportOptions
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Keep camera metadata", Modifier.weight(1f)); Switch(keepMeta, { keepMeta = it }) }
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Remove location", Modifier.weight(1f)); Switch(stripLoc, { stripLoc = it }) }
         } else Text("The DNG is exported unchanged. Edits are not applied to RAW files.", style = MaterialTheme.typography.bodySmall)
-        val opts = ExportOptions(format = format, quality = quality, longEdge = size, social = social, keepMetadata = keepMeta, stripLocation = stripLoc)
+        val opts = ExportOptions(format = format, quality = quality.toInt(), longEdge = size, social = social, keepMetadata = keepMeta, stripLocation = stripLoc)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !busy, onClick = { onExport(opts, false) }) { Text("Save to gallery") }
             OutlinedButton(enabled = !busy, onClick = { onExport(opts, true) }) { Text("Save and share") }

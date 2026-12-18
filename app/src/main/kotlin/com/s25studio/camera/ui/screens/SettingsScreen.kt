@@ -83,6 +83,14 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
             Toggle("Focus peaking", s.focusPeaking) { v -> vm.update { it.copy(focusPeaking = v) } }
             Toggle("Haptic feedback", s.haptics) { v -> vm.update { it.copy(haptics = v) } }
 
+            Section("Processing")
+            Choice("Image processing", com.s25studio.core.model.ProcessingLevel.entries, s.processing, { it.title }) { v -> vm.update { it.copy(processing = v) } }
+            Text(s.processing.description + " Also on the camera screen: tap the chip next to the look to switch.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Toggle("Optical stabilisation", s.opticalStabilization) { v -> vm.update { it.copy(opticalStabilization = v) } }
+            Text("Keep on for handheld shots. Turn off on a tripod, where stabilisation can add slight blur to long exposures.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             Section("Shutter")
             Toggle("Fast shutter", s.fastShutter) { v -> vm.update { it.copy(fastShutter = v) } }
             Text("On: the photo is taken the moment you press, using the frame the camera already has ready where the phone supports it. " +
@@ -114,6 +122,9 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
 
             Section("Capture and storage")
             LabeledSlider("JPEG quality", s.jpegQuality.toFloat(), 70f..100f, { "${it.toInt()}" }) { v -> vm.update { it.copy(jpegQuality = v.toInt()) } }
+            Toggle("Save as PNG (lossless)", s.capturePng) { v -> vm.update { it.copy(capturePng = v) } }
+            Text("Photos with a look are saved as lossless PNG files (about 5 times larger). Photos without a look stay exactly as the camera made them.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Toggle("Keep untouched originals for re-editing", s.keepOriginals) { v -> vm.update { it.copy(keepOriginals = v) } }
             Toggle("Remove location from saved photos", s.stripLocation) { v -> vm.update { it.copy(stripLocation = v) } }
 

@@ -31,7 +31,7 @@ class Exporter(private val context: Context, private val media: MediaRepository)
     fun sourceBytes(photo: PhotoEntity): ByteArray =
         photo.originalPath?.let { p -> File(p).takeIf { it.exists() }?.readBytes() } ?: BitmapIO.readAll(context, Uri.parse(photo.displayUri))
 
-    suspend fun export(photo: PhotoEntity, recipe: EditRecipe, opts: ExportOptions, subjectMask: FloatPlane? = null): Result = withContext(Dispatchers.Default) {
+    suspend fun export(photo: PhotoEntity, recipe: EditRecipe, opts: ExportOptions, subjectMask: FloatPlane? = null, lut: com.s25studio.engine.color.Lut3D? = null): Result = withContext(Dispatchers.Default) {
         val base = media.newBaseName("S25EX")
         if (opts.format == ExportFormat.DNG) {
             val raw = photo.rawUri ?: error("This photo has no RAW file")
@@ -46,7 +46,7 @@ class Exporter(private val context: Context, private val media: MediaRepository)
             return@withContext Result(uri, photo.width, photo.height, true, src.size.toLong())
         }
         val img = BitmapIO.toArgb(BitmapIO.decodeUpright(src))
-        var out = renderer.render(EditRenderer.Inputs(img, subjectMask), recipe)
+        var out = renderer.render(EditRenderer.Inputs(img, subjectMask, lut), recipe)
         if (!plan.crop.isFull) out = GeometryOps.crop(out, plan.crop)
         var bmp = BitmapIO.toBitmap(out)
         if (bmp.width != plan.outWidth || bmp.height != plan.outHeight) {

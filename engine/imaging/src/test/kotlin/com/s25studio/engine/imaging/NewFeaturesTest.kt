@@ -206,3 +206,31 @@ class NewFeaturesTest {
         assertTrue("12 MP lens blur + bloom + halation took $ms ms", ms < 20_000)
     }
 }
+
+class AutoAdjustTest {
+    @Test fun darkPhotoIsBrightened() {
+        val dark = ArgbImage.filled(100, 80, Px.packF(255, 0.12f, 0.12f, 0.12f))
+        val g = AutoAdjust.light(dark, GlobalGrade.NEUTRAL)
+        assertTrue(g.exposureEv > 0.5f)
+        val bright = ArgbImage.filled(100, 80, Px.packF(255, 0.85f, 0.85f, 0.85f))
+        assertTrue(AutoAdjust.light(bright, GlobalGrade.NEUTRAL).exposureEv < -0.3f)
+    }
+
+    @Test fun blueCastIsWarmedAndGreenCastGetsMagenta() {
+        val blue = ArgbImage.filled(100, 80, Px.packF(255, 0.4f, 0.5f, 0.7f))
+        val g = AutoAdjust.colour(blue, GlobalGrade.NEUTRAL)
+        assertTrue(g.temperature > 5f)
+        val green = ArgbImage.filled(100, 80, Px.packF(255, 0.45f, 0.6f, 0.45f))
+        assertTrue(AutoAdjust.colour(green, GlobalGrade.NEUTRAL).tint > 5f)
+        val grey = ArgbImage.filled(100, 80, Px.packF(255, 0.5f, 0.5f, 0.5f))
+        val n = AutoAdjust.colour(grey, GlobalGrade.NEUTRAL)
+        assertEquals(0f, n.temperature, 0.5f); assertEquals(0f, n.tint, 0.5f)
+    }
+
+    @Test fun autoWarmingActuallyNeutralisesTheCast() {
+        val blue = ArgbImage.filled(64, 64, Px.packF(255, 0.4f, 0.5f, 0.7f))
+        val out = EditRenderer().render(EditRenderer.Inputs(blue), EditRecipe(grade = AutoAdjust.colour(blue, GlobalGrade.NEUTRAL)))
+        val p = out[10, 10]
+        assertTrue("still too blue: ${Px.r(p)},${Px.g(p)},${Px.b(p)}", Px.b(p) - Px.r(p) < (0.7f - 0.4f) * 255 * 0.6f)
+    }
+}

@@ -30,7 +30,8 @@ object Camera2Modes {
     fun forLevel(level: ProcessingLevel, nrModes: Set<Int>, edgeModes: Set<Int>, highQualityNr: Boolean = true): Pair<Int?, Int?> {
         fun first(available: Set<Int>, vararg wanted: Int): Int? = wanted.firstOrNull { it in available }
         return when (level) {
-            ProcessingLevel.STOCK -> (if (highQualityNr) first(nrModes, NR_HIGH_QUALITY) else null) to first(edgeModes, EDGE_HIGH_QUALITY)
+            // Stock leaves sharpening to the camera, exactly as before this setting existed.
+            ProcessingLevel.STOCK -> (if (highQualityNr) first(nrModes, NR_HIGH_QUALITY) else null) to null
             ProcessingLevel.BALANCED -> first(nrModes, NR_FAST, NR_MINIMAL) to first(edgeModes, EDGE_FAST)
             ProcessingLevel.NATURAL -> first(nrModes, NR_OFF, NR_MINIMAL, NR_FAST) to first(edgeModes, EDGE_OFF, EDGE_FAST)
         }

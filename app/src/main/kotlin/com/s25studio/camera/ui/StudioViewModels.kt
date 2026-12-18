@@ -201,6 +201,10 @@ data class EditorUiState(
     val message: String? = null,
     val undo: List<EditRecipe> = emptyList(),
     val redo: List<EditRecipe> = emptyList(),
+    /** The Faves row: pinned tools, then the most used (see engine Faves). */
+    val faves: List<com.s25studio.engine.imaging.EditorTool> = com.s25studio.engine.imaging.EditorTool.DEFAULT_FAVES,
+    val pinned: List<com.s25studio.engine.imaging.EditorTool> = emptyList(),
+    val hasClipboard: Boolean = false,
 ) {
     val dirty get() = recipe != saved
 }
@@ -213,18 +217,115 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
     private var subjectMask: FloatPlane? = null
     private var renderJob: Job? = null
     private val segmenter by lazy { SubjectSegmenter() }
+    val savedLooks = g.looks.looks
+    val luts = g.looks.luts
+    private var usage: Map<com.s25studio.engine.imaging.EditorTool, Int> = emptyMap()
+
+    init {
+        viewModelScope.launch { g.looks.refresh() }
+        viewModelScope.launch {
+            g.settings.settings.collect { s ->
+                usage = com.s25studio.engine.imaging.Faves.decode(s.editorUsage)
+                val pinned = com.s25studio.engine.imaging.Faves.decodePinned(s.editorPinned)
+                _ui.update { it.copy(pinned = pinned, faves = com.s25studio.engine.imaging.Faves.rank(usage, pinned), hasClipboard = g.looks.clipboard != null) }
+            }
+        }
+    }
+
+    /** Counts a tool opening, so the Faves row learns what this person uses. */
+    fun noteToolUse(t: com.s25studio.engine.imaging.EditorTool) = viewModelScope.launch {
+        g.settings.update { s ->
+            val u = com.s25studio.engine.imaging.Faves.decode(s.editorUsage).toMutableMap()
+            u[t] = (u[t] ?: 0) + 1
+            s.copy(editorUsage = com.s25studio.engine.imaging.Faves.encode(u))
+        }
+    }
+
+    fun togglePin(t: com.s25studio.engine.imaging.EditorTool) = viewModelScope.launch {
+        g.settings.update { s ->
+            val p = com.s25studio.engine.imaging.Faves.decodePinned(s.editorPinned)
+            val n = if (t in p) p - t else (p + t).takeLast(5)
+            s.copy(editorPinned = com.s25studio.engine.imaging.Faves.encodePinned(n))
+        }
+        _ui.update { it.copy(message = if (t in it.pinned) "${t.label} removed from Faves" else "${t.label} pinned to Faves") }
+    }
+
+    // ---- Apply to, auto, history ----
+
+    fun editGrade(target: com.s25studio.engine.imaging.ApplyTarget, commit: Boolean = true, change: (com.s25studio.engine.color.GlobalGrade) -> com.s25studio.engine.color.GlobalGrade) {
+        if (target.needsPersonMask) segmentSubject()
+        edit(commit) { com.s25studio.engine.imaging.ApplyTarget.withGrade(it, target, change) }
+    }
+
+    fun autoLight(target: com.s25studio.engine.imaging.ApplyTarget) {
+        val img = proxy ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val auto = com.s25studio.engine.imaging.AutoAdjust.light(img, com.s25studio.engine.color.GlobalGrade.NEUTRAL)
+            editGrade(target) { it.copy(exposureEv = auto.exposureEv, contrast = auto.contrast, highlights = auto.highlights, shadows = auto.shadows) }
+            _ui.update { it.copy(message = "Auto light: %+.1f EV".format(auto.exposureEv)) }
+        }
+    }
+
+    fun autoColour(target: com.s25studio.engine.imaging.ApplyTarget) {
+        val img = proxy ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val auto = com.s25studio.engine.imaging.AutoAdjust.colour(img, com.s25studio.engine.color.GlobalGrade.NEUTRAL)
+            editGrade(target) { it.copy(temperature = auto.temperature, tint = auto.tint) }
+            _ui.update { it.copy(message = "Auto colour balance applied") }
+        }
+    }
+
+    fun removeStep(step: com.s25studio.engine.imaging.RecipeStep) {
+        edit { com.s25studio.engine.imaging.RecipeStep.remove(it, step) }
+        _ui.update { it.copy(message = "Removed ${step.label}") }
+    }
+
+    // ---- Looks, LUTs, copy and paste ----
+
+    fun copyEdits() {
+        g.looks.clipboard = _ui.value.recipe
+        _ui.update { it.copy(hasClipboard = true, message = "Edits copied. Paste them here or on several photos in the library.") }
+    }
+
+    fun pasteEdits() {
+        val c = g.looks.clipboard ?: return
+        edit { com.s25studio.engine.imaging.RecipeTransfer.paste(c, it) }
+        _ui.update { it.copy(message = "Edits pasted (crop and spot fixes kept)") }
+    }
+
+    fun saveLook(name: String) = viewModelScope.launch {
+        val r = runCatching { g.looks.saveLook(name, _ui.value.recipe) }
+        _ui.update { it.copy(message = r.fold({ l -> "Saved look “${l.name}”" }, { e -> "Could not save: ${e.message}" })) }
+    }
+
+    fun applySavedLook(l: com.s25studio.engine.imaging.SavedLook) = edit { com.s25studio.engine.imaging.RecipeTransfer.paste(l.recipe, it) }
+
+    fun setLut(l: com.s25studio.camera.data.StoredLut?, intensity: Float = 1f) =
+        edit { it.copy(lut = l?.let { x -> com.s25studio.engine.imaging.LutRef(x.id, x.name, intensity) }) }
+
+    fun importLut(uri: Uri, name: String) = viewModelScope.launch {
+        val r = runCatching {
+            val text = withContext(Dispatchers.IO) { g.context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("Cannot read file") }
+            g.looks.importLut(name, text)
+        }
+        r.onSuccess { setLut(it) }
+        _ui.update { it.copy(message = r.fold({ l -> "Imported LUT “${l.name}”" }, { e -> "Import failed: ${e.message}" })) }
+    }
 
     fun open(id: Long) = viewModelScope.launch {
         val p = g.db.photos().get(id) ?: run { _ui.update { it.copy(message = "Photo not found") }; return@launch }
         val recipe = runCatching { EditRecipe.fromJson(p.recipeJson) }.getOrDefault(EditRecipe.NONE)
         subjectMask = null
-        _ui.value = EditorUiState(photo = p, recipe = recipe, saved = recipe, rendering = true)
+        segmentTried = false
+        _ui.value = EditorUiState(photo = p, recipe = recipe, saved = recipe, rendering = true,
+            faves = _ui.value.faves, pinned = _ui.value.pinned, hasClipboard = g.looks.clipboard != null)
         val bmp = withContext(Dispatchers.IO) {
             runCatching { BitmapIO.decodeUpright(g.exporter.sourceBytes(p), PROXY_DIM) }.getOrNull()
         } ?: run { _ui.update { it.copy(rendering = false, message = "Cannot open image") }; return@launch }
         proxy = BitmapIO.toArgb(bmp)
         _ui.update { it.copy(original = bmp) }
-        if (recipe.masks.any { m -> m.shape is com.s25studio.engine.imaging.MaskShape.Subject || m.shape is com.s25studio.engine.imaging.MaskShape.Background }) segmentSubject()
+        if (recipe.masks.any { m -> m.shape is com.s25studio.engine.imaging.MaskShape.Subject || m.shape is com.s25studio.engine.imaging.MaskShape.Background } ||
+            recipe.lensBlur.active || (recipe.motionBlur.active && recipe.motionBlur.target != com.s25studio.engine.imaging.BlurTarget.WHOLE)) segmentSubject()
         render()
     }
 
@@ -269,8 +370,12 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
         }
     }
 
+    private var segmentTried = false
+
     fun segmentSubject() {
-        if (subjectMask != null || _ui.value.segmenting) return
+        // Once per photo: a photo without a person must not re-run the model on every slider move.
+        if (subjectMask != null || _ui.value.segmenting || segmentTried) return
+        segmentTried = true
         val bmp = _ui.value.original ?: return
         _ui.update { it.copy(segmenting = true) }
         viewModelScope.launch {
@@ -288,7 +393,7 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
         renderJob = viewModelScope.launch(Dispatchers.Default) {
             delay(30) // coalesce rapid slider changes
             _ui.update { it.copy(rendering = true) }
-            val out = runCatching { renderer.render(EditRenderer.Inputs(img, subjectMask), recipe) }.getOrNull()
+            val out = runCatching { renderer.render(EditRenderer.Inputs(img, subjectMask, g.looks.lut(recipe.lut?.id)), recipe) }.getOrNull()
             if (out != null) _ui.update { it.copy(preview = BitmapIO.toBitmap(out), rendering = false) }
             else _ui.update { it.copy(rendering = false, message = "Render failed") }
         }
@@ -305,7 +410,7 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
         val s = _ui.value; val p = s.photo ?: return@launch
         _ui.update { it.copy(exporting = true) }
         // Full-resolution subject mask is sampled from the proxy mask in normalised coordinates.
-        val r = runCatching { g.exporter.export(p, s.recipe, opts, subjectMask) }
+        val r = runCatching { g.exporter.export(p, s.recipe, opts, subjectMask, g.looks.lut(s.recipe.lut?.id)) }
         _ui.update { it.copy(exporting = false, message = r.fold(
             { res -> "Exported ${res.width}×${res.height}" + if (res.passthrough) " (original file, no recompression)" else "" },
             { e -> "Export failed: ${e.message}" })) }

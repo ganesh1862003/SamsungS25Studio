@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.s25studio.core.model.GridType
 import com.s25studio.core.model.LookId
+import com.s25studio.core.model.ProcessingLevel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -42,6 +43,15 @@ data class AppSettings(
     val keepOriginals: Boolean = true,
     val stripLocation: Boolean = true,
     val onboardingDone: Boolean = false,
+    /** How much of the phone's own noise reduction and sharpening each photo gets. */
+    val processing: ProcessingLevel = ProcessingLevel.STOCK,
+    /** Optical stabilisation; tripod users may turn it off. */
+    val opticalStabilization: Boolean = true,
+    /** Save captures as lossless PNG instead of JPEG. */
+    val capturePng: Boolean = false,
+    /** Editor tool use counts and pinned tools, for the Faves row (see engine Faves). */
+    val editorUsage: String = "",
+    val editorPinned: String = "",
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -68,11 +78,16 @@ class SettingsRepository(private val context: Context) {
         val keepOriginals = booleanPreferencesKey("keep_originals")
         val stripLocation = booleanPreferencesKey("strip_location")
         val onboarding = booleanPreferencesKey("onboarding")
+        val processing = stringPreferencesKey("processing")
+        val ois = booleanPreferencesKey("ois")
+        val png = booleanPreferencesKey("capture_png")
+        val usage = stringPreferencesKey("editor_usage")
+        val pinned = stringPreferencesKey("editor_pinned")
     }
 
-    val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
+    private fun read(p: Preferences): AppSettings {
         val d = AppSettings()
-        AppSettings(
+        return AppSettings(
             uiStyle = p[K.uiStyle]?.let { runCatching { UiStyle.valueOf(it) }.getOrNull() } ?: d.uiStyle,
             theme = p[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.theme,
             grid = p[K.grid]?.let { runCatching { GridType.valueOf(it) }.getOrNull() } ?: d.grid,
@@ -93,23 +108,19 @@ class SettingsRepository(private val context: Context) {
             keepOriginals = p[K.keepOriginals] ?: d.keepOriginals,
             stripLocation = p[K.stripLocation] ?: d.stripLocation,
             onboardingDone = p[K.onboarding] ?: d.onboardingDone,
+            processing = p[K.processing]?.let { runCatching { ProcessingLevel.valueOf(it) }.getOrNull() } ?: d.processing,
+            opticalStabilization = p[K.ois] ?: d.opticalStabilization,
+            capturePng = p[K.png] ?: d.capturePng,
+            editorUsage = p[K.usage] ?: d.editorUsage,
+            editorPinned = p[K.pinned] ?: d.editorPinned,
         )
     }
 
+    val settings: Flow<AppSettings> = context.dataStore.data.map { p -> read(p) }
+
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         context.dataStore.edit { p ->
-            val cur = AppSettings(
-                uiStyle = p[K.uiStyle]?.let { runCatching { UiStyle.valueOf(it) }.getOrNull() } ?: UiStyle.GALAXY_NATIVE,
-                theme = p[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
-                grid = p[K.grid]?.let { runCatching { GridType.valueOf(it) }.getOrNull() } ?: GridType.THIRDS,
-                histogram = p[K.histogram] ?: true, zebra = p[K.zebra] ?: false, zebraThreshold = p[K.zebraThreshold] ?: 0.95f,
-                focusPeaking = p[K.peaking] ?: false, level = p[K.level] ?: true, haptics = p[K.haptics] ?: true,
-                smartDirector = p[K.director] ?: true, directorAutoApply = p[K.directorAuto] ?: false, liveCalibration = p[K.liveCal] ?: true, forceTelephoto = p[K.forceTele] ?: false, fastShutter = p[K.fastShutter] ?: true,
-                defaultLook = p[K.look]?.let { runCatching { LookId.valueOf(it) }.getOrNull() } ?: LookId.NAT,
-                defaultLookIntensity = p[K.lookIntensity] ?: 1f, jpegQuality = p[K.jpegQuality] ?: 95,
-                keepOriginals = p[K.keepOriginals] ?: true, stripLocation = p[K.stripLocation] ?: true,
-                onboardingDone = p[K.onboarding] ?: false,
-            )
+            val cur = read(p)
             val n = transform(cur)
             p[K.uiStyle] = n.uiStyle.name; p[K.theme] = n.theme.name; p[K.grid] = n.grid.name
             p[K.histogram] = n.histogram; p[K.zebra] = n.zebra; p[K.zebraThreshold] = n.zebraThreshold
@@ -117,6 +128,8 @@ class SettingsRepository(private val context: Context) {
             p[K.director] = n.smartDirector; p[K.directorAuto] = n.directorAutoApply; p[K.liveCal] = n.liveCalibration; p[K.forceTele] = n.forceTelephoto; p[K.fastShutter] = n.fastShutter
             p[K.look] = n.defaultLook.name; p[K.lookIntensity] = n.defaultLookIntensity; p[K.jpegQuality] = n.jpegQuality
             p[K.keepOriginals] = n.keepOriginals; p[K.stripLocation] = n.stripLocation; p[K.onboarding] = n.onboardingDone
+            p[K.processing] = n.processing.name; p[K.ois] = n.opticalStabilization; p[K.png] = n.capturePng
+            p[K.usage] = n.editorUsage; p[K.pinned] = n.editorPinned
         }
     }
 }

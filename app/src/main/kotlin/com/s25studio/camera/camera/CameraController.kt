@@ -252,6 +252,10 @@ class CameraController(private val context: Context) {
 
     /** Prefer a short shutter lag over the camera's slower "maximum quality" capture sequence. */
     @Volatile var fastCapture: Boolean = true
+    /** Stock / Balanced / Natural: how much of the camera's own noise reduction and sharpening is used. */
+    @Volatile var processing: com.s25studio.core.model.ProcessingLevel = com.s25studio.core.model.ProcessingLevel.STOCK
+    /** Settings > Optical stabilisation. Off only for tripod work. */
+    @Volatile var opticalStabilizationAllowed: Boolean = true
     private var boundFastCapture: Boolean? = null
     /** The ImageCapture mode in use (for the self-test and diagnostics). */
     var boundCaptureMode: Int = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
@@ -359,12 +363,13 @@ class CameraController(private val context: Context) {
         }
 
         // ---- Processing quality ----
-        if (s.noiseReductionHighQuality && CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY in l.noiseReductionModes) {
-            b.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY)
-        }
+        // Only modes this lens reports are ever requested (see Camera2Modes.forLevel).
+        val (nrMode, edgeMode) = com.s25studio.core.model.Camera2Modes.forLevel(processing, l.noiseReductionModes, l.edgeModes, s.noiseReductionHighQuality)
+        nrMode?.let { b.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, it) }
+        edgeMode?.let { b.setCaptureRequestOption(CaptureRequest.EDGE_MODE, it) }
         if (l.opticalStabilization) {
             b.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
-                if (s.stabilization) CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON else CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+                if (s.stabilization && opticalStabilizationAllowed) CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON else CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF)
         }
 
         // Zoom is also written straight into the repeating request (API 30+). On the S25 the live
