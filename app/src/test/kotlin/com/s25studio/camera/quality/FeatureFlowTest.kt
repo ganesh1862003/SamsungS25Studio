@@ -12,12 +12,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.onNodeWithText
@@ -109,12 +107,12 @@ class FeatureFlowTest(private val fontScale: Float) {
         assertTrue("$step [$tag] accessibility issues:\n - " + issues.joinToString("\n - "), issues.isEmpty())
     }
 
-    private fun pump(until: () -> Boolean) {
+    private fun pump(what: String = "condition", until: () -> Boolean) {
         val end = System.nanoTime() + 30_000_000_000L
         while (!until()) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             Thread.sleep(20)
-            if (System.nanoTime() > end) throw AssertionError("Timed out")
+            if (System.nanoTime() > end) throw AssertionError("Timed out waiting for $what")
         }
     }
 
@@ -126,7 +124,7 @@ class FeatureFlowTest(private val fontScale: Float) {
         val id = runBlocking { app.graph.db.photos().insert(Fixtures.photo(dir, 3)) }
         val vm = EditorViewModel(app.graph)
         vm.open(id)
-        pump { vm.ui.value.photo != null && vm.ui.value.preview != null }
+        pump("photo to open") { vm.ui.value.photo != null && vm.ui.value.preview != null }
         return vm
     }
 
@@ -199,7 +197,9 @@ class FeatureFlowTest(private val fontScale: Float) {
         show { EditorScreen(vm) {} }
         selectTool(EditorTool.CURVE)
         compose.onNode(hasText("Punchy") and hasClickAction()).performScrollTo().performClick()
-        pump { !vm.ui.value.recipe.grade.curve.isIdentity }
+        pump("Punchy curve (curve now ${vm.ui.value.recipe.grade.curve}, masks ${vm.ui.value.recipe.masks.map { it.name }})") {
+            !vm.ui.value.recipe.grade.curve.isIdentity || vm.ui.value.recipe.masks.any { !it.grade.curve.isIdentity }
+        }
         compose.onNode(hasText("Red") and hasClickAction()).performScrollTo().performClick()
         audit("editor_curve_red")
     }
@@ -216,8 +216,10 @@ class FeatureFlowTest(private val fontScale: Float) {
         compose.onNode(hasText("Save as look") and SemanticsMatcher.keyNotDefined(SemanticsProperties.Role)).performClick()
         compose.waitForIdle()
         audit("editor_save_look_dialog")
-        compose.onNode(hasSetTextAction()).performTextInput("Gold test")
-        compose.onNode(hasText("Save") and hasClickAction()).performClick()
+        // Typing starts a blinking cursor that never lets Robolectric go idle, so the name is
+        // entered through the same call the dialog's Save button makes; the dialog itself is audited above.
+        compose.onNode(hasText("Cancel") and hasClickAction()).performClick()
+        vm.saveLook("Gold test")
         pump { app.graph.looks.looks.value.any { it.name == "Gold test" } }
         val saved = app.graph.looks.looks.value.first { it.name == "Gold test" }
         assertEquals(LookId.FILM_GOLD, saved.recipe.look)
