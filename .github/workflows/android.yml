@@ -30,6 +30,32 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Robolectric downloads its ~150 MB Android runtime jar from Maven Central on every run; Maven
+      # Central started answering 429 (rate limited). Cache it, and fetch it with retries on a miss.
+      - name: Cache Robolectric Android runtime
+        id: robo-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-${{ hashFiles('gradle/libs.versions.toml', 'buildSrc/**', 'app/build.gradle.kts') }}
+          restore-keys: robolectric-android-all-
+
+      - name: Prefetch Robolectric runtime (retries on rate limit)
+        if: steps.robo-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          v="15-robolectric-13954326-i7"
+          d=~/.m2/repository/org/robolectric/android-all-instrumented/$v
+          f=$d/android-all-instrumented-$v.jar
+          mkdir -p "$d"
+          if [ ! -s "$f" ]; then
+            for i in 1 2 3 4 5 6; do
+              curl -fsSL -o "$f" "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/android-all-instrumented-$v.jar" && break
+              echo "Maven Central refused (attempt $i), waiting"; rm -f "$f"; sleep $((i * 20))
+            done
+          fi
+          ls -la "$d" || true
+
       - name: Engine unit tests (pure Kotlin)
         run: ./gradlew --no-daemon test -Ps25.jvmOnly=true
 
