@@ -310,7 +310,7 @@ private fun LookPanel(r: EditRecipe, vm: EditorViewModel, onSaveLook: () -> Unit
         FilterChip(r.lut == null, { vm.setLut(null) }, label = { Text("No LUT") })
         luts.forEach { l -> FilterChip(r.lut?.id == l.id, { vm.setLut(l) }, label = { Text(l.name) }) }
     }
-    if (r.lut != null) Sliders(params.filter { it.label.endsWith("strength") && it.label.startsWith(r.lut.name) }, r, vm)
+    r.lut?.let { cur -> Sliders(params.filter { it.label.endsWith("strength") && it.label.startsWith(cur.name) }, r, vm) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
         OutlinedButton(onClick = { lutPicker.launch(arrayOf("*/*")) }) { Text("Import .cube LUT") }
         OutlinedButton(onClick = onSaveLook) { Text("Save as look") }
