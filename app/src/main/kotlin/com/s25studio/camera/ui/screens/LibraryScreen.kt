@@ -9,6 +9,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -21,9 +23,29 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import com.s25studio.core.model.LookId
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -57,7 +79,7 @@ import com.s25studio.camera.ui.LibraryViewModel
 import java.text.DateFormat
 import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Long) -> Unit) {
     val photos by vm.photos.collectAsState()
@@ -66,12 +88,25 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
     var favOnly by remember { mutableStateOf(false) }
     var actionFor by remember { mutableStateOf<PhotoEntity?>(null) }
     var confirmDelete by remember { mutableStateOf<PhotoEntity?>(null) }
+    val selection by vm.selection.collectAsState()
+    val progress by vm.progress.collectAsState()
+    val selecting = selection.isNotEmpty()
+    var lookSheet by remember { mutableStateOf(false) }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
+    // System back leaves selection mode before it leaves the screen.
+    androidx.activity.compose.BackHandler(enabled = selecting) { vm.clearSelection() }
     LaunchedEffect(msg) { msg?.let { snack.showSnackbar(it); vm.consumeMessage() } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.import(it, onImported) } }
 
     Scaffold(
         topBar = {
-            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Library") }, actions = {
+            if (selecting) TopAppBar(expandedHeight = scaledAppBarHeight(),
+                navigationIcon = { IconButton(onClick = { vm.clearSelection() }) { Icon(Icons.Filled.Close, "Cancel selection") } },
+                title = { Text("${selection.size} selected") },
+                actions = {
+                    IconButton(onClick = { vm.selectAll((if (favOnly) photos.filter { it.favourite } else photos).map { it.id }) }) { Icon(Icons.Filled.SelectAll, "Select all") }
+                })
+            else TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Library") }, actions = {
                 // Standard app-bar toggle: compact at any font size, announced as "Favourites only, on/off".
                 IconToggleButton(checked = favOnly, onCheckedChange = { favOnly = it }) {
                     Icon(if (favOnly) Icons.Filled.Star else Icons.Filled.StarBorder, "Favourites only")
@@ -81,9 +116,28 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
                 }
             })
         },
+        bottomBar = {
+            if (selecting) BottomAppBar {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    BarAction(Icons.Filled.Palette, "Look") { lookSheet = true }
+                    BarAction(Icons.Filled.ContentPaste, "Paste edits") { vm.batchPaste() }
+                    val allFav = photos.filter { it.id in selection }.all { it.favourite }
+                    BarAction(if (allFav) Icons.Filled.StarBorder else Icons.Filled.Star, if (allFav) "Unfavourite" else "Favourite") { vm.batchFavourite() }
+                    BarAction(Icons.Filled.FileUpload, "Export") { vm.batchExport() }
+                    if (selection.size == 1) BarAction(Icons.Filled.Info, "Details") { actionFor = photos.firstOrNull { it.id in selection } }
+                    BarAction(Icons.Filled.Delete, "Delete") { confirmBatchDelete = true }
+                }
+            }
+        },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
         val list = if (favOnly) photos.filter { it.favourite } else photos
+        progress?.let { (done, total) ->
+            Column(Modifier.padding(pad).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Working on $done of $total…", style = MaterialTheme.typography.labelMedium)
+                LinearProgressIndicator(progress = { done / total.toFloat() }, modifier = Modifier.fillMaxWidth())
+            }
+        }
         if (list.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(pad).padding(32.dp)) {
                 Text("No photos yet", style = MaterialTheme.typography.titleLarge)
@@ -95,14 +149,22 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
             items(list, key = { it.id }) { p ->
                 var bmp by remember(p.id) { mutableStateOf<Bitmap?>(null) }
                 LaunchedEffect(p.id) { bmp = vm.thumb(p) }
+                val isSel = p.id in selection
                 Box(Modifier.padding(2.dp).aspectRatio(1f).background(Color.DarkGray)
-                    .combinedClickable(onClickLabel = "Edit", onLongClickLabel = "More actions", onClick = { onOpen(p.id) }, onLongClick = { actionFor = p })
+                    .then(if (isSel) Modifier.border(3.dp, MaterialTheme.colorScheme.primary) else Modifier)
+                    .combinedClickable(
+                        onClickLabel = if (selecting) (if (isSel) "Deselect" else "Select") else "Edit",
+                        onLongClickLabel = "Select",
+                        onClick = { if (selecting) vm.toggleSelect(p.id) else onOpen(p.id) },
+                        onLongClick = { vm.toggleSelect(p.id) })
                     // Named even before (or if) its thumbnail loads; the image itself is decorative.
                     .semantics(mergeDescendants = true) {
                         contentDescription = listOfNotNull(p.summary.lineSequence().firstOrNull()?.ifBlank { null } ?: "Photo", if (p.favourite) "favourite" else null, if (p.rawUri != null) "RAW" else null).joinToString(", ")
+                        if (selecting) { selected = isSel; stateDescription = if (isSel) "Selected" else "Not selected" }
                     }) {
                     bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     if (p.favourite) Icon(Icons.Filled.Star, null, Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp), tint = Color(0xFFFFC94D))
+                    if (isSel) Icon(Icons.Filled.CheckCircle, null, Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
                     if (p.rawUri != null) Text("RAW", Modifier.align(Alignment.BottomEnd).clearAndSetSemantics {}.background(Color(0x99000000)).padding(horizontal = 4.dp),
                         color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
@@ -118,8 +180,8 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
                     Text("${p.width}×${p.height} · ${p.mode.lowercase().replace('_', ' ')} · look ${p.look}", style = MaterialTheme.typography.bodySmall)
                     if (p.summary.isNotBlank()) Text(p.summary, style = MaterialTheme.typography.bodySmall)
                     Text(if (p.originalPath != null) "Original kept in app storage." else "Original is the gallery file.", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { vm.toggleFavourite(p); actionFor = null }) { Text(if (p.favourite) "Remove favourite" else "Add to favourites") }
-                    TextButton(onClick = { onOpen(p.id); actionFor = null }) { Text("Edit") }
+                    TextButton(onClick = { vm.toggleFavourite(p); vm.clearSelection(); actionFor = null }) { Text(if (p.favourite) "Remove favourite" else "Add to favourites") }
+                    TextButton(onClick = { vm.clearSelection(); onOpen(p.id); actionFor = null }) { Text("Edit") }
                     TextButton(onClick = { confirmDelete = p; actionFor = null }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (p.imported) "Remove from library (gallery file kept)" else "Delete photo", color = MaterialTheme.colorScheme.error)
                     }
@@ -133,7 +195,56 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
         AlertDialog(onDismissRequest = { confirmDelete = null },
             title = { Text(if (p.imported) "Remove from library?" else "Delete this photo?") },
             text = { Text(if (p.imported) "The photo stays in your gallery; its edits in S25 Camera Studio are removed." else "The photo and its edits are deleted from this phone. This cannot be undone.") },
-            confirmButton = { TextButton(onClick = { vm.delete(p); confirmDelete = null }) { Text(if (p.imported) "Remove" else "Delete", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { TextButton(onClick = { vm.delete(p); vm.clearSelection(); confirmDelete = null }) { Text(if (p.imported) "Remove" else "Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } })
+    }
+
+    if (confirmBatchDelete) {
+        val n = selection.size
+        AlertDialog(onDismissRequest = { confirmBatchDelete = false },
+            title = { Text("Delete $n photo${if (n == 1) "" else "s"}?") },
+            text = { Text("Photos taken here are deleted from this phone. Imported photos stay in your gallery; only their edits are removed. This cannot be undone.") },
+            confirmButton = { TextButton(onClick = { vm.batchDelete(); confirmBatchDelete = false }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmBatchDelete = false }) { Text("Cancel") } })
+    }
+
+    if (lookSheet) {
+        val saved by vm.savedLooks.collectAsState()
+        var strength by remember { mutableFloatStateOf(1f) }
+        ModalBottomSheet(onDismissRequest = { lookSheet = false }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Apply a look to ${selection.size} photo${if (selection.size == 1) "" else "s"}", style = MaterialTheme.typography.titleMedium)
+                Text("Only the look changes. Crops, spot fixes and other edits are kept.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Signature", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (listOf(LookId.NONE) + LookId.signature).forEach { id ->
+                        FilterChip(false, { vm.batchLook(id, strength); lookSheet = false }, { Text(if (id == LookId.NONE) "No look" else id.title) })
+                    }
+                }
+                Text("Film", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LookId.filmLooks.forEach { id -> FilterChip(false, { vm.batchLook(id, strength); lookSheet = false }, { Text(id.title) }) }
+                }
+                LabeledSlider("Strength", strength, 0f..1.5f, { "${(it * 100).toInt()}%" }) { strength = it }
+                if (saved.isNotEmpty()) {
+                    Text("My looks", style = MaterialTheme.typography.labelLarge)
+                    Text("Applies the saved look's colour and light, keeping each photo's crop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        saved.forEach { l -> FilterChip(false, { vm.batchSavedLook(l); lookSheet = false }, { Text(l.name) }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Bottom-bar action: icon over a short label, 48dp+ target, announced by its label. */
+@Composable
+private fun BarAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Column(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+        .padding(horizontal = 6.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, Modifier.size(24.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }

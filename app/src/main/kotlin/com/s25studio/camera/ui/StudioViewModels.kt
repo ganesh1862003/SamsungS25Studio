@@ -126,6 +126,41 @@ class PresetsViewModel(private val g: AppGraph) : ViewModel() {
 class SettingsViewModel(private val g: AppGraph) : ViewModel() {
     fun update(change: (AppSettings) -> AppSettings) = viewModelScope.launch { g.settings.update(change) }
 
+    // ---- My looks and imported LUTs (shown on the Looks screen)
+    val savedLooks get() = g.looks.looks
+    val luts get() = g.looks.luts
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+    fun consumeMessage() { _message.value = null }
+
+    init { viewModelScope.launch { g.looks.refresh() } }
+
+    fun shareCode(l: com.s25studio.engine.imaging.SavedLook): String = l.toShareCode()
+    fun copied(l: com.s25studio.engine.imaging.SavedLook) { _message.value = "Code for “${l.name}” copied. Paste it in S25 Camera Studio on another phone." }
+
+    fun importLookCode(code: String) = viewModelScope.launch {
+        val r = runCatching { g.looks.importLookCode(code.trim()) }
+        _message.value = r.fold({ "Imported look “${it.name}”" }, { "That code is not a S25 look" })
+    }
+
+    fun deleteLook(l: com.s25studio.engine.imaging.SavedLook) = viewModelScope.launch {
+        g.looks.deleteLook(l.id); _message.value = "Deleted look “${l.name}”"
+    }
+
+    fun renameLook(l: com.s25studio.engine.imaging.SavedLook, name: String) = viewModelScope.launch { g.looks.renameLook(l.id, name) }
+
+    fun importLut(uri: Uri, name: String) = viewModelScope.launch {
+        val r = runCatching {
+            val text = withContext(Dispatchers.IO) { g.context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("Cannot read file") }
+            g.looks.importLut(name, text)
+        }
+        _message.value = r.fold({ "Imported LUT “${it.name}”" }, { "Import failed: ${it.message}" })
+    }
+
+    fun deleteLut(l: com.s25studio.camera.data.StoredLut) = viewModelScope.launch {
+        g.looks.deleteLut(l.id); _message.value = "Deleted LUT “${l.name}”"
+    }
+
     /** Writes a .cube file for a signature look so it can be used in other editors. */
     fun exportCube(uri: Uri, look: LookId, intensity: Float) = viewModelScope.launch(Dispatchers.Default) {
         val cube = Lut3D.bake(SignatureLooks.gradeAt(look, intensity)).toCube("S25 Studio ${look.title} ${(intensity * 100).toInt()}%")
@@ -180,6 +215,81 @@ class LibraryViewModel(private val g: AppGraph) : ViewModel() {
             }
         }
         r.onSuccess(onDone).onFailure { _message.value = "Import failed: ${it.message}" }
+    }
+
+    // ---- Batch editing: long-press selects; the bar applies one action to every selected photo.
+
+    val savedLooks get() = g.looks.looks
+    val hasClipboard: Boolean get() = g.looks.clipboard != null
+    private val _selection = MutableStateFlow<Set<Long>>(emptySet())
+    val selection: StateFlow<Set<Long>> = _selection.asStateFlow()
+    /** Batch progress as done/total, or null when idle. */
+    private val _progress = MutableStateFlow<Pair<Int, Int>?>(null)
+    val progress: StateFlow<Pair<Int, Int>?> = _progress.asStateFlow()
+
+    init { viewModelScope.launch { g.looks.refresh() } }
+
+    fun toggleSelect(id: Long) = _selection.update { if (id in it) it - id else it + id }
+    fun selectAll(ids: List<Long>) = _selection.update { ids.toSet() }
+    fun clearSelection() { _selection.value = emptySet() }
+
+    private fun batch(verb: String, block: suspend (PhotoEntity) -> Unit) = viewModelScope.launch {
+        val ids = _selection.value.toList()
+        if (ids.isEmpty()) return@launch
+        var ok = 0
+        _progress.value = 0 to ids.size
+        ids.forEachIndexed { i, id ->
+            val p = g.db.photos().get(id)
+            if (p != null && runCatching { block(p) }.isSuccess) ok++
+            _progress.value = (i + 1) to ids.size
+        }
+        _progress.value = null
+        _selection.value = emptySet()
+        _message.value = if (ok == ids.size) "$verb $ok photo${if (ok == 1) "" else "s"}" else "$verb $ok of ${ids.size} photos"
+    }
+
+    private suspend fun editRecipe(p: PhotoEntity, change: (EditRecipe) -> EditRecipe) {
+        val r = change(runCatching { EditRecipe.fromJson(p.recipeJson) }.getOrDefault(EditRecipe.NONE))
+        g.db.photos().update(p.copy(recipeJson = r.toJson(), look = r.look.name))
+    }
+
+    fun batchLook(look: LookId, intensity: Float) = batch("${look.title} applied to") { p ->
+        editRecipe(p) { it.copy(look = look, lookIntensity = intensity) }
+    }
+
+    fun batchSavedLook(l: com.s25studio.engine.imaging.SavedLook) = batch("“${l.name}” applied to") { p ->
+        editRecipe(p) { com.s25studio.engine.imaging.RecipeTransfer.paste(l.recipe, it) }
+    }
+
+    fun batchPaste() {
+        val c = g.looks.clipboard ?: run { _message.value = "Copy edits in the editor first"; return }
+        batch("Edits pasted to") { p -> editRecipe(p) { com.s25studio.engine.imaging.RecipeTransfer.paste(c, it) } }
+    }
+
+    fun batchFavourite() = viewModelScope.launch {
+        val sel = photos.value.filter { it.id in _selection.value }
+        // If every selected photo is already a favourite, the action removes them; otherwise it adds.
+        val add = sel.any { !it.favourite }
+        sel.forEach { g.db.photos().update(it.copy(favourite = add)) }
+        _selection.value = emptySet()
+        _message.value = if (add) "Added ${sel.size} to favourites" else "Removed ${sel.size} from favourites"
+    }
+
+    fun batchDelete() = batch("Deleted") { p -> deleteNow(p) }
+
+    fun batchExport() = batch("Exported") { p ->
+        val r = runCatching { EditRecipe.fromJson(p.recipeJson) }.getOrDefault(EditRecipe.NONE)
+        g.exporter.export(p, r, ExportOptions(), null, g.looks.lut(r.lut?.id))
+    }
+
+    private suspend fun deleteNow(p: PhotoEntity) = withContext(Dispatchers.IO) {
+        if (!p.imported) {
+            g.media.delete(Uri.parse(p.displayUri))
+            p.rawUri?.let { g.media.delete(Uri.parse(it)) }
+        }
+        p.originalPath?.let { File(it).delete() }
+        g.db.photos().delete(p.id)
+        thumbs.remove(p.id)
     }
 
     fun consumeMessage() { _message.value = null }
