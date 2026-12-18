@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -118,14 +120,17 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
         },
         bottomBar = {
             if (selecting) BottomAppBar {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                // Spread out on wide screens; scrolls instead of squeezing targets below 48dp on narrow ones or at large font sizes.
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).widthIn(min = maxWidth), horizontalArrangement = Arrangement.SpaceEvenly) {
                     BarAction(Icons.Filled.Palette, "Look") { lookSheet = true }
-                    BarAction(Icons.Filled.ContentPaste, "Paste edits") { vm.batchPaste() }
+                    BarAction(Icons.Filled.ContentPaste, "Paste", "Paste copied edits") { vm.batchPaste() }
                     val allFav = photos.filter { it.id in selection }.all { it.favourite }
                     BarAction(if (allFav) Icons.Filled.StarBorder else Icons.Filled.Star, if (allFav) "Unfavourite" else "Favourite") { vm.batchFavourite() }
                     BarAction(Icons.Filled.FileUpload, "Export") { vm.batchExport() }
                     if (selection.size == 1) BarAction(Icons.Filled.Info, "Details") { actionFor = photos.firstOrNull { it.id in selection } }
                     BarAction(Icons.Filled.Delete, "Delete") { confirmBatchDelete = true }
+                }
                 }
             }
         },
@@ -240,9 +245,10 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
 
 /** Bottom-bar action: icon over a short label, 48dp+ target, announced by its label. */
 @Composable
-private fun BarAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun BarAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, description: String? = null, onClick: () -> Unit) {
     Column(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
         .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+        .then(if (description != null) Modifier.semantics(mergeDescendants = true) { contentDescription = description } else Modifier)
         .padding(horizontal = 6.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(24.dp))
         Text(label, style = MaterialTheme.typography.labelSmall)
