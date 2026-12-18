@@ -130,6 +130,7 @@ dependencies {
 
     // On-device ML (bundled models: no network needed, nothing leaves the device).
     implementation("com.google.mlkit:image-labeling:${Versions.MLKIT_LABELING}")
+    implementation("com.google.mlkit:image-labeling-custom:${Versions.MLKIT_LABELING_CUSTOM}")
     implementation("com.google.mlkit:object-detection:${Versions.MLKIT_OBJECTS}")
     implementation("com.google.mlkit:face-detection:${Versions.MLKIT_FACE}")
     implementation("com.google.mlkit:segmentation-selfie:${Versions.MLKIT_SELFIE_SEG}")

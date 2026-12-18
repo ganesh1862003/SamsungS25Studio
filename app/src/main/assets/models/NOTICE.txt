@@ -1,0 +1,6 @@
+scene_imagenet_efficientnet_lite2_int8.tflite
+EfficientNet-Lite2 (int8), ImageNet 1000-class image classifier with TFLite metadata.
+Source: https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/image_classification/android/efficientnet_lite2_int8_2.tflite
+SHA-256: 3e91c52ed8f98a1eafedb0db29fa6448ddba8b77ed294c48fdc0907ec7a0cb2c
+License: Apache License 2.0 (TensorFlow Model Garden / TensorFlow Lite model zoo).
+Runs fully on-device; the app sends no image data anywhere.

@@ -575,6 +575,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         scheduleApply()
     }
 
+    @Volatile private var lastSeen: String = ""
+
     private suspend fun runDirector(metered: Double?) {
         val st = cameraState.value
         val ml = lastMl
@@ -585,6 +587,9 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             meteredEv100 = metered,
         )
         val report = runCatching { director.analyze(obs, _ui.value.settings, _ui.value.locks) }.getOrNull() ?: return
+        // What the on-device models actually saw, recorded with each photo so a wrong scene can be traced.
+        lastSeen = (obs.labels.sortedByDescending { it.confidence }.take(8).map { (if (it.source.startsWith("EfficientNet")) it.source.substringAfter(": ") else it.text) + " ${(it.confidence * 100).toInt()}%" } +
+            obs.faces.size.takeIf { it > 0 }?.let { listOf("$it face(s)") }.orEmpty()).joinToString(", ")
         _ui.update { it.copy(report = report) }
         if (appSettings.directorAutoApply && report.sceneChanged && _ui.value.mode == CameraMode.AUTO_SCENE && report.overallConfidence > 0.55f) {
             withContext(Dispatchers.Main) { applyDirector() }
@@ -658,6 +663,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val lines = listOfNotNull(
             "Preset: " + (ui.preset?.let { "${it.name} (${it.category.title})" } ?: "none"),
             "Mode: ${ui.mode.title}" + (scene?.let { " · Scene: $it" } ?: ""),
+            lastSeen.ifBlank { null }?.let { "Labels seen: $it" },
             "Asked for: " + listOfNotNull(
                 "ISO " + (st.iso?.toString() ?: "auto"),
                 "shutter " + (st.shutterNs?.let { ShutterFormat.format(it) } ?: "auto"),

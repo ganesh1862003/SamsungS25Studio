@@ -32,7 +32,8 @@ object SceneClassifier {
         SubjectType.SPORT to listOf("sport", "sports", "football", "soccer", "basketball", "tennis", "running", "cycling", "skateboard", "surfing", "athlete", "racing", "gym"),
         SubjectType.VEHICLE to listOf("car", "vehicle", "motorcycle", "bicycle", "bus", "train", "boat", "aircraft", "airplane", "truck"),
         SubjectType.BUILDING to listOf("building", "skyscraper", "architecture", "tower", "church", "temple", "bridge", "castle", "monument", "facade", "column"),
-        SubjectType.INTERIOR to listOf("room", "interior", "furniture", "couch", "bed", "kitchen", "ceiling", "shelf", "lamp", "living room", "home good"),
+        SubjectType.INTERIOR to listOf("room", "interior", "furniture", "couch", "bed", "kitchen", "ceiling", "shelf", "lamp", "living room", "home good",
+            "desk", "chair", "cabinetry", "drawer", "whiteboard", "blackboard", "curtain", "countertop", "cushion", "pillow", "lampshade", "loveseat", "armrest", "office"),
         SubjectType.CITYSCAPE to listOf("city", "skyline", "downtown", "metropolis", "street light", "road"),
         SubjectType.STREET to listOf("street", "alley", "sidewalk", "market", "crosswalk"),
         SubjectType.LANDSCAPE to listOf("mountain", "landscape", "hill", "valley", "field", "desert", "canyon", "forest", "nature", "place", "cliff", "rock"),
@@ -42,7 +43,7 @@ object SceneClassifier {
         SubjectType.NIGHT_SKY to listOf("star", "galaxy", "milky way", "moon", "astronomy", "night sky"),
         SubjectType.FIREWORKS to listOf("fireworks"),
         SubjectType.PLANT to listOf("flower", "plant", "petal", "garden", "tree", "leaf", "bonsai", "rose"),
-        SubjectType.PRODUCT to listOf("product", "fashion good", "jewelry", "jewellery", "watch", "shoe", "bag", "bottle", "cosmetics", "gadget", "mobile phone", "computer", "toy"),
+        SubjectType.PRODUCT to listOf("product", "fashion good", "jewelry", "jewellery", "watch", "shoe", "bag", "bottle", "cosmetics", "gadget", "mobile phone", "computer", "television", "subwoofer", "laptop", "monitor", "toy"),
         SubjectType.TEXT_DOCUMENT to listOf("text", "paper", "document", "receipt", "book", "menu", "poster"),
     )
 
@@ -50,8 +51,12 @@ object SceneClassifier {
     private val artworkWords = listOf("poster", "painting", "art", "visual arts", "modern art", "picture frame", "illustration", "drawing",
         "cartoon", "comics", "mural", "sculpture", "statue", "museum", "graphic design", "advertising", "billboard", "television", "screen", "monitor")
 
+    /** Labels that place the camera inside a room (from ML Kit's base vocabulary). */
+    private val indoorObjectWords = listOf("desk", "computer", "television", "chair", "couch", "shelf", "cabinetry", "drawer",
+        "whiteboard", "blackboard", "curtain", "countertop", "cushion", "pillow", "lampshade", "loveseat", "bunk bed", "room", "presentation", "furniture", "kitchen")
+
     private val outdoorWords = listOf("sky", "cloud", "tree", "mountain", "beach", "sea", "field", "grass", "street", "road", "building", "skyscraper", "sunset", "snow", "garden", "lake", "river", "forest", "park")
-    private val indoorWords = listOf("room", "ceiling", "furniture", "couch", "bed", "kitchen", "shelf", "lamp", "table", "curtain", "restaurant", "interior", "window blind", "desk")
+    private val indoorWords = listOf("computer", "chair", "cabinetry", "whiteboard", "television", "room", "ceiling", "furniture", "couch", "bed", "kitchen", "shelf", "lamp", "table", "curtain", "restaurant", "interior", "window blind", "desk")
 
     /** Whole-word match, so "ice cream" is not snow and "fireplace" is not a landscape "place". */
     private fun matches(text: String, word: String): Boolean {
@@ -75,7 +80,8 @@ object SceneClassifier {
         }
         // Ignore ice cream as SNOW etc. via whole-word matching; ignore very weak labels.
         for (l in obs.labels) {
-            if (l.confidence < 0.3f) continue
+            // The ImageNet model spreads its belief over 1000 fine classes, so its scores run lower.
+            if (l.confidence < (if (l.source.startsWith("EfficientNet")) 0.15f else 0.3f)) continue
             val text = l.text.lowercase()
             for ((type, words) in subjectKeywords) {
                 if (words.any { matches(text, it) }) add(type, l.confidence, "${l.source}: '${l.text}' ${(l.confidence * 100).toInt()}%")
@@ -125,7 +131,19 @@ object SceneClassifier {
             for (t in weakOutdoor) scores[t]?.let { if (it < 0.3f) { scores.remove(t) } }
             if (scores.isEmpty()) return Scored(SubjectType.GENERAL, 0.3f, listOf("Outdoor-looking labels at indoor brightness (EV100 %.1f); using general settings".format(ev)))
         }
-                // A plate of food with a drink is a food scene.
+                // ML Kit's base vocabulary (~400 labels) has no "laptop", "monitor" or "office", and guesses
+        // "Car"/"Vehicle" or "Building" for dark glossy panels and ceilings. On the S25 a desk with a
+        // monitor and laptop came out as "Vehicle". When the frame also shows indoor things (desk,
+        // computer, chair, shelf...), vehicles and buildings are almost certainly misreads.
+        val indoorThings = obs.labels.filter { it.confidence >= (if (it.source.startsWith("EfficientNet")) 0.2f else 0.5f) && indoorObjectWords.any { w -> matches(it.text.lowercase(), w) } }
+        if (indoorThings.isNotEmpty() || (ev != null && ev < 8.0)) {
+            val k = if (indoorThings.isNotEmpty()) 0.2f else 0.5f
+            val why = if (indoorThings.isNotEmpty()) "indoor objects in view (${indoorThings.joinToString { it.text }})" else "indoor brightness (EV100 %.1f)".format(ev)
+            for (t in listOf(SubjectType.VEHICLE, SubjectType.BUILDING)) scores[t]?.let { v ->
+                scores[t] = v * k; evidence[t]?.add("discounted: $why")
+            }
+        }
+        // A plate of food with a drink is a food scene.
         val drink = scores[SubjectType.DRINK]
         val food = scores[SubjectType.FOOD]
         if (drink != null && food != null) { scores[SubjectType.FOOD] = food + drink * 0.5f; evidence[SubjectType.FOOD]?.add("food served with a drink") }

@@ -204,4 +204,37 @@ class SmartDirectorTest {
         assertNotEquals(SubjectType.SKY, r!!.subject.value)
         assertTrue(r!!.warnings.none { it.message.startsWith("Very dark") })
     }
+
+    @Test fun deskWithMonitorIsNotAVehicle() {
+        // S25, preview.17: desk with a monitor and a laptop at EV 6.7 came out as "Vehicle".
+        val office = SensorReadout(iso = 248, exposureNs = 10_000_000L, apertureF = 1.8f, awbCct = 4300)
+        val d = director()
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Car" to 0.62f, "Vehicle" to 0.58f, "Computer" to 0.6f, "Desk" to 0.55f), office, ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        assertNotEquals(SubjectType.VEHICLE, r!!.subject.value)
+    }
+
+    @Test fun vehicleLabelsAloneIndoorsAreDiscounted() {
+        val office = SensorReadout(iso = 248, exposureNs = 10_000_000L, apertureF = 1.8f, awbCct = 4300)
+        val d = director()
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Vehicle" to 0.58f, "Room" to 0.6f), office, ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        assertNotEquals(SubjectType.VEHICLE, r!!.subject.value)
+    }
+
+    @Test fun imageNetVocabularyMapsDeskScene() {
+        assertEquals("computer", ImageNetVocabulary.canonical(620)) // laptop
+        assertEquals("computer", ImageNetVocabulary.canonical(664)) // monitor
+        assertEquals("furniture", ImageNetVocabulary.canonical(526)) // desk
+        assertEquals("dog", ImageNetVocabulary.canonical(207)) // golden retriever
+        assertEquals("food", ImageNetVocabulary.canonical(963)) // pizza
+        assertEquals("vehicle", ImageNetVocabulary.canonical(817)) // sports car
+        val office = SensorReadout(iso = 248, exposureNs = 10_000_000L, apertureF = 1.8f, awbCct = 4300)
+        val d = director()
+        val labels = listOf(SceneLabel("Car", 0.6f, "ML Kit image labeling"), SceneLabel("computer", 0.45f, "EfficientNet: monitor"),
+            SceneLabel("computer", 0.25f, "EfficientNet: laptop"), SceneLabel("furniture", 0.18f, "EfficientNet: desk"))
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(SceneObservation(it * 100L, labels, emptyList(), emptyList(), stats(), office, MotionReadout(0.01f, false, 0f, 0f), TestDevices.flagshipWide), CaptureSettings(), ManualLocks()) }
+        assertEquals(SubjectType.PRODUCT, r!!.subject.value)
+    }
 }

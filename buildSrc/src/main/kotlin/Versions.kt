@@ -22,6 +22,7 @@ object Versions {
     const val WORK = "2.10.1"
     const val EXIF = "1.4.1"
     const val MLKIT_LABELING = "17.0.9"
+    const val MLKIT_LABELING_CUSTOM = "17.0.3"
     const val MLKIT_OBJECTS = "17.0.2"
     const val MLKIT_FACE = "16.1.7"
     const val MLKIT_SELFIE_SEG = "16.0.0-beta6"

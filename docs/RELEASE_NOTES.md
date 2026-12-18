@@ -1,3 +1,9 @@
+# S25 Camera Studio 0.9.0-preview.18
+
+- Much better scene recognition. ML Kit's built-in labeler knows only about 400 labels and has no "laptop", "monitor" or "office", so on the S25 a desk with a monitor and a laptop came out as "Vehicle" (dark glossy screens look like car paint to it). The app now also runs EfficientNet-Lite2, a 1000-class ImageNet model (7 MB, bundled, fully on-device, Apache 2.0), and maps its classes (laptop, monitor, desk, dog breeds, dishes, cars...) onto the scene types.
+- Indoor context: when the frame shows a desk, computer, chair, shelf or other furniture, "Vehicle" and "Building" guesses are heavily discounted.
+- Each photo's record (Library, long-press; and the EXIF comment) now lists the labels the models saw, with confidence, so any wrong scene can be traced.
+
 # S25 Camera Studio 0.9.0-preview.17
 
 - A floor or wall indoors at night is no longer called "Sky". At indoor brightness a weak sky, snow, water or landscape guess from the labeler is ignored, so the scene shows as General instead.
