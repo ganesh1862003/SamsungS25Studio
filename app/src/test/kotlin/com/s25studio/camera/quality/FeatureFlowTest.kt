@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -196,34 +198,36 @@ class FeatureFlowTest(private val fontScale: Float) {
         val vm = openPhoto()
         show { EditorScreen(vm) {} }
         selectTool(EditorTool.CURVE)
-        compose.onNode(hasText("Punchy") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText("Punchy") and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         pump("Punchy curve (curve now ${vm.ui.value.recipe.grade.curve}, masks ${vm.ui.value.recipe.masks.map { it.name }})") {
             !vm.ui.value.recipe.grade.curve.isIdentity || vm.ui.value.recipe.masks.any { !it.grade.curve.isIdentity }
         }
-        compose.onNode(hasText("Red") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText("Red") and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         audit("editor_curve_red")
     }
 
-    @Test fun copyPasteAndSaveLook() {
+    @Test fun copyAndPasteEditsFromTheMenu() {
         val vm = openPhoto()
         show { EditorScreen(vm) {} }
         vm.edit { it.copy(look = LookId.FILM_GOLD, lookIntensity = 0.8f) }
         compose.onNodeWithContentDescription("More", substring = true).performClick()
         compose.onNodeWithText("Copy edits").performClick()
-        pump { vm.ui.value.hasClipboard }
+        pump("edits to be copied") { vm.ui.value.hasClipboard }
+        vm.reset()
+        pump("reset") { vm.ui.value.recipe.look == LookId.NONE }
         compose.onNodeWithContentDescription("More", substring = true).performClick()
-        // The menu item (the Looks panel has a "Save as look" button too).
-        compose.onNode(hasText("Save as look") and SemanticsMatcher.keyNotDefined(SemanticsProperties.Role)).performClick()
-        compose.waitForIdle()
-        audit("editor_save_look_dialog")
-        // Typing starts a blinking cursor that never lets Robolectric go idle, so the name is
-        // entered through the same call the dialog's Save button makes; the dialog itself is audited above.
-        compose.onNode(hasText("Cancel") and hasClickAction()).performClick()
+        compose.onNodeWithText("Paste edits").performClick()
+        pump("paste") { vm.ui.value.recipe.look == LookId.FILM_GOLD }
+    }
+
+    /** The Save as look dialog (with its text field) is audited on the emulator; see AccessibilityChecksTest. */
+    @Test fun savedLookKeepsColourAndSharesAsCode() {
+        val vm = openPhoto()
+        vm.edit { it.copy(look = LookId.FILM_GOLD, lookIntensity = 0.8f) }
         vm.saveLook("Gold test")
-        pump { app.graph.looks.looks.value.any { it.name == "Gold test" } }
+        pump("look to be saved") { app.graph.looks.looks.value.any { it.name == "Gold test" } }
         val saved = app.graph.looks.looks.value.first { it.name == "Gold test" }
         assertEquals(LookId.FILM_GOLD, saved.recipe.look)
-        // A share code round-trips.
         assertEquals(saved.recipe.look, SavedLook.fromShareCode(saved.toShareCode()).recipe.look)
     }
 
