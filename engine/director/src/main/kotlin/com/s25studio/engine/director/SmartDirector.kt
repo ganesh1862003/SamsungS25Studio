@@ -168,7 +168,10 @@ class SmartDirector(
             if (st.sharpness < 0.08f && st.meanLuma > 0.08f) warnings += Warning(Severity.ADVICE, "The scene looks soft.", "Tap to focus on the subject, or check the lens is clean.")
         }
         // Very dark: point to the modes that actually help, whatever the subject confidence.
-        if (ev != null && ev < 3.0) {
+        // Only when the camera is actually struggling: at EV 2.7 the S25 still gave a clean, bright
+        // preview at ISO 2019, 1/33 s, and the warning was just noise.
+        val struggling = ev != null && ev < 3.0 && (ev < 1.0 || (obs.sensor.iso ?: 0) >= 3200 || (obs.stats?.meanLuma ?: 0f) < 0.18f)
+        if (struggling) {
             warnings += Warning(Severity.WARNING, "Very dark: use Night mode for a brighter, cleaner photo.",
                 "Scene EV100 %.1f. Night mode stacks frames; HDR brackets don't help in the dark.".format(ev))
             if (obs.zoomRatio > 1.2f) warnings += Warning(Severity.ADVICE, "Zoomed to %.1fx in the dark.".format(obs.zoomRatio),

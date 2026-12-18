@@ -117,7 +117,15 @@ object SceneClassifier {
         if (ev != null && ev < 10.0) for (t in outdoorOnly) scores[t]?.let { v ->
             scores[t] = v * 0.25f; evidence[t]?.add("discounted: indoor brightness (EV100 %.1f)".format(ev))
         }
-        // A plate of food with a drink is a food scene.
+        // Sky, snow, water and landscape seen indoors (discounted above) need strong evidence: on the
+        // S25 a tiled floor at EV 2.7 came out as "Sky" because the labeler's weak guess was the only
+        // label. Without other evidence the honest answer is a general scene.
+        if (ev != null && ev < 10.0) {
+            val weakOutdoor = setOf(SubjectType.SKY, SubjectType.SNOW, SubjectType.WATER, SubjectType.LANDSCAPE)
+            for (t in weakOutdoor) scores[t]?.let { if (it < 0.3f) { scores.remove(t) } }
+            if (scores.isEmpty()) return Scored(SubjectType.GENERAL, 0.3f, listOf("Outdoor-looking labels at indoor brightness (EV100 %.1f); using general settings".format(ev)))
+        }
+                // A plate of food with a drink is a food scene.
         val drink = scores[SubjectType.DRINK]
         val food = scores[SubjectType.FOOD]
         if (drink != null && food != null) { scores[SubjectType.FOOD] = food + drink * 0.5f; evidence[SubjectType.FOOD]?.add("food served with a drink") }

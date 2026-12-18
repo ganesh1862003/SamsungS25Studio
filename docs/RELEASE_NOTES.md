@@ -1,3 +1,8 @@
+# S25 Camera Studio 0.9.0-preview.17
+
+- A floor or wall indoors at night is no longer called "Sky". At indoor brightness a weak sky, snow, water or landscape guess from the labeler is ignored, so the scene shows as General instead.
+- The "Very dark: use Night mode" warning only appears when the camera is actually struggling (ISO 3200 or more, a dark preview, or below EV 1). At EV 2.7 the S25 gave a bright, clean preview at ISO 2019, 1/33 s, and the warning was noise.
+
 # S25 Camera Studio 0.9.0-preview.16
 
 - Dim rooms no longer go black. When the phone moved, the app picked a fast "anti-shake" shutter (1/400 s at ISO 1591 in a room at EV 2.7), about 4 stops too dark. A shake-limited shutter may now cost at most 0.7 EV; beyond that the camera's auto exposure and stabilisation take over, with a "hold still" note.

@@ -194,4 +194,14 @@ class SmartDirectorTest {
         repeat(4) { r = d.analyze(obs(listOf("Jeans" to 0.85f, "Shirt" to 0.7f, "Pocket" to 0.6f, "Fashion good" to 0.55f), tungsten, ts = it * 100L), CaptureSettings(), ManualLocks()) }
         assertEquals(SubjectType.PERSON, r!!.subject.value)
     }
+
+    @Test fun indoorFloorIsNotSkyAndNoDarkNag() {
+        // S25, preview.16: a tiled floor at night, ISO 2019, 1/33 s, a bright clean preview, labelled "Sky".
+        val room = SensorReadout(iso = 2019, exposureNs = 30_000_000L, apertureF = 1.8f, awbCct = 3900)
+        val d = director()
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Sky" to 0.7f), room, st = stats(mean = 0.42f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        assertNotEquals(SubjectType.SKY, r!!.subject.value)
+        assertTrue(r!!.warnings.none { it.message.startsWith("Very dark") })
+    }
 }
