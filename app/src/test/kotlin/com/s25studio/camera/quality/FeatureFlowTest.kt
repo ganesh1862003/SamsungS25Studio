@@ -121,6 +121,8 @@ class FeatureFlowTest(private val fontScale: Float) {
     private fun openPhoto(): EditorViewModel {
         val dir = File(app.cacheDir, "fixtures").apply { mkdirs() }
         kotlin.concurrent.thread { app.graph.db.clearAllTables() }.join()
+        // Settings outlive a test in this process: start each one with no fave history.
+        runBlocking { app.graph.settings.update { it.copy(editorUsage = "", editorPinned = "") } }
         val id = runBlocking { app.graph.db.photos().insert(Fixtures.photo(dir, 3)) }
         val vm = EditorViewModel(app.graph)
         vm.open(id)
@@ -210,7 +212,8 @@ class FeatureFlowTest(private val fontScale: Float) {
         compose.onNodeWithText("Copy edits").performClick()
         pump { vm.ui.value.hasClipboard }
         compose.onNodeWithContentDescription("More", substring = true).performClick()
-        compose.onNodeWithText("Save as look").performClick()
+        // The menu item (the Looks panel has a "Save as look" button too).
+        compose.onNode(hasText("Save as look") and SemanticsMatcher.keyNotDefined(SemanticsProperties.Role)).performClick()
         compose.waitForIdle()
         audit("editor_save_look_dialog")
         compose.onNode(hasSetTextAction()).performTextInput("Gold test")

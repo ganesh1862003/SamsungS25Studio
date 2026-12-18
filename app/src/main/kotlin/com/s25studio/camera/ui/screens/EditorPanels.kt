@@ -311,7 +311,8 @@ private fun LookPanel(r: EditRecipe, vm: EditorViewModel, onSaveLook: () -> Unit
         luts.forEach { l -> FilterChip(r.lut?.id == l.id, { vm.setLut(l) }, label = { Text(l.name) }) }
     }
     r.lut?.let { cur -> Sliders(params.filter { it.label.endsWith("strength") && it.label.startsWith(cur.name) }, r, vm) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+    // Wraps instead of squeezing at large font sizes.
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
         OutlinedButton(onClick = { lutPicker.launch(arrayOf("*/*")) }) { Text("Import .cube LUT") }
         OutlinedButton(onClick = onSaveLook) { Text("Save as look") }
     }

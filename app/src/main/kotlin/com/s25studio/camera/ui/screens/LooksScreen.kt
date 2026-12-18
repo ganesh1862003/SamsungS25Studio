@@ -71,7 +71,7 @@ import kotlin.math.pow
  * Looks: the four signature looks applied to a built-in reference chart (skin tones, primaries,
  * foliage, sky and a neutral ramp) so the user can judge each look on known colours.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (LookId, Float) -> Unit) {
     var selected by remember { mutableStateOf(if (settings.defaultLook == LookId.NONE) LookId.NAT else settings.defaultLook) }
@@ -119,7 +119,7 @@ fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (Lo
             LabeledSlider("Intensity", intensity, 0f..1.5f, { "${(it * 100).toInt()}%" }) { intensity = it }
             Text("Looks are applied in a perceptual colour pipeline with skin-tone protection. Above 100% the look is extrapolated.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onUseInCamera(selected, intensity) }) { Text("Use in camera") }
                 OutlinedButton(onClick = { vm.update { it.copy(defaultLook = selected, defaultLookIntensity = intensity) } }) { Text("Set as default") }
             }

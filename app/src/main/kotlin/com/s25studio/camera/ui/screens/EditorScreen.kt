@@ -49,7 +49,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -107,6 +107,7 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
     var saveLookDialog by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
+    val compactBar = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
     LaunchedEffect(ui.message) { ui.message?.let { snack.showSnackbar(it); vm.consumeMessage() } }
 
     if (ui.photo == null) {
@@ -130,8 +131,9 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
         topBar = {
             TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Editor") }, actions = {
                 IconButton(onClick = vm::undo, enabled = ui.undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
-                IconButton(onClick = vm::redo, enabled = ui.redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
-                IconButton(onClick = { vm.save() }, enabled = ui.dirty) {
+                // On narrow screens Redo and Save move into More so the title never clips.
+                if (!compactBar) IconButton(onClick = vm::redo, enabled = ui.redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                if (!compactBar) IconButton(onClick = { vm.save() }, enabled = ui.dirty) {
                     Icon(Icons.Filled.Save, if (ui.dirty) "Save edits, unsaved changes" else "Save edits, all saved",
                         tint = if (ui.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -139,6 +141,10 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More: history, copy and paste edits, save as look") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (compactBar) {
+                            DropdownMenuItem(text = { Text(if (ui.dirty) "Save edits" else "Edits saved") }, enabled = ui.dirty, onClick = { menu = false; vm.save() })
+                            DropdownMenuItem(text = { Text("Redo") }, enabled = ui.redo.isNotEmpty(), onClick = { menu = false; vm.redo() })
+                        }
                         DropdownMenuItem(text = { Text("History (${RecipeStep.of(ui.recipe).size})") }, onClick = { menu = false; historySheet = true })
                         DropdownMenuItem(text = { Text("Copy edits") }, onClick = { menu = false; vm.copyEdits() })
                         DropdownMenuItem(text = { Text("Paste edits") }, enabled = ui.hasClipboard, onClick = { menu = false; vm.pasteEdits() })
@@ -163,7 +169,8 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
                             modifier = Modifier.semantics { contentDescription = "Fave: ${f.label}" }) }
                     }
                     // ---- The four groups ----
-                    TabRow(selectedTabIndex = tool.group.ordinal) {
+                    // Scrollable so group names never clip at large font sizes.
+                    ScrollableTabRow(selectedTabIndex = tool.group.ordinal, edgePadding = 0.dp) {
                         ToolGroup.entries.forEach { gr -> Tab(gr == tool.group, { selectTool(EditorTool.inGroup(gr).first()) }, text = { Text(gr.label) },
                             selectedContentColor = MaterialTheme.colorScheme.primary, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
