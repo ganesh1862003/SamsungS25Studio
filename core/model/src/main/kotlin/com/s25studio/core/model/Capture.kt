@@ -42,12 +42,25 @@ enum class DriveMode { SINGLE, BURST, TIMER, BRACKET, INTERVAL, LONG_EXPOSURE_ST
 enum class GridType { NONE, THIRDS, GOLDEN, SQUARE, DIAGONAL, CENTER_CROSS }
 
 @Serializable
-enum class LookId(val code: String, val title: String) {
+enum class LookId(val code: String, val title: String, val film: Boolean = false) {
     NONE("STD", "Standard"),
     NAT("NAT", "Natural DSLR"),
     CIN("CIN", "Cinematic"),
     VIB("VIB", "Vibrant Professional"),
     LUX("LUX", "Luxury Editorial"),
+    // Film-inspired looks (own names; they evoke a kind of film, they do not copy a product).
+    FILM_PORTRAIT("P400", "Warm Portrait 400", film = true),
+    FILM_GOLD("G200", "Golden Hour 200", film = true),
+    FILM_SLIDE("S100", "Cool Slide 100", film = true),
+    FILM_STREET("C800", "Night Street 800", film = true),
+    FILM_INSTANT("I600", "Faded Instant", film = true),
+    FILM_MONO("M400", "Classic Mono 400", film = true),
+    ;
+
+    companion object {
+        val signature: List<LookId> get() = entries.filter { it != NONE && !it.film }
+        val filmLooks: List<LookId> get() = entries.filter { it.film }
+    }
 }
 
 /**
