@@ -39,6 +39,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
+import com.s25studio.engine.imaging.SavedLook
 import androidx.compose.ui.unit.dp
 import com.s25studio.camera.data.AppSettings
 import com.s25studio.camera.ui.SettingsViewModel
@@ -53,7 +71,7 @@ import kotlin.math.pow
  * Looks: the four signature looks applied to a built-in reference chart (skin tones, primaries,
  * foliage, sky and a neutral ramp) so the user can judge each look on known colours.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (LookId, Float) -> Unit) {
     var selected by remember { mutableStateOf(if (settings.defaultLook == LookId.NONE) LookId.NAT else settings.defaultLook) }
@@ -71,7 +89,7 @@ fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (Lo
         uri?.let { vm.exportCube(it, selected, intensity) }
     }
 
-    Scaffold(topBar = { TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Signature looks") }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Looks") }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
@@ -83,28 +101,84 @@ fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (Lo
                     preview?.let { Image(it.asImageBitmap(), "Reference chart with ${selected.title}", Modifier.fillMaxWidth().aspectRatio(1.6f).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop) }
                 }
             }
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) { LookId.entries.filter { it != LookId.NONE }.forEach { id ->
-                val def = SignatureLooks.of(id)
-                Card(Modifier.fillMaxWidth().selectable(selected = id == selected, role = Role.RadioButton) { selected = id }
-                    .then(if (id == selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else Modifier)) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text("${id.code} · ${id.title}", style = MaterialTheme.typography.titleMedium)
-                        Text(def.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf("Signature" to LookId.signature, "Film" to LookId.filmLooks).forEach { (heading, ids) ->
+                    Text(heading, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+                    ids.forEach { id ->
+                        val def = SignatureLooks.of(id)
+                        Card(Modifier.fillMaxWidth().selectable(selected = id == selected, role = Role.RadioButton) { selected = id }
+                            .then(if (id == selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else Modifier)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("${id.code} · ${id.title}", style = MaterialTheme.typography.titleMedium)
+                                Text(def.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
-            } }
+            }
             LabeledSlider("Intensity", intensity, 0f..1.5f, { "${(it * 100).toInt()}%" }) { intensity = it }
             Text("Looks are applied in a perceptual colour pipeline with skin-tone protection. Above 100% the look is extrapolated.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onUseInCamera(selected, intensity) }) { Text("Use in camera") }
                 OutlinedButton(onClick = { vm.update { it.copy(defaultLook = selected, defaultLookIntensity = intensity) } }) { Text("Set as default") }
             }
             OutlinedButton(onClick = { cubeLauncher.launch("S25_${selected.code}_${(intensity * 100).toInt()}.cube") }) { Text("Export as .cube LUT") }
             if (settings.defaultLook != LookId.NONE) Text("Current default: ${settings.defaultLook.title} ${(settings.defaultLookIntensity * 100).toInt()}%",
                 style = MaterialTheme.typography.labelMedium)
+            MyLooksSection(vm)
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** Saved looks (from the editor) with share codes, and imported .cube LUTs. */
+@Composable
+private fun MyLooksSection(vm: SettingsViewModel) {
+    val saved by vm.savedLooks.collectAsState()
+    val luts by vm.luts.collectAsState()
+    val msg by vm.message.collectAsState()
+    val clipboard = LocalClipboardManager.current
+    var code by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf<SavedLook?>(null) }
+    val lutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { vm.importLut(it, it.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "LUT") }
+    }
+
+    HorizontalDivider()
+    Text("My looks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+    if (saved.isEmpty()) Text("Save a look from the editor (More > Save as look) to reuse it on other photos or share it.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    saved.forEach { l ->
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(l.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = { clipboard.setText(AnnotatedString(vm.shareCode(l))); vm.copied(l) }) { Icon(Icons.Filled.Share, "Copy share code for ${l.name}") }
+                IconButton(onClick = { deleting = l }) { Icon(Icons.Filled.Delete, "Delete ${l.name}") }
+            }
+        }
+    }
+    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Paste a look code") }, singleLine = true)
+    OutlinedButton(onClick = { vm.importLookCode(code); code = "" }, enabled = code.isNotBlank()) { Text("Import look") }
+
+    HorizontalDivider()
+    Text("LUTs", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+    Text("Import .cube colour LUTs from other apps. They appear in the editor under Looks.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    luts.forEach { l ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("${l.name} (${l.size}³)", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            IconButton(onClick = { vm.deleteLut(l) }) { Icon(Icons.Filled.Delete, "Delete LUT ${l.name}") }
+        }
+    }
+    OutlinedButton(onClick = { lutPicker.launch(arrayOf("*/*")) }) { Text("Import .cube LUT") }
+    msg?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+
+    deleting?.let { l ->
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete “${l.name}”?") },
+            text = { Text("Photos already edited with it keep their edits.") },
+            confirmButton = { TextButton(onClick = { vm.deleteLook(l); deleting = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
     }
 }
 

@@ -40,6 +40,8 @@ data class CaptureMeta(
     val stripLocation: Boolean,
     val keepOriginal: Boolean,
     val jpegQuality: Int,
+    /** Settings > Save as PNG: lossless output (photos with a look applied; untouched files stay as shot). */
+    val png: Boolean = false,
 )
 
 sealed interface CaptureProgress {
@@ -316,7 +318,7 @@ class CapturePipeline(
             val img = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes))
             val rendered = renderer.render(EditRenderer.Inputs(img), recipe)
             val bmp = BitmapIO.toBitmap(rendered)
-            outBytes = BitmapIO.encodeJpeg(bmp, meta.jpegQuality)
+            outBytes = if (meta.png) BitmapIO.encodePng(bmp) else BitmapIO.encodeJpeg(bmp, meta.jpegQuality)
             w = bmp.width; h = bmp.height
             bmp.recycle()
             insert(base, outBytes, bytes, original, rawUri, w, h, look, recipe, meta, rewriteExif = true)
@@ -327,7 +329,7 @@ class CapturePipeline(
             val recipe = EditRecipe(look = look, lookIntensity = intensity, detail = detail)
             val rendered = renderer.render(EditRenderer.Inputs(img), recipe)
             val bmp = BitmapIO.toBitmap(rendered)
-            val outBytes = BitmapIO.encodeJpeg(bmp, meta.jpegQuality)
+            val outBytes = if (meta.png) BitmapIO.encodePng(bmp) else BitmapIO.encodeJpeg(bmp, meta.jpegQuality)
             // The merged result becomes the "original" for later re-editing (recipe re-applies only the look).
             val originalBytes = BitmapIO.encodeJpeg(BitmapIO.toBitmap(img), 97)
             val original = if (meta.keepOriginal) media.storeOriginal(base, originalBytes) else null
@@ -338,15 +340,18 @@ class CapturePipeline(
 
     private suspend fun insert(base: String, outBytes: ByteArray, exifSource: ByteArray, original: File?, rawUri: Uri?, w: Int, h: Int,
                                look: LookId, recipe: EditRecipe, meta: CaptureMeta, rewriteExif: Boolean): Long {
-        val tmp = File(media.tempDir(), "$base.out.jpg")
+        // PNG output is detected from the bytes, so every save path handles it the same way.
+        val png = outBytes.size > 8 && outBytes[0] == 0x89.toByte() && outBytes[1] == 'P'.code.toByte() && outBytes[2] == 'N'.code.toByte()
+        val ext = if (png) "png" else "jpg"
+        val tmp = File(media.tempDir(), "$base.out.$ext")
         tmp.writeBytes(outBytes)
         // Record the camera's actual values (from the EXIF the camera wrote into this very frame)
         // next to what the app asked for, so every photo says which preset and settings made it.
         val actual = actualSettings(exifSource)
         val details = listOfNotNull(actual?.let { "Camera used: $it" }, meta.summary.ifBlank { null }).joinToString("\n")
-        if (rewriteExif) BitmapIO.copyExif(exifSource, tmp, meta.stripLocation, "S25 Camera Studio",
+        if (rewriteExif && !png) BitmapIO.copyExif(exifSource, tmp, meta.stripLocation, "S25 Camera Studio",
             "S25 Camera Studio | " + details.replace("\n", " | ").replace(" · ", ", ").replace("×", "x"))
-        val uri = media.saveFile("$base.jpg", "image/jpeg", tmp)
+        val uri = media.saveFile("$base.$ext", if (png) "image/png" else "image/jpeg", tmp)
         tmp.delete()
         return photos.insert(PhotoEntity(
             displayUri = uri.toString(), originalPath = original?.absolutePath, rawUri = rawUri?.toString(),

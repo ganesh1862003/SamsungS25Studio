@@ -26,6 +26,8 @@ class EditRenderer(private val bandHeight: Int = 256) {
         val image: ArgbImage,
         /** Optional subject probability mask (any resolution; sampled in normalised coords). */
         val subjectMask: FloatPlane? = null,
+        /** The table for [EditRecipe.lut], loaded by the app (null if none or missing). */
+        val lut: Lut3D? = null,
     )
 
     fun render(inputs: Inputs, recipe: EditRecipe): ArgbImage {
@@ -39,6 +41,9 @@ class EditRenderer(private val bandHeight: Int = 256) {
         val lookFinish = SignatureLooks.finishAt(recipe.look, recipe.lookIntensity)
         val grade = GlobalGrade.stack(lookGrade, recipe.grade)
         if (grade != GlobalGrade.NEUTRAL) Lut3D.bake(grade).applyArgb(img.pixels)
+        val userLut = inputs.lut
+        val lutRef = recipe.lut
+        if (userLut != null && lutRef != null && lutRef.intensity > 0f) applyUserLut(img, userLut, lutRef.intensity.coerceIn(0f, 1f))
 
         val masks = recipe.masks.filter { it.enabled && it.amount > 0f }
         val maskLuts = masks.map { m -> Lut3D.bake(GlobalGrade.lerp(GlobalGrade.NEUTRAL, m.grade, m.amount.coerceIn(0f, 1f))) }
@@ -61,10 +66,25 @@ class EditRenderer(private val bandHeight: Int = 256) {
             vignette = (e.vignette - lookFinish.vignette).coerceIn(-1f, 1f),
             grain = (e.grain + lookFinish.grain).coerceIn(0f, 1f),
             grainSize = if (e.grain == 0f && lookFinish.grain > 0f) lookFinish.grainSize else e.grainSize,
+            halation = (e.halation + lookFinish.halation).coerceIn(0f, 1f),
+            bloom = (e.bloom + lookFinish.bloom).coerceIn(0f, 1f),
         )
         val out = if (needsDetail(detail) || clarityMap != null) detailPass(img, detail, clarityMap) else img
+        if (OpticalEffects.needed(recipe.lensBlur, recipe.motionBlur, effects)) OpticalEffects.apply(out, recipe.lensBlur, recipe.motionBlur, effects, subject)
         if (effects.vignette != 0f || effects.grain > 0f) finishPass(out, effects)
         return out
+    }
+
+    private fun applyUserLut(img: ArgbImage, lut: Lut3D, t: Float) {
+        Parallel.forRanges(img.pixels.size, minChunk = 65_536) { a, b ->
+            val o = Rgb()
+            for (i in a until b) {
+                val p = img.pixels[i]
+                val r = Px.r(p) * Px.INV255; val g = Px.g(p) * Px.INV255; val bl = Px.b(p) * Px.INV255
+                lut.apply(r, g, bl, o)
+                img.pixels[i] = Px.packF(Px.a(p), r + (o.r - r) * t, g + (o.g - g) * t, bl + (o.b - bl) * t)
+            }
+        }
     }
 
     private fun needsDetail(d: Detail) = d.clarity != 0f || d.texture != 0f || d.sharpening > 0f || d.noiseReduction > 0f || d.colorNoiseReduction > 0f

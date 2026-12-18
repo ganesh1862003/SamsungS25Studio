@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.FlashOff
@@ -112,6 +113,7 @@ fun CameraScreen(
         scaleType = PreviewView.ScaleType.FIT_CENTER
     } }
     var showDirector by remember { mutableStateOf(false) }
+    var showLooks by remember { mutableStateOf(false) }
     var showManual by remember { mutableStateOf(proLayout) }
     var focusPoint by remember { mutableStateOf<Pair<Float, Float>?>(null) }
 
@@ -167,7 +169,11 @@ fun CameraScreen(
                 }
                 // Pills keep their full 48dp size; on narrow screens this area scrolls instead of squeezing them.
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Pill(ui.settings.look.title.substringBefore(' ') + ((ui.settings.lookIntensity * 100).toInt().takeIf { it < 100 }?.let { " $it%" } ?: ""), false, { vm.setLook(nextLook(ui.settings.look)) }, sub = "Look: ${ui.settings.look.title} at ${(ui.settings.lookIntensity * 100).toInt()}% strength; tap to change")
+                    // Processing level: the one new chip. Stock matches the stock camera; Natural is the clean, unsharpened file.
+                    Pill(ui.processing.title, ui.processing != com.s25studio.core.model.ProcessingLevel.STOCK, { vm.cycleProcessing() },
+                        sub = "Processing: ${ui.processing.title}. ${ui.processing.description} Tap to change")
+                    Spacer(Modifier.width(8.dp))
+                    Pill(lookChip(ui.settings.look) + ((ui.settings.lookIntensity * 100).toInt().takeIf { it < 100 }?.let { " $it%" } ?: ""), false, { showLooks = true }, sub = "Look: ${ui.settings.look.title} at ${(ui.settings.lookIntensity * 100).toInt()}% strength; tap to choose")
                     Spacer(Modifier.width(8.dp))
                     Pill(shortFormat(ui.settings.format), false, { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } }, sub = "Image format: ${ui.settings.format.label}")
                 } }
@@ -217,6 +223,12 @@ fun CameraScreen(
                     is CaptureProgress.Processing -> p.label
                 }
                 Text(txt, color = t.accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.CenterHorizontally))
+                // Long exposures and stacks: the viewfinder stays live, and this bar shows how far along the shot is.
+                if (p is CaptureProgress.Frames && p.total > 1) androidx.compose.material3.LinearProgressIndicator(
+                    progress = { ((p.done + 1).toFloat() / p.total).coerceIn(0f, 1f) },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).width(200.dp).padding(vertical = 4.dp)
+                        .semantics { stateDescription = "${p.label}, frame ${p.done + 1} of ${p.total}" },
+                    color = t.accent)
             }
             // Smart Director chip sits just above the lens buttons, out of the middle of the frame.
             if (settings.smartDirector && !showManual && ui.report != null) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
@@ -246,6 +258,18 @@ fun CameraScreen(
                 ui.lensOptions.forEach { o ->
                     Pill(o.label, kotlin.math.abs(cam.zoomRatio - o.zoomRatio) < 0.08f, { vm.setZoom(o.zoomRatio); if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                         Modifier.padding(horizontal = 4.dp), sub = o.detail)
+                }
+            }
+            // Which camera is really taking the picture, and whether the viewfinder is brightened for the dark.
+            if (ui.lensStatus != null || ui.previewBoostStops > 0f) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                ui.lensStatus?.let { Text(it, color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.semantics { contentDescription = "Lens in use: $it" }) }
+                if (ui.previewBoostStops > 0f) {
+                    Spacer(Modifier.width(10.dp))
+                    Icon(Icons.Filled.DarkMode, null, tint = t.accent, modifier = Modifier.size(16.dp))
+                    Text(" Bright view", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.semantics { contentDescription = "Viewfinder brightened for the dark; the photo is not affected" })
                 }
             }
             // Mode carousel: tabs with 48dp targets, a clear selected state, and unsupported modes disabled.
@@ -289,6 +313,11 @@ fun CameraScreen(
         }
     }
 
+    if (showLooks) {
+        ModalBottomSheet(onDismissRequest = { showLooks = false }) {
+            LookPickerSheet(ui.settings.look, ui.settings.lookIntensity) { look, intensity -> vm.setLook(look, intensity) }
+        }
+    }
     if (showDirector) {
         ModalBottomSheet(onDismissRequest = { showDirector = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
             DirectorSheet(ui.report, ui.presetNotes, onApply = { vm.applyDirector(); showDirector = false })
@@ -297,9 +326,33 @@ fun CameraScreen(
     SelfTestDialog(vm, ui.selfTest)
 }
 
-private fun nextLook(l: com.s25studio.core.model.LookId): com.s25studio.core.model.LookId {
-    val all = com.s25studio.core.model.LookId.entries
-    return all[(all.indexOf(l) + 1) % all.size]
+private fun lookChip(l: com.s25studio.core.model.LookId) = if (l.film) l.code else l.title.substringBefore(' ')
+
+/** Camera look picker: signature looks, film looks and the strength, all live on the viewfinder. */
+@Composable
+fun LookPickerSheet(current: com.s25studio.core.model.LookId, intensity: Float, onPick: (com.s25studio.core.model.LookId, Float) -> Unit) {
+    var strength by remember(intensity) { mutableStateOf(intensity) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Look", style = MaterialTheme.typography.titleLarge)
+        Text("Shown live in the viewfinder. You can change or remove it later in the editor.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Signature", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (listOf(com.s25studio.core.model.LookId.NONE) + com.s25studio.core.model.LookId.signature).forEach { l ->
+                androidx.compose.material3.FilterChip(l == current, { onPick(l, strength) },
+                    label = { Text(if (l == com.s25studio.core.model.LookId.NONE) "None" else l.title) })
+            }
+        }
+        Text("Film", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.s25studio.core.model.LookId.filmLooks.forEach { l ->
+                androidx.compose.material3.FilterChip(l == current, { onPick(l, strength) }, label = { Text(l.title) })
+            }
+        }
+        if (current != com.s25studio.core.model.LookId.NONE) LabeledSlider("Strength", strength, 0f..1f, { "${(it * 100).toInt()}%" },
+            onFinished = { onPick(current, strength) }) { strength = it }
+        Spacer(Modifier.height(16.dp))
+    }
 }
 
 private fun nextFormat(f: com.s25studio.core.model.ImageFormat, raw: Boolean, uhdr: Boolean): com.s25studio.core.model.ImageFormat {

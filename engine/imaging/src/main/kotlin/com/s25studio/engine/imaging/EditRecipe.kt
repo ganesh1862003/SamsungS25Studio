@@ -49,7 +49,47 @@ data class Effects(
     val grain: Float = 0f,           // 0..1
     val grainSize: Float = 1f,       // 0.5..3
     val grainSeed: Int = 1337,
+    /** Red-orange glow around bright edges, as on film (0..1). */
+    val halation: Float = 0f,
+    /** Soft light spreading out of highlights (0..1). */
+    val bloom: Float = 0f,
+    /** Dreamy soft glow over the whole picture (0..1). */
+    val glow: Float = 0f,
 )
+
+/** Where the lens blur keeps the picture sharp. */
+@Serializable
+enum class FocusArea(val label: String) { SUBJECT("Subject"), ELLIPSE("Ellipse"), LINEAR("Band") }
+
+/**
+ * Synthetic shallow depth of field. With [FocusArea.SUBJECT] the person mask stays sharp; the
+ * other areas are a feathered ellipse or a horizontal band (tilt-shift) around [cx], [cy].
+ */
+@Serializable
+data class LensBlur(
+    val amount: Float = 0f,        // 0..1
+    val transition: Float = 0.5f,  // 0..1 width of the fade between sharp and blurred
+    val bokeh: Float = 0f,         // 0..1 makes bright spots bloom into discs
+    val focus: FocusArea = FocusArea.SUBJECT,
+    val cx: Float = 0.5f,
+    val cy: Float = 0.5f,
+    val size: Float = 0.3f,        // 0.05..0.8, radius (ellipse) or half-height (band), normalised
+) { val active get() = amount > 0.001f }
+
+/** Which part of the picture the motion blur affects. */
+@Serializable
+enum class BlurTarget(val label: String) { WHOLE("Whole photo"), BACKGROUND("Background"), SUBJECT("Subject") }
+
+@Serializable
+data class MotionBlur(
+    val amount: Float = 0f,       // 0..1, length up to ~6% of the long edge
+    val angleDeg: Float = 0f,     // 0 = horizontal
+    val target: BlurTarget = BlurTarget.BACKGROUND,
+) { val active get() = amount > 0.001f }
+
+/** An imported 3D LUT (.cube) referenced by id; the app stores the file and supplies the table. */
+@Serializable
+data class LutRef(val id: String, val name: String, val intensity: Float = 1f)
 
 @Serializable
 sealed interface MaskShape {
@@ -113,6 +153,9 @@ data class EditRecipe(
     val geometry: Geometry = Geometry(),
     val masks: List<MaskAdjustment> = emptyList(),
     val heals: List<HealSpot> = emptyList(),
+    val lensBlur: LensBlur = LensBlur(),
+    val motionBlur: MotionBlur = MotionBlur(),
+    val lut: LutRef? = null,
 ) {
     fun toJson(): String = json.encodeToString(serializer(), this)
 

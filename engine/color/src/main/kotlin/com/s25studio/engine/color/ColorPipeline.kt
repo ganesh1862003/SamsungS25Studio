@@ -37,6 +37,7 @@ class ColorPipeline(val grade: GlobalGrade) {
     private val knee = 1f - grade.highlightRolloff.coerceIn(0f, 1f) * 0.28f
     private val bandParams = HueBand.entries.map { grade.hslFor(it) }
     private val anyHsl = bandParams.any { !it.isNeutral }
+    private val curve: ToneCurve.Compiled? = grade.curve.takeIf { !it.isIdentity }?.compile()
 
     private val tmpLin = Rgb()
     private val tmpLab = Rgb()
@@ -47,11 +48,14 @@ class ColorPipeline(val grade: GlobalGrade) {
     fun processSrgb(r: Float, g: Float, b: Float, out: Rgb): Rgb {
         tmpLin.set(ColorMath.srgbToLinear(r), ColorMath.srgbToLinear(g), ColorMath.srgbToLinear(b))
         processLinear(tmpLin, tmpOut)
-        return out.set(
+        out.set(
             ColorMath.linearToSrgb(tmpOut.r).coerceIn(0f, 1f),
             ColorMath.linearToSrgb(tmpOut.g).coerceIn(0f, 1f),
             ColorMath.linearToSrgb(tmpOut.b).coerceIn(0f, 1f),
         )
+        // The tone curve works on display values, like the curve tools in other editors.
+        curve?.apply(out)
+        return out
     }
 
     /** Apply to linear sRGB. Output is in-gamut linear sRGB. */

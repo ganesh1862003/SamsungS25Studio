@@ -14,6 +14,10 @@ data class LocalFinish(
     val grainSize: Float = 1f,
     val vignette: Float = 0f,
     val noiseReduction: Float = 0f,
+    /** Red-orange glow around bright edges, as on real film (0..1). */
+    val halation: Float = 0f,
+    /** Soft light spreading from highlights (0..1). */
+    val bloom: Float = 0f,
 )
 
 @Serializable
@@ -154,12 +158,16 @@ object SignatureLooks {
 
     val all: List<LookDefinition> = listOf(NATURAL, CINEMATIC, VIBRANT, LUXURY)
 
+    /** Signature looks followed by the film-inspired looks. */
+    val everything: List<LookDefinition> get() = all + FilmLooks.all
+
     fun of(id: LookId): LookDefinition = when (id) {
         LookId.NONE -> STANDARD
         LookId.NAT -> NATURAL
         LookId.CIN -> CINEMATIC
         LookId.VIB -> VIBRANT
         LookId.LUX -> LUXURY
+        else -> FilmLooks.of(id)
     }
 
     /** Grade at a given intensity (0 = neutral, 1 = full look, up to 1.5 for exaggerated). */
@@ -173,6 +181,7 @@ object SignatureLooks {
             clarity = f.clarity * t, texture = f.texture * t, sharpenAmount = f.sharpenAmount * t,
             sharpenRadius = f.sharpenRadius, grain = f.grain * t, grainSize = f.grainSize,
             vignette = f.vignette * t, noiseReduction = f.noiseReduction * t,
+            halation = f.halation * t, bloom = f.bloom * t,
         )
     }
 }

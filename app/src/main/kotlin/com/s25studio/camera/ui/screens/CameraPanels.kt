@@ -105,6 +105,9 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
             ManualTab.WB -> {
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     Pill("Auto", s.whiteBalance == WhiteBalance.Auto, { vm.setWhiteBalanceKelvin(null) }, Modifier.padding(end = 6.dp))
+                    // Keep what Auto is using now, so the colour stays the same while the scene changes.
+                    if (s.whiteBalance == WhiteBalance.Auto && cam.readout.awbCct != null)
+                        Pill("Lock ${cam.readout.awbCct}K", false, { vm.lockAutoWhiteBalance() }, Modifier.padding(end = 6.dp), sub = "Lock the white balance Auto is using now")
                     listOf("Tungsten" to 3200, "Fluor." to 4200, "Daylight" to 5500, "Cloudy" to 6500, "Shade" to 7500).forEach { (n, k) ->
                         Pill(n, (s.whiteBalance as? WhiteBalance.Kelvin)?.kelvin == k, { vm.setWhiteBalanceKelvin(k) }, Modifier.padding(end = 6.dp), sub = "${k}K")
                     }
@@ -142,8 +145,8 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
                         Pill(n, s.drive == d, { vm.setDrive(d) }, Modifier.padding(end = 6.dp))
                     }
                 }
-                Row(Modifier.padding(top = 6.dp)) {
-                    listOf(0, 2, 5, 10).forEach { sec -> Pill(if (sec == 0) "No timer" else "${sec}s", s.timerSeconds == sec, { vm.updateSettings { it.copy(timerSeconds = sec) } }, Modifier.padding(end = 6.dp)) }
+                Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState())) {
+                    listOf(0, 2, 3, 5, 10).forEach { sec -> Pill(if (sec == 0) "No timer" else "${sec}s", s.timerSeconds == sec, { vm.updateSettings { it.copy(timerSeconds = sec) } }, Modifier.padding(end = 6.dp)) }
                 }
                 when (s.drive) {
                     DriveMode.BURST -> StopSlider("Frames", (2..30).map { it.toString() }, s.burstCount - 2, false, null) { i -> vm.updateSettings { it.copy(burstCount = i + 2) } }

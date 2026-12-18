@@ -6,8 +6,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -69,7 +71,31 @@ class AccessibilityChecksTest {
         check()
         compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("ISO 100", substring = true))[0]
             .performTouchInput { longClick() }
+        // Long-press selects; the batch bar (Look, Paste edits, Favourite, Export, Details, Delete) appears.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 selected").fetchSemanticsNodes().isNotEmpty() }
+        check()
+        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("ISO 100", substring = true))[1].performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("2 selected").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Look").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Apply a look to 2 photos").fetchSemanticsNodes().isNotEmpty() }
+        check()
+        compose.onNodeWithText("Classic Mono 400").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("2 selected").fetchSemanticsNodes().isEmpty() }
+        // Details of a single photo are one tap away.
+        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("ISO 100", substring = true))[0]
+            .performTouchInput { longClick() }
+        compose.onNodeWithText("Details").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Close").fetchSemanticsNodes().isNotEmpty() }
         check()
+        // Open the photo in the editor and save its edits as a named look, typing the name.
+        compose.onNodeWithText("Edit").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("More", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("More", substring = true)).performClick()
+        compose.onNode(androidx.compose.ui.test.hasText("Save as look") and androidx.compose.ui.test.SemanticsMatcher.keyNotDefined(androidx.compose.ui.semantics.SemanticsProperties.Role)).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Blue hour")
+        check()
+        compose.onNode(androidx.compose.ui.test.hasText("Save") and androidx.compose.ui.test.hasClickAction()).performClick()
+        compose.waitUntil(10_000) { ctx.graph.looks.looks.value.any { it.name == "Blue hour" } }
     }
 }

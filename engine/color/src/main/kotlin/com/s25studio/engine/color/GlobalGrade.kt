@@ -52,6 +52,8 @@ data class GlobalGrade(
     val skinProtection: Float = 0.8f,
     /** Desaturates near-white highlights to avoid colourful clipping, 0..1. */
     val highlightDesaturation: Float = 0.3f,
+    /** Display-space tone curve applied last (master, then R, G, B). */
+    val curve: ToneCurve = ToneCurve.IDENTITY,
 ) {
     fun hslFor(b: HueBand) = hsl[b] ?: HslAdjust()
 
@@ -88,6 +90,7 @@ data class GlobalGrade(
                 gradeBalance = l(a.gradeBalance, b.gradeBalance), highlightRolloff = l(a.highlightRolloff, b.highlightRolloff),
                 blackLift = l(a.blackLift, b.blackLift), skinProtection = l(a.skinProtection, b.skinProtection),
                 highlightDesaturation = l(a.highlightDesaturation, b.highlightDesaturation),
+                curve = ToneCurve.lerp(a.curve, b.curve, t),
             )
         }
 
@@ -121,6 +124,7 @@ data class GlobalGrade(
                 blackLift = (base.blackLift + top.blackLift).coerceIn(0f, 0.15f),
                 skinProtection = maxOf(base.skinProtection, top.skinProtection),
                 highlightDesaturation = maxOf(base.highlightDesaturation, top.highlightDesaturation),
+                curve = ToneCurve.compose(base.curve, top.curve),
             )
         }
     }

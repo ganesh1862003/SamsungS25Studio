@@ -84,6 +84,11 @@ data class CameraUiState(
     /** Settings the camera reports it did not apply (from CaptureResult), shown as a warning. */
     val settingWarnings: List<String> = emptyList(),
     val selfTest: SelfTestState = SelfTestState(),
+    /** Which physical camera is taking the picture, e.g. "Telephoto · 66mm · optical". */
+    val lensStatus: String? = null,
+    /** Extra brightness on the viewfinder only (dark scenes), in stops; 0 = off. */
+    val previewBoostStops: Float = 0f,
+    val processing: com.s25studio.core.model.ProcessingLevel = com.s25studio.core.model.ProcessingLevel.STOCK,
 )
 
 data class SelfTestState(
@@ -125,6 +130,11 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 appSettings = s
                 val fastChanged = g.camera.fastCapture != s.fastShutter
                 g.camera.fastCapture = s.fastShutter
+                val procChanged = g.camera.processing != s.processing || g.camera.opticalStabilizationAllowed != s.opticalStabilization
+                g.camera.processing = s.processing
+                g.camera.opticalStabilizationAllowed = s.opticalStabilization
+                _ui.update { it.copy(processing = s.processing) }
+                if (procChanged && !fastChanged && !teleChanged) scheduleApply()
                 if (teleChanged) { physicalUnsupported = false; scheduleApply() }
                 if (fastChanged && !teleChanged) scheduleApply()
                 if (first) _ui.update { it.copy(settings = it.settings.copy(look = s.defaultLook, lookIntensity = s.defaultLookIntensity, jpegQuality = s.jpegQuality)) }
@@ -369,11 +379,46 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     private fun refreshLut() {
         val s = _ui.value.settings
+        val boost = _ui.value.previewBoostStops
         viewModelScope.launch(Dispatchers.Default) {
-            val lut = Lut3D.bake(SignatureLooks.gradeAt(s.look, 1f), 25)
-            lutEffect.processor.setLut(lut)
-            lutEffect.processor.intensity = s.lookIntensity.coerceIn(0f, 1f)
-            lutEffect.processor.enabled = s.look != LookId.NONE && s.format != ImageFormat.ULTRA_HDR
+            val lookOn = s.look != LookId.NONE
+            val grade = if (lookOn) SignatureLooks.gradeAt(s.look, s.lookIntensity.coerceIn(0f, 1f)) else com.s25studio.engine.color.GlobalGrade.NEUTRAL
+            // The dark-scene boost brightens only the viewfinder (this effect is bound to the preview, not the capture).
+            val withBoost = if (boost > 0f) com.s25studio.engine.color.GlobalGrade.stack(grade, com.s25studio.engine.color.GlobalGrade.NEUTRAL.copy(exposureEv = boost)) else grade
+            lutEffect.processor.setLut(Lut3D.bake(withBoost, 25))
+            lutEffect.processor.intensity = 1f
+            lutEffect.processor.enabled = (lookOn || boost > 0f) && s.format != ImageFormat.ULTRA_HDR
+        }
+    }
+
+    /** Camera top bar chip: Stock, then Balanced, then Natural. */
+    fun cycleProcessing() = viewModelScope.launch {
+        val next = _ui.value.processing.next()
+        g.settings.update { it.copy(processing = next) }
+        _ui.update { it.copy(message = "Processing: ${next.title}. ${next.description}") }
+    }
+
+    /** WB tab "Lock" button: keeps the colour temperature Auto is using right now. */
+    fun lockAutoWhiteBalance() {
+        val k = cameraState.value.readout.awbCct ?: run { _ui.update { it.copy(message = "Auto white balance has no reading yet") }; return }
+        setWhiteBalanceKelvin(((k + 50) / 100) * 100)
+        _ui.update { it.copy(message = "White balance locked at ${((k + 50) / 100) * 100}K") }
+    }
+
+    private var naturalHintShown = false
+
+    /** Lens status line, preview boost and the Natural-in-the-dark hint, updated from the live view. */
+    private fun updateLiveHelpers(sceneEv: Double?) {
+        val st = cameraState.value
+        val base = st.activeLens
+        val status = base?.let { runCatching { com.s25studio.core.model.LensStatus.describe(g.device, it, st.zoomRatio, st.readout) }.getOrNull() }
+        val boost = com.s25studio.core.model.PreviewBoost.stops(sceneEv).let { (it * 4f).toInt() / 4f } // quarter stops: no LUT churn
+        val boostChanged = kotlin.math.abs(boost - _ui.value.previewBoostStops) >= 0.25f
+        _ui.update { it.copy(lensStatus = status, previewBoostStops = if (boostChanged) boost else it.previewBoostStops) }
+        if (boostChanged) refreshLut()
+        if (!naturalHintShown && com.s25studio.core.model.Camera2Modes.suggestBalanced(_ui.value.processing, sceneEv)) {
+            naturalHintShown = true
+            _ui.update { it.copy(message = "Low light: Natural processing will look grainy. Tap the Natural chip for Balanced or Stock.") }
         }
     }
 
@@ -460,6 +505,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val lighting = if (appSettings.smartDirector) ui.report?.lighting?.value else null
         val decision = calibrator.update(metered, lighting, System.currentTimeMillis())
         _ui.update { it.copy(meteredEv = calibrator.currentEv) }
+        withContext(Dispatchers.Main) { updateLiveHelpers(calibrator.currentEv ?: metered) }
         verifyLive()
         val preset = ui.preset ?: return
         if (!appSettings.liveCalibration || ui.mode == CameraMode.PRO_MANUAL || ui.busy) return
@@ -622,7 +668,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 if (st.flash) "flash on" else null,
             ).joinToString(" · "),
         )
-        return CaptureMeta(ui.mode, ui.preset?.id, lines.joinToString("\n"), appSettings.stripLocation, appSettings.keepOriginals, st.jpegQuality)
+        return CaptureMeta(ui.mode, ui.preset?.id, lines.joinToString("\n"), appSettings.stripLocation, appSettings.keepOriginals, st.jpegQuality, png = appSettings.capturePng)
     }
 
     private fun panorama() {
