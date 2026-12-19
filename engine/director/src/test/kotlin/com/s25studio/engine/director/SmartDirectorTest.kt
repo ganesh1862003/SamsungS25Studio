@@ -237,4 +237,14 @@ class SmartDirectorTest {
         repeat(4) { r = d.analyze(SceneObservation(it * 100L, labels, emptyList(), emptyList(), stats(), office, MotionReadout(0.01f, false, 0f, 0f), TestDevices.flagshipWide), CaptureSettings(), ManualLocks()) }
         assertEquals(SubjectType.PRODUCT, r!!.subject.value)
     }
+
+    @Test fun shakeWarningOffersNightMode() {
+        // S25 selfie in a dim bar: "Camera shake will blur this shot (~3 px at 1/25)" with no way to act on it.
+        val dim = SensorReadout(iso = 2189, exposureNs = 40_000_000L, apertureF = 1.8f, awbCct = 2900)
+        val d = director()
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Person" to 0.8f), dim, motion = MotionReadout(0.3f, false, 0f, 0f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        val w = r!!.warnings.first { it.message.startsWith("Camera shake") }
+        assertEquals(QuickFix.NIGHT_MODE, w.action)
+    }
 }

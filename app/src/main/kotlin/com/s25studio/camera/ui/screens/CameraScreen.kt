@@ -247,7 +247,24 @@ fun CameraScreen(
                         Text(warn?.message ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
                         ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),
                             color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 260.dp))
+                            modifier = Modifier.widthIn(max = 220.dp))
+                    }
+                    // One-tap fix for the warning (Night mode, back to 1x), when it applies here.
+                    val fix = warn?.action?.takeIf { a ->
+                        when (a) {
+                            com.s25studio.engine.director.QuickFix.NIGHT_MODE -> ui.mode != CameraMode.NIGHT && ui.availability[CameraMode.NIGHT]?.available == true
+                            com.s25studio.engine.director.QuickFix.ZOOM_1X -> cam.zoomRatio > 1.2f
+                        }
+                    }
+                    if (fix != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Pill(fix.label, true, {
+                            when (fix) {
+                                com.s25studio.engine.director.QuickFix.NIGHT_MODE -> vm.setMode(CameraMode.NIGHT, owner, previewView.surfaceProvider)
+                                com.s25studio.engine.director.QuickFix.ZOOM_1X -> vm.setZoom(1f)
+                            }
+                            if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }, sub = warn.fix ?: fix.label)
                     }
                 }
             }
