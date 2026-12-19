@@ -54,6 +54,12 @@ class GalaxyS25ReportTest {
         assertTrue(opts.none { it.optical && it.zoomRatio > 1.05f })
     }
 
+    @Test fun frontCameraOffersOnlyItsOwnLens() {
+        // S25 user screenshot: the selfie camera showed 1x, 2x and 8x; 2x and 8x were only crops.
+        val opts = LensOptions.forCamera(d, GalaxyS25Fixture.front.copy(zoomRatioRange = FloatRangeS(1f, 8f)))
+        assertEquals(listOf("1x"), opts.map { it.label })
+    }
+
     @Test fun modesMatchTheReport() {
         val c = ModeCompatibility(d, hasGyroscope = true)
         val all = c.evaluateAll()

@@ -29,6 +29,9 @@ object LensOptions {
             }
         }
         if (out.none { abs(it.zoomRatio - 1f) < 0.1f }) out += LensOption("1x", 1f, true, "${base.role.label} · ${baseEq.toInt()}mm eq")
+        // Selfie cameras have one lens; 2x and 8x there are only crops of a small sensor (seen on the
+        // S25 front camera). Offer only what the lens really is; pinch still zooms if wanted.
+        if (base.facing == LensFacing.FRONT && members.isEmpty()) return out.sortedBy { it.zoomRatio }
         if (range.upper >= 2f && out.none { abs(it.zoomRatio - 2f) < 0.2f }) {
             out += LensOption("2x", 2f, false, "${(baseEq * 2).toInt()}mm eq · digital crop (not a separate lens)")
         }
