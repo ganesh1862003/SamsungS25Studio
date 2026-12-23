@@ -1,0 +1,28 @@
+package com.s25studio.engine.exposure
+
+import com.s25studio.core.model.TestDevices
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.log2
+
+class HandheldNightTest {
+    private val lens = TestDevices.flagshipWide
+
+    @Test fun restaurantShotBecomesShortFrames() {
+        // S25, 2026-12-23: Auto Scene used ISO 7227 at 1/25 s with two faces in view; the photo was soft.
+        val p = HandheldNight.plan(7227, 40_000_000L, lens, people = true)!!
+        assertEquals(1e9 / 60, p.shutterNs.toDouble(), 1e6)
+        assertTrue(p.frames >= 4)
+        // Total light (frame ISO x time x gain) matches what auto exposure wanted, within a third of a stop
+        // unless the gain cap kicks in.
+        val got = p.iso * p.shutterNs / 1e9 * Math.pow(2.0, p.gainEv)
+        assertTrue("gain ${p.gainEv}", p.gainEv <= HandheldNight.MAX_GAIN_EV)
+        if (p.gainEv < HandheldNight.MAX_GAIN_EV) assertEquals(0.0, log2(got / (7227 * 0.04)), 0.34)
+    }
+
+    @Test fun brightOrFastShotsStaySingle() {
+        assertNull(HandheldNight.plan(100, 8_000_000L, lens, people = false))
+        assertNull(HandheldNight.plan(3200, 16_000_000L, lens, people = false)) // already 1/60
+        assertNull(HandheldNight.plan(400, 40_000_000L, lens, people = false))  // slow but low ISO: decent light
+    }
+}

@@ -33,6 +33,7 @@ import com.s25studio.core.model.ManualLocks
 import com.s25studio.core.model.ModeAvailability
 import com.s25studio.core.model.SceneObservation
 import com.s25studio.core.model.ShutterFormat
+import com.s25studio.core.model.SubjectType
 import com.s25studio.core.model.WhiteBalance
 import com.s25studio.engine.color.Lut3D
 import com.s25studio.engine.color.SignatureLooks
@@ -643,7 +644,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         _ui.update { it.copy(busy = true, progress = null) }
         viewModelScope.launch {
             val outcome = runCatching {
-                g.pipeline.capture(ui.settings, lens, meta(ui, lens)) { p -> _ui.update { it.copy(progress = p) } }
+                g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens))
             }
             outcome.onSuccess { o ->
                 val pending = o.pendingSave
@@ -664,6 +665,24 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 _ui.update { it.copy(busy = false, progress = null, message = "Capture failed: ${e.message}") }
             }
         }
+    }
+
+    /**
+     * Whatever the mode or preset, a handheld shot in dim light should not come out blurred (S25,
+     * restaurant: Auto Scene took ISO 7227 at 1/25 s, people and food soft). When the camera is about
+     * to use a slow shutter for a single handheld JPEG, take short frames and merge them instead.
+     * Pro Manual (the user's own choice), RAW, tripod use and long-exposure modes are left alone.
+     */
+    private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
+        val s = ui.settings
+        if (!appSettings.lowLightMerge) return null
+        if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER) return null
+        if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
+        if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.RAW_STUDIO) return null
+        if (motion.value?.onTripod == true) return null
+        val r = cameraState.value.readout
+        val people = lastMl?.faces?.isNotEmpty() == true || ui.report?.subject?.value in setOf(SubjectType.PERSON, SubjectType.GROUP, SubjectType.EVENT)
+        return com.s25studio.engine.exposure.HandheldNight.plan(r.iso, r.exposureNs, lens, people)
     }
 
     /**

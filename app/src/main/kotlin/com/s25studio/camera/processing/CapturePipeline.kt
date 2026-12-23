@@ -79,12 +79,18 @@ class CapturePipeline(
     private val saveScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
     private val saveLock = kotlinx.coroutines.sync.Mutex()
 
-    suspend fun capture(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
+    /** [night]: a handheld low-light plan (see HandheldNight) to use instead of one slow frame for a single shot. */
+    suspend fun capture(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit,
+                        night: com.s25studio.engine.exposure.HandheldNight.Plan? = null): CaptureOutcome {
         if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
             for (i in s.timerSeconds downTo 1) { progress(CaptureProgress.Countdown(i)); delay(1000) }
         }
         return when (s.drive) {
-            DriveMode.SINGLE, DriveMode.TIMER -> single(s, meta)
+            DriveMode.SINGLE, DriveMode.TIMER -> if (night != null) {
+                stack(s.copy(stackFrames = night.frames), lens, meta.copy(summary = meta.summary + "\nLow light: ${night.note}"), progress,
+                    Stacker.Mode.DENOISE, frameExposure = night.iso to night.shutterNs, gainEv = night.gainEv)
+                    .let { it.copy(message = "Low light: merged ${night.frames} sharp frames instead of one blurry one") }
+            } else single(s, meta)
             DriveMode.BURST -> burst(s, meta, progress)
             DriveMode.BRACKET -> bracket(s, lens, meta, progress, fuse = false)
             DriveMode.HDR_STACK -> bracket(s.copy(bracketEvs = listOf(-2f, 0f, 2f)), lens, meta, progress, fuse = true)
@@ -178,7 +184,7 @@ class CapturePipeline(
 
     private suspend fun stack(
         s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, mode: Stacker.Mode,
-        align: Boolean = true, frameExposure: Pair<Int, Long>? = null,
+        align: Boolean = true, frameExposure: Pair<Int, Long>? = null, gainEv: Double = 0.0,
     ): CaptureOutcome {
         val n = s.stackFrames.coerceIn(2, Stacker.MAX_SUPPORTED_FRAMES)
         val stacker = Stacker(mode, align = align, noiseSigma = 0.03f, maxFrames = n)
@@ -200,7 +206,7 @@ class CapturePipeline(
             if (frameExposure != null) camera.apply(s) else camera.lockAutoExposure(false)
         }
         progress(CaptureProgress.Processing("Merging ${stacker.frames} frames"))
-        val result = withContext(Dispatchers.Default) { stacker.result() }
+        val result = withContext(Dispatchers.Default) { stacker.result().also { com.s25studio.engine.imaging.computational.Gain.apply(it, gainEv) } }
         val detail = if (mode == Stacker.Mode.DENOISE) Detail(sharpening = 0.25f, noiseReduction = 0.1f, colorNoiseReduction = 0.3f) else Detail()
         val note = "${mode.name.lowercase()} stack of ${stacker.frames} frames"
         val id = saveProcessed(result, firstBytes!!, media.newBaseName("S25ST"), s.look, s.lookIntensity, meta, detail, note)

@@ -97,6 +97,10 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
                 "Off: the camera re-meters and settles before each shot, which can take up to a second but gives it the most time to process. " +
                 "RAW and Ultra HDR always use the slower, maximum-quality capture.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Toggle("Sharp low-light shots (merge short frames)", s.lowLightMerge) { v -> vm.update { it.copy(lowLightMerge = v) } }
+            Text("On: in dim light, instead of one slow frame that blurs from hand shake or moving people, the camera takes 4 to 8 short frames " +
+                "(1/50 s, or 1/60 s with people) and merges them, in every mode and preset except Pro Manual, RAW and Astro. The shot takes a moment longer.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Section("Telephoto")
             Toggle("Always use the telephoto lens at 3× and above", s.forceTelephoto) { v -> vm.update { it.copy(forceTelephoto = v) } }

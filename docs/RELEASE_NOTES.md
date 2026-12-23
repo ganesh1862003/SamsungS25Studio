@@ -1,3 +1,7 @@
+# S25 Camera Studio 0.9.0-preview.22
+
+- Sharp low-light photos in every mode and preset. In a dim restaurant on the S25, auto exposure chose 1/25 s at ISO 3156-7227 and the people and food came out soft from hand shake and movement. Now, when a handheld single shot would need a shutter slower than 1/45 s at ISO 1600 or above, the app takes 4-8 short frames (1/60 s with people in view, otherwise 1/50 s), aligns and merges them (moving parts are not doubled), then adds up to 2 EV of brightness to the merged, cleaner image. Applies to every mode and preset except Pro Manual, RAW, Ultra HDR and Astro, and not on a tripod. Settings › Shutter › "Sharp low-light shots" turns it off. The photo's EXIF record has a "Low light:" line with the frames, ISO, shutter and gain used.
+
 # S25 Camera Studio 0.9.0-preview.21
 
 - Pro Manual warns when its ISO and shutter no longer fit the light. On the S25 in a dim restaurant, Pro Manual kept ISO 99 and 1/125 s from earlier (about 4 stops too dark at EV 4.7), and the director only said "Low light". It now says "Manual exposure is about 4 stops too dark" (or too bright) and offers a one-tap "Match light", which sets ISO and shutter for the metered scene: the shutter slows to as long as 1/30 s first so ISO stays near 800, and you stay in manual.

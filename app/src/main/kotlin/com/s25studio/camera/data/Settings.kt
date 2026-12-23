@@ -37,6 +37,8 @@ data class AppSettings(
     val forceTelephoto: Boolean = false,
     /** Short shutter lag (zero-shutter-lag / minimum-latency capture) instead of the slower maximum-quality sequence. */
     val fastShutter: Boolean = true,
+    /** Dim handheld shots: merge several short frames instead of one slow, blurry frame. */
+    val lowLightMerge: Boolean = true,
     val defaultLook: LookId = LookId.NAT,
     val defaultLookIntensity: Float = 1f,
     val jpegQuality: Int = 95,
@@ -72,6 +74,7 @@ class SettingsRepository(private val context: Context) {
         val liveCal = booleanPreferencesKey("live_calibration")
         val forceTele = booleanPreferencesKey("force_telephoto")
         val fastShutter = booleanPreferencesKey("fast_shutter")
+        val lowLightMerge = booleanPreferencesKey("low_light_merge")
         val look = stringPreferencesKey("look")
         val lookIntensity = floatPreferencesKey("look_intensity")
         val jpegQuality = intPreferencesKey("jpeg_quality")
@@ -102,6 +105,7 @@ class SettingsRepository(private val context: Context) {
             liveCalibration = p[K.liveCal] ?: d.liveCalibration,
             forceTelephoto = p[K.forceTele] ?: d.forceTelephoto,
             fastShutter = p[K.fastShutter] ?: d.fastShutter,
+            lowLightMerge = p[K.lowLightMerge] ?: d.lowLightMerge,
             defaultLook = p[K.look]?.let { runCatching { LookId.valueOf(it) }.getOrNull() } ?: d.defaultLook,
             defaultLookIntensity = p[K.lookIntensity] ?: d.defaultLookIntensity,
             jpegQuality = p[K.jpegQuality] ?: d.jpegQuality,
@@ -125,7 +129,7 @@ class SettingsRepository(private val context: Context) {
             p[K.uiStyle] = n.uiStyle.name; p[K.theme] = n.theme.name; p[K.grid] = n.grid.name
             p[K.histogram] = n.histogram; p[K.zebra] = n.zebra; p[K.zebraThreshold] = n.zebraThreshold
             p[K.peaking] = n.focusPeaking; p[K.level] = n.level; p[K.haptics] = n.haptics
-            p[K.director] = n.smartDirector; p[K.directorAuto] = n.directorAutoApply; p[K.liveCal] = n.liveCalibration; p[K.forceTele] = n.forceTelephoto; p[K.fastShutter] = n.fastShutter
+            p[K.director] = n.smartDirector; p[K.directorAuto] = n.directorAutoApply; p[K.liveCal] = n.liveCalibration; p[K.forceTele] = n.forceTelephoto; p[K.fastShutter] = n.fastShutter; p[K.lowLightMerge] = n.lowLightMerge
             p[K.look] = n.defaultLook.name; p[K.lookIntensity] = n.defaultLookIntensity; p[K.jpegQuality] = n.jpegQuality
             p[K.keepOriginals] = n.keepOriginals; p[K.stripLocation] = n.stripLocation; p[K.onboarding] = n.onboardingDone
             p[K.processing] = n.processing.name; p[K.ois] = n.opticalStabilization; p[K.png] = n.capturePng
