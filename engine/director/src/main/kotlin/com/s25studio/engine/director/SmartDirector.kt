@@ -32,7 +32,10 @@ data class Recommendation(
     val source: String,
 )
 
-data class Warning(val severity: Severity, val message: String, val fix: String?)
+/** One-tap fix the viewfinder can offer next to a warning. */
+enum class QuickFix(val label: String) { NIGHT_MODE("Night mode"), ZOOM_1X("Use 1x") }
+
+data class Warning(val severity: Severity, val message: String, val fix: String?, val action: QuickFix? = null)
 
 data class CompositionTip(val message: String, val confidence: Float)
 
@@ -173,9 +176,9 @@ class SmartDirector(
         val struggling = ev != null && ev < 3.0 && (ev < 1.0 || (obs.sensor.iso ?: 0) >= 3200 || (obs.stats?.meanLuma ?: 0f) < 0.18f)
         if (struggling) {
             warnings += Warning(Severity.WARNING, "Very dark: use Night mode for a brighter, cleaner photo.",
-                "Scene EV100 %.1f. Night mode stacks frames; HDR brackets don't help in the dark.".format(ev))
+                "Scene EV100 %.1f. Night mode stacks frames; HDR brackets don't help in the dark.".format(ev), QuickFix.NIGHT_MODE)
             if (obs.zoomRatio > 1.2f) warnings += Warning(Severity.ADVICE, "Zoomed to %.1fx in the dark.".format(obs.zoomRatio),
-                "Use 1x: the main camera gathers the most light. Crop afterwards if needed.")
+                "Use 1x: the main camera gathers the most light. Crop afterwards if needed.", QuickFix.ZOOM_1X)
         }
         val exposureNs = obs.sensor.exposureNs
         if (lens != null && exposureNs != null && shake > 0f) {
@@ -183,7 +186,8 @@ class SmartDirector(
                 (if (lens.opticalStabilization) 4.0 else 1.0)
             if (blurPx > 3.0) warnings += Warning(Severity.WARNING, "Camera shake will blur this shot (~${blurPx.toInt()} px at ${ShutterFormat.format(exposureNs)}).",
                 if (ev != null && ev < 3.0) "Switch to Night mode (it stacks short frames), or put the phone on a tripod for Long Exposure."
-                else "Hold steady, brace against something, or use Night mode.")
+                else "Hold steady, brace against something, or use Night mode.",
+                QuickFix.NIGHT_MODE.takeIf { obs.motion?.onTripod != true })
             else if (blurPx > 1.5) warnings += Warning(Severity.ADVICE, "Slight shake risk at ${ShutterFormat.format(exposureNs)}.", "Exhale and press gently, or use the 2 s timer.")
         }
         if (subjectSpeed > 0.15f && exposureNs != null && exposureNs > 4_000_000L) warnings += Warning(Severity.WARNING,

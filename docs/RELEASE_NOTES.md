@@ -1,3 +1,10 @@
+# S25 Camera Studio 0.9.0-preview.19
+
+- Selfie camera: only 1x is offered. The 2x and 8x buttons were just crops of the front sensor, not lenses. Pinch still zooms.
+- Warnings now come with a one-tap fix next to them: "Night mode" for camera shake or a very dark scene (hidden when already in Night mode or on a tripod), and "Use 1x" when zoomed in the dark.
+- Sunrise and sunset are recognised. When the scene labeler sees a sunset or sunrise, the light is read as golden hour (not "Overcast") and a landscape preset is suggested. Before, a 07:38 sunrise through glass came out "Sky · Overcast, not sure what this is".
+- The grid now covers only the picture, not the black bars above and below it.
+
 # S25 Camera Studio 0.9.0-preview.18
 
 - Much better scene recognition. ML Kit's built-in labeler knows only about 400 labels and has no "laptop", "monitor" or "office", so on the S25 a desk with a monitor and a laptop came out as "Vehicle" (dark glossy screens look like car paint to it). The app now also runs EfficientNet-Lite2, a 1000-class ImageNet model (7 MB, bundled, fully on-device, Apache 2.0), and maps its classes (laptop, monitor, desk, dog breeds, dishes, cars...) onto the scene types.

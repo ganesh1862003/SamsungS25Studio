@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -139,7 +140,10 @@ fun CameraScreen(
             .semantics { contentDescription = "Camera viewfinder. Tap to focus, pinch to zoom." }) {
             AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
             ui.overlay?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-            GridOverlay(settings.grid)
+            // Grid only over the picture (4:3, fitted), not over the black bars above and below it.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                GridOverlay(settings.grid, Modifier.fillMaxWidth().aspectRatio(3f / 4f))
+            }
             if (settings.level) LevelIndicator(motion.rollDegrees)
             focusPoint?.let { FocusRing(it.first, it.second, cam.afLocked) }
         }
@@ -247,7 +251,24 @@ fun CameraScreen(
                         Text(warn?.message ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
                         ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),
                             color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 260.dp))
+                            modifier = Modifier.widthIn(max = 220.dp))
+                    }
+                    // One-tap fix for the warning (Night mode, back to 1x), when it applies here.
+                    val fix = warn?.action?.takeIf { a ->
+                        when (a) {
+                            com.s25studio.engine.director.QuickFix.NIGHT_MODE -> ui.mode != CameraMode.NIGHT && ui.availability[CameraMode.NIGHT]?.available == true
+                            com.s25studio.engine.director.QuickFix.ZOOM_1X -> cam.zoomRatio > 1.2f
+                        }
+                    }
+                    if (fix != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Pill(fix.label, true, {
+                            when (fix) {
+                                com.s25studio.engine.director.QuickFix.NIGHT_MODE -> vm.setMode(CameraMode.NIGHT, owner, previewView.surfaceProvider)
+                                com.s25studio.engine.director.QuickFix.ZOOM_1X -> vm.setZoom(1f)
+                            }
+                            if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }, sub = warn.fix ?: fix.label)
                     }
                 }
             }
