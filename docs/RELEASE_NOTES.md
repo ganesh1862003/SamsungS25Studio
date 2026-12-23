@@ -1,3 +1,8 @@
+# S25 Camera Studio 0.9.0-preview.20
+
+- Settings self-test fixes. With Settings › Telephoto on and the camera zoomed to 3x or more, the test kept streaming straight from the telephoto (camera 6) for every check, because a rebind used the zoom on screen instead of the one being tested. That made 0.5 m focus (closer than the telephoto can focus) and the 1x and 3x lens checks fail. The test now starts on the camera's own lens choice at 1x, binds each lens step for the zoom it tests, and waits up to 2.5 s for a lens switch to settle before reading it.
+- The same rebind fix applies outside the test: a forced-telephoto rebind now always follows the zoom being applied.
+
 # S25 Camera Studio 0.9.0-preview.19
 
 - Selfie camera: only 1x is offered. The 2x and 8x buttons were just crops of the front sensor, not lenses. Pinch still zooms.

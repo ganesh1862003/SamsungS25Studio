@@ -166,18 +166,19 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     }
 
     /** Binds [lens], streaming straight from the telephoto when that option is on and the zoom calls for it. */
-    private suspend fun bindNow(owner: LifecycleOwner, sp: Preview.SurfaceProvider, lens: LensInfo) {
-        val phys = wantedPhysical(_ui.value.settings)
+    private suspend fun bindNow(owner: LifecycleOwner, sp: Preview.SurfaceProvider, lens: LensInfo, s: CaptureSettings = _ui.value.settings) {
+        // The stream follows [s]: the self-test binds for the zoom it is testing, not the user's own zoom.
+        val phys = wantedPhysical(s)
         val ok = runCatching {
-            g.camera.bind(owner, sp, lens, _ui.value.settings.format, analyzer, previewEffectFor(_ui.value.settings.format), phys?.first, phys?.second ?: 1f)
-            g.camera.apply(_ui.value.settings)
+            g.camera.bind(owner, sp, lens, s.format, analyzer, previewEffectFor(s.format), phys?.first, phys?.second ?: 1f)
+            g.camera.apply(s)
         }
         if (ok.isFailure && phys != null) {
             physicalUnsupported = true
             _ui.update { it.copy(message = "This phone won't open the telephoto directly; using the camera's own lens choice") }
             runCatching {
-                g.camera.bind(owner, sp, lens, _ui.value.settings.format, analyzer, previewEffectFor(_ui.value.settings.format))
-                g.camera.apply(_ui.value.settings)
+                g.camera.bind(owner, sp, lens, s.format, analyzer, previewEffectFor(s.format))
+                g.camera.apply(s)
             }.onFailure { e -> _ui.update { it.copy(message = "Camera error: ${e.message}") } }
         } else ok.onFailure { e -> _ui.update { it.copy(message = "Camera error: ${e.message}") } }
     }
@@ -208,7 +209,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val owner = boundOwner ?: return false; val sp = boundSurface ?: return false
         if (!g.camera.needsRebind(s.format) && !physicalChange(s)) return false
         val lens = pickLens(_ui.value.facing) ?: return false
-        bindNow(owner, sp, lens)
+        bindNow(owner, sp, lens, s)
         return true
     }
 
@@ -314,6 +315,10 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             }
             fun only(vararg names: String): (List<SettingsVerifier.Check>) -> List<SettingsVerifier.Check> = { l -> l.filter { it.setting in names } }
             try {
+                // Start on the camera's own lens choice at 1x. Before, a forced-telephoto stream left over
+                // from the user's zoom stayed bound for the whole test (S25 report 2026-12-23: every lens
+                // check said "streamed directly from camera 6", and 0.5 m focus was out of the tele's range).
+                if (rebindIfNeeded(base)) delay(1200)
                 if (lens.supportsManualSensor) {
                     val isoR = lens.isoRange!!
                     val isos = listOf(isoR.clamp(100), isoR.clamp(800)).distinct()
@@ -335,9 +340,14 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     val s = base.copy(zoomRatio = opt.zoomRatio)
                     if (rebindIfNeeded(s)) delay(1200) // forced telephoto: a new stream takes a moment
                     step("Lens ${opt.label}", s, only("Zoom"))
-                    delay(500) // a physical lens switch can take a few frames
+                    // A physical lens switch can take a moment after the zoom settles: wait for it, like the other checks.
                     val phys = SettingsVerifier.physicalFor(g.device, lens, opt)
-                    val check = SettingsVerifier.verifyLens(opt, phys, cameraState.value.readout)
+                    var check = SettingsVerifier.verifyLens(opt, phys, cameraState.value.readout)
+                    val lensDeadline = System.currentTimeMillis() + 2500
+                    while (check.failed && System.currentTimeMillis() < lensDeadline) {
+                        delay(150)
+                        check = SettingsVerifier.verifyLens(opt, phys, cameraState.value.readout)
+                    }
                     val why = when {
                         !check.failed -> null
                         g.camera.boundPhysicalId != null -> "the app streamed directly from camera ${g.camera.boundPhysicalId}, but the camera reported a different lens"
