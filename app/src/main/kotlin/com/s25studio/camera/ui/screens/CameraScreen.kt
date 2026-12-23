@@ -258,6 +258,7 @@ fun CameraScreen(
                         when (a) {
                             com.s25studio.engine.director.QuickFix.NIGHT_MODE -> ui.mode != CameraMode.NIGHT && ui.availability[CameraMode.NIGHT]?.available == true
                             com.s25studio.engine.director.QuickFix.ZOOM_1X -> cam.zoomRatio > 1.2f
+                            com.s25studio.engine.director.QuickFix.MATCH_LIGHT -> true
                         }
                     }
                     if (fix != null) {
@@ -266,6 +267,7 @@ fun CameraScreen(
                             when (fix) {
                                 com.s25studio.engine.director.QuickFix.NIGHT_MODE -> vm.setMode(CameraMode.NIGHT, owner, previewView.surfaceProvider)
                                 com.s25studio.engine.director.QuickFix.ZOOM_1X -> vm.setZoom(1f)
+                                com.s25studio.engine.director.QuickFix.MATCH_LIGHT -> vm.matchLight()
                             }
                             if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }, sub = warn.fix ?: fix.label)

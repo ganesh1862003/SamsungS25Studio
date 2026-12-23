@@ -261,4 +261,17 @@ class SmartDirectorTest {
         assertNotNull("should suggest a preset", rep.preset)
         assertEquals(PresetCategory.TRAVEL_LANDSCAPE, rep.preset!!.category)
     }
+
+    @Test fun darkManualExposureOffersMatchLight() {
+        // S25 Pro Manual in a dim restaurant: ISO 99, 1/125 s (sets EV ~8.7) while the frame meters EV 4.7.
+        val sensor = SensorReadout(iso = 99, exposureNs = 8_000_000L, apertureF = 1.8f, awbCct = 4400)
+        val manual = CaptureSettings(iso = 99, shutterNs = 8_000_000L)
+        val rep = director().analyze(obs(listOf("Chair" to 0.7f), sensor, st = stats(mean = 0.04f)).copy(meteredEv100 = 4.7), manual, ManualLocks())
+        val w = rep.warnings.first()
+        assertEquals(QuickFix.MATCH_LIGHT, w.action)
+        assertTrue(w.message, w.message.contains("4 stops too dark"))
+        // Auto exposure never gets this warning.
+        val auto = director().analyze(obs(listOf("Chair" to 0.7f), sensor).copy(meteredEv100 = 4.7), CaptureSettings(), ManualLocks())
+        assertTrue(auto.warnings.none { it.action == QuickFix.MATCH_LIGHT })
+    }
 }

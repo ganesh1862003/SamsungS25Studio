@@ -33,7 +33,7 @@ data class Recommendation(
 )
 
 /** One-tap fix the viewfinder can offer next to a warning. */
-enum class QuickFix(val label: String) { NIGHT_MODE("Night mode"), ZOOM_1X("Use 1x") }
+enum class QuickFix(val label: String) { NIGHT_MODE("Night mode"), ZOOM_1X("Use 1x"), MATCH_LIGHT("Match light") }
 
 data class Warning(val severity: Severity, val message: String, val fix: String?, val action: QuickFix? = null)
 
@@ -179,6 +179,18 @@ class SmartDirector(
                 "Scene EV100 %.1f. Night mode stacks frames; HDR brackets don't help in the dark.".format(ev), QuickFix.NIGHT_MODE)
             if (obs.zoomRatio > 1.2f) warnings += Warning(Severity.ADVICE, "Zoomed to %.1fx in the dark.".format(obs.zoomRatio),
                 "Use 1x: the main camera gathers the most light. Crop afterwards if needed.", QuickFix.ZOOM_1X)
+        }
+        // Manual exposure that no longer fits the light (S25, 2026-12-23: Pro Manual kept ISO 99, 1/125 s
+        // in a dim restaurant at EV 4.7, about 4 stops under, with no hint). The metered EV comes from
+        // the frame's brightness, so the gap to the EV the settings expose for is the error in stops.
+        val metered = obs.meteredEv100
+        val sIso = obs.sensor.iso; val sT = obs.sensor.exposureNs; val sN = obs.sensor.apertureF ?: lens?.apertures?.firstOrNull()
+        if (current.iso != null && current.shutterNs != null && metered != null && sIso != null && sT != null && sN != null) {
+            val off = ExposureEngine.sceneEv100FromReadout(sN, sT, sIso) - metered
+            if (off > 1.5) warnings.add(0, Warning(Severity.WARNING, "Manual exposure is about %.0f stops too dark for this light.".format(off),
+                "Tap Match light to set ISO and shutter for this scene, or switch to Auto Scene.", QuickFix.MATCH_LIGHT))
+            else if (off < -1.5) warnings.add(0, Warning(Severity.WARNING, "Manual exposure is about %.0f stops too bright for this light.".format(-off),
+                "Tap Match light to set ISO and shutter for this scene.", QuickFix.MATCH_LIGHT))
         }
         val exposureNs = obs.sensor.exposureNs
         if (lens != null && exposureNs != null && shake > 0f) {

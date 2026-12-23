@@ -587,7 +587,21 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     @Volatile private var lastSeen: String = ""
 
+    @Volatile private var lastMeteredEv: Double? = null
+
+    /** Director quick fix: manual ISO and shutter that expose the metered scene correctly. Stays in manual. */
+    fun matchLight() {
+        val ev = lastMeteredEv
+        val lens = cameraState.value.activeLens
+        val m = if (ev != null && lens != null) com.s25studio.engine.exposure.ExposureEngine.matchManual(ev, lens, _ui.value.settings.shutterNs) else null
+        if (m == null) { _ui.update { it.copy(message = "No light reading yet") }; return }
+        val (iso, t) = m
+        updateSettings { it.copy(iso = iso, shutterNs = t) }
+        _ui.update { it.copy(message = "Matched the light: ISO $iso, ${ShutterFormat.format(t)} (scene EV %.1f)".format(ev)) }
+    }
+
     private suspend fun runDirector(metered: Double?) {
+        lastMeteredEv = metered
         val st = cameraState.value
         val ml = lastMl
         val obs = SceneObservation(

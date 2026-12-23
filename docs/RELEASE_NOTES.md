@@ -1,3 +1,7 @@
+# S25 Camera Studio 0.9.0-preview.21
+
+- Pro Manual warns when its ISO and shutter no longer fit the light. On the S25 in a dim restaurant, Pro Manual kept ISO 99 and 1/125 s from earlier (about 4 stops too dark at EV 4.7), and the director only said "Low light". It now says "Manual exposure is about 4 stops too dark" (or too bright) and offers a one-tap "Match light", which sets ISO and shutter for the metered scene: the shutter slows to as long as 1/30 s first so ISO stays near 800, and you stay in manual.
+
 # S25 Camera Studio 0.9.0-preview.20
 
 - Settings self-test fixes. With Settings › Telephoto on and the camera zoomed to 3x or more, the test kept streaming straight from the telephoto (camera 6) for every check, because a rebind used the zoom on screen instead of the one being tested. That made 0.5 m focus (closer than the telephoto can focus) and the 1x and 3x lens checks fail. The test now starts on the camera's own lens choice at 1x, binds each lens step for the zoom it tests, and waits up to 2.5 s for a lens switch to settle before reading it.

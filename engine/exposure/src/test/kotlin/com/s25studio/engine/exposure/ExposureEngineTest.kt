@@ -73,4 +73,16 @@ class ExposureEngineTest {
         assertEquals(1600, ExposureEngine.snapIso(1500))
         assertTrue(abs(ExposureEngine.snapShutterS(0.0041) - 1.0 / 250) < 1e-9)
     }
+
+    @Test fun matchManualSlowsShutterToHandheldBeforeHighIso() {
+        // Dim restaurant, EV 4.7, from 1/125 s: the shutter slows (to ~1/60 s) so ISO stays near 800.
+        val (iso, t) = ExposureEngine.matchManual(4.7, lens, 8_000_000L)!!
+        val ev = ExposureEngine.sceneEv100FromReadout(lens.apertures.first(), t, iso)
+        assertEquals(4.7, ev, 0.4)
+        assertTrue("shutter ${t / 1e6} ms", t in 12_000_000L..34_000_000L && iso <= 1000)
+        // Bright daylight, EV 15: ISO bottoms out and the shutter speeds up.
+        val (iso2, t2) = ExposureEngine.matchManual(15.0, lens, 33_333_333L)!!
+        assertEquals(15.0, ExposureEngine.sceneEv100FromReadout(lens.apertures.first(), t2, iso2), 0.4)
+        assertTrue(t2 < 2_000_000L)
+    }
 }

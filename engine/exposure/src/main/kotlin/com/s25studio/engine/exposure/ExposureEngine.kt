@@ -134,6 +134,27 @@ object ExposureEngine {
         1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800, 16000, 25600, 51200)
 
     /** Snap to the nearest 1/3-stop ISO value. */
+    /**
+     * Manual ISO and shutter that expose a scene of [sceneEv100] correctly, starting from the
+     * current shutter. In the dark the shutter slows down to the handheld limit (default 1/30 s)
+     * before ISO goes above 800; in bright light ISO drops first, then the shutter speeds up.
+     */
+    fun matchManual(sceneEv100: Double, lens: LensInfo, currentShutterNs: Long?, handheldLimitS: Double = 1.0 / 30): Pair<Int, Long>? {
+        val isoR = lens.isoRange ?: return null
+        val tR = lens.exposureTimeRangeNs ?: return null
+        val n = (lens.apertures.firstOrNull() ?: return null).toDouble()
+        val k = n * n * 100.0 / 2.0.pow(sceneEv100) // = ISO * t for a correct exposure
+        val maxT = min(handheldLimitS, tR.upper / 1e9)
+        var t = (currentShutterNs ?: 8_000_000L) / 1e9
+        if (k / t > 800.0 && t < maxT) t = min(maxT, k / 800.0)
+        if (k / t < isoR.lower) t = k / isoR.lower
+        t = t.coerceIn(tR.lower / 1e9, tR.upper / 1e9)
+        val iso = isoR.clamp(snapIso(isoR.clamp((k / t).roundToIntSafe())))
+        return iso to (snapShutterS(t) * 1e9).toLong().coerceIn(tR.lower, tR.upper)
+    }
+
+    private fun Double.roundToIntSafe(): Int = if (this > Int.MAX_VALUE) Int.MAX_VALUE else kotlin.math.round(this).toInt()
+
     fun snapIso(iso: Int): Int = ISO_STOPS.minBy { abs(log2(it.toDouble()) - log2(iso.coerceAtLeast(1).toDouble())) }
 
     /** Standard third-stop shutter speeds in seconds. */
