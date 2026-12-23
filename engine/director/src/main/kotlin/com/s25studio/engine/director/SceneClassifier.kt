@@ -120,13 +120,16 @@ object SceneClassifier {
         }
         // Context: snow, sky, landscape, water and cityscape are outdoor scenes. Indoors (EV100 below 10)
         // a bright white floor or wall is far more likely than snow, so these are heavily discounted.
-        if (ev != null && ev < 10.0) for (t in outdoorOnly) scores[t]?.let { v ->
+        // A sunrise or sunset is naturally dim (EV 8-12) and is often shot through a window, so it is
+        // not evidence of being indoors (seen on the S25: Sky 93%, Sunset 69% came out "not sure").
+        val sunInView = hasSunLabel(obs)
+        if (ev != null && ev < 10.0 && !sunInView) for (t in outdoorOnly) scores[t]?.let { v ->
             scores[t] = v * 0.25f; evidence[t]?.add("discounted: indoor brightness (EV100 %.1f)".format(ev))
         }
         // Sky, snow, water and landscape seen indoors (discounted above) need strong evidence: on the
         // S25 a tiled floor at EV 2.7 came out as "Sky" because the labeler's weak guess was the only
         // label. Without other evidence the honest answer is a general scene.
-        if (ev != null && ev < 10.0) {
+        if (ev != null && ev < 10.0 && !sunInView) {
             val weakOutdoor = setOf(SubjectType.SKY, SubjectType.SNOW, SubjectType.WATER, SubjectType.LANDSCAPE)
             for (t in weakOutdoor) scores[t]?.let { if (it < 0.3f) { scores.remove(t) } }
             if (scores.isEmpty()) return Scored(SubjectType.GENERAL, 0.3f, listOf("Outdoor-looking labels at indoor brightness (EV100 %.1f); using general settings".format(ev)))
@@ -154,6 +157,12 @@ object SceneClassifier {
         val conf = (best.value / total.coerceAtLeast(1f)).coerceIn(0f, 1f) * (best.value.coerceAtMost(1f))
         return Scored(best.key, conf.coerceIn(0.05f, 0.99f), evidence[best.key].orEmpty().take(3))
     }
+
+    private val sunWords = listOf("sunset", "sunrise", "dusk", "dawn", "afterglow", "red sky at morning", "evening")
+
+    /** A confident sunrise/sunset label from either model. */
+    fun hasSunLabel(obs: SceneObservation): Boolean =
+        obs.labels.any { it.confidence >= 0.55f && sunWords.any { w -> matches(it.text.lowercase(), w) } }
 
     fun sceneEv(obs: SceneObservation): Double? {
         obs.meteredEv100?.let { return it }
@@ -222,6 +231,12 @@ object SceneClassifier {
         if (st != null && ev in 5.0..11.0 && st.highlightClipFraction > 0.03f) {
             why += "%.0f%% of the frame is clipped daylight while the metered scene is dim".format(st.highlightClipFraction * 100)
             return Scored(LightingProfile.MIXED, 0.55f, why)
+        }
+        // The labeler sees the sun low on the horizon: golden hour, whatever the white balance says
+        // (haze and window glass make the camera's AWB read neutral or cool).
+        if (hasSunLabel(obs) && ev in 5.0..15.0) {
+            why += "the scene labeler sees a sunrise or sunset"
+            return Scored(LightingProfile.GOLDEN_HOUR, 0.8f, why)
         }
         val outdoor = env == EnvironmentProfile.OUTDOOR
         val indoor = env == EnvironmentProfile.INDOOR

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -139,7 +140,10 @@ fun CameraScreen(
             .semantics { contentDescription = "Camera viewfinder. Tap to focus, pinch to zoom." }) {
             AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
             ui.overlay?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-            GridOverlay(settings.grid)
+            // Grid only over the picture (4:3, fitted), not over the black bars above and below it.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                GridOverlay(settings.grid, Modifier.fillMaxWidth().aspectRatio(3f / 4f))
+            }
             if (settings.level) LevelIndicator(motion.rollDegrees)
             focusPoint?.let { FocusRing(it.first, it.second, cam.afLocked) }
         }

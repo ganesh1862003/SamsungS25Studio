@@ -3,6 +3,7 @@ package com.s25studio.engine.director
 import com.s25studio.core.model.*
 import com.s25studio.engine.preset.PresetEngine
 import com.s25studio.engine.preset.PresetLibrary
+import com.s25studio.engine.preset.PresetCategory
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -246,5 +247,18 @@ class SmartDirectorTest {
         repeat(4) { r = d.analyze(obs(listOf("Person" to 0.8f), dim, motion = MotionReadout(0.3f, false, 0f, 0f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
         val w = r!!.warnings.first { it.message.startsWith("Camera shake") }
         assertEquals(QuickFix.NIGHT_MODE, w.action)
+    }
+
+    @Test fun sunriseThroughAWindowIsGoldenHourWithASuggestion() {
+        // S25, 07:38: sun on the horizon through office glass. Labels Sky 93%, Sunset 69%, Wing 62%;
+        // it came out "Sky · Overcast, not sure what this is". The live meter read the hazy frame dim.
+        val sensor = SensorReadout(iso = 76, exposureNs = 1_117_000L, apertureF = 1.8f, awbCct = 5600)
+        val d = director()
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Sky" to 0.93f, "Sunset" to 0.69f, "Wing" to 0.62f), sensor, ts = it * 100L).copy(meteredEv100 = 9.0), CaptureSettings(), ManualLocks()) }
+        val rep = r!!
+        assertEquals(LightingProfile.GOLDEN_HOUR, rep.lighting.value)
+        assertNotNull("should suggest a preset", rep.preset)
+        assertEquals(PresetCategory.TRAVEL_LANDSCAPE, rep.preset!!.category)
     }
 }
