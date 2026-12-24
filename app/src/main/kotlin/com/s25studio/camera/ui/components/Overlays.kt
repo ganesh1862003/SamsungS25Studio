@@ -139,7 +139,48 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
                 .indication(interaction, ripple()).padding(horizontal = 14.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text, color = if (selected) t.accentOn else Color.White, style = MaterialTheme.typography.labelLarge)
+            // One line always: a wrapped label ("Night / mod / e") turns a button into a blob.
+            Text(text, color = if (selected) t.accentOn else Color.White, style = MaterialTheme.typography.labelLarge,
+                maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/** Top-bar setting chip: a small caption saying what it is over its current value, so "Stock" or "NAT" explain themselves. */
+@Composable
+fun LabeledChip(caption: String, value: String, onClick: () -> Unit, description: String, modifier: Modifier = Modifier, active: Boolean = false) {
+    val t = LocalStudio.current
+    Box(modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(12.dp))
+        .clickable(role = Role.Button, onClickLabel = "Change $caption", onClick = onClick)
+        .semantics(mergeDescendants = true) { contentDescription = description }
+        .padding(horizontal = 8.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(caption.uppercase(), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+            Text(value, color = if (active) t.accent else Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/**
+ * Zoom tray: equal-size round buttons in one shared capsule (as stock cameras do), so the row reads
+ * as one control and labels of different lengths ("0.6x", "10x") don't give buttons different widths.
+ */
+@Composable
+fun ZoomTray(options: List<Pair<String, String?>>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val t = LocalStudio.current
+    androidx.compose.foundation.layout.Row(modifier.clip(RoundedCornerShape(50)).background(t.overlayScrim).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        options.forEachIndexed { i, (label, detail) ->
+            val sel = i == selectedIndex
+            Box(Modifier.size(48.dp).clickable(role = Role.Button) { onSelect(i) }
+                .semantics { selected = sel; contentDescription = listOfNotNull("Zoom $label", detail).joinToString(", ") },
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.size(if (sel) 42.dp else 36.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(if (sel) t.accent else Color.Transparent), contentAlignment = Alignment.Center) {
+                    Text(label, color = if (sel) t.accentOn else Color.White, maxLines = 1, softWrap = false,
+                        style = if (sel) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium)
+                }
+            }
         }
     }
 }

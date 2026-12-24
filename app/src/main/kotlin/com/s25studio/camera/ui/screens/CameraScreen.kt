@@ -76,6 +76,8 @@ import com.s25studio.camera.processing.CaptureProgress
 import com.s25studio.camera.ui.CameraViewModel
 import com.s25studio.camera.ui.components.FocusRing
 import com.s25studio.camera.ui.components.GridOverlay
+import com.s25studio.camera.ui.components.ZoomTray
+import com.s25studio.camera.ui.components.LabeledChip
 import com.s25studio.camera.ui.components.Histogram
 import com.s25studio.camera.ui.components.LevelIndicator
 import com.s25studio.camera.ui.components.Pill
@@ -174,12 +176,13 @@ fun CameraScreen(
                 // Pills keep their full 48dp size; on narrow screens this area scrolls instead of squeezing them.
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     // Processing level: the one new chip. Stock matches the stock camera; Natural is the clean, unsharpened file.
-                    Pill(ui.processing.title, ui.processing != com.s25studio.core.model.ProcessingLevel.STOCK, { vm.cycleProcessing() },
-                        sub = "Processing: ${ui.processing.title}. ${ui.processing.description} Tap to change")
-                    Spacer(Modifier.width(8.dp))
-                    Pill(lookChip(ui.settings.look) + ((ui.settings.lookIntensity * 100).toInt().takeIf { it < 100 }?.let { " $it%" } ?: ""), false, { showLooks = true }, sub = "Look: ${ui.settings.look.title} at ${(ui.settings.lookIntensity * 100).toInt()}% strength; tap to choose")
-                    Spacer(Modifier.width(8.dp))
-                    Pill(shortFormat(ui.settings.format), false, { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } }, sub = "Image format: ${ui.settings.format.label}")
+                    // Each chip says what it is (caption) and its current value, at the same size and spacing.
+                    LabeledChip("Process", ui.processing.title, { vm.cycleProcessing() },
+                        "Processing: ${ui.processing.title}. ${ui.processing.description} Tap to change")
+                    LabeledChip("Look", lookChip(ui.settings.look) + ((ui.settings.lookIntensity * 100).toInt().takeIf { it < 100 }?.let { " $it%" } ?: ""), { showLooks = true },
+                        "Look: ${ui.settings.look.title} at ${(ui.settings.lookIntensity * 100).toInt()}% strength; tap to choose")
+                    LabeledChip("Format", shortFormat(ui.settings.format), { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } },
+                        "Image format: ${ui.settings.format.label}; tap to change")
                 } }
                 IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Tune, "Manual controls", tint = if (showManual) t.accent else Color.White, modifier = Modifier.rotate(iconAngle)) }
             }
@@ -239,19 +242,20 @@ fun CameraScreen(
             // Hidden while the manual panel is open, so the two don't stack over the viewfinder.
             if (settings.smartDirector && !showManual) ui.report?.let { rep ->
                 val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING }
-                Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(t.cornerLarge))
+                // One card size and place in every state (suggestion, warning, unsure): full width, fixed height,
+                // text on the left, the optional fix button on the right.
+                Row(Modifier.fillMaxWidth().widthIn(max = 560.dp).height(72.dp).clip(RoundedCornerShape(t.cornerLarge))
                     .background(t.overlayScrim).clickable(onClickLabel = "Open recommendations", role = Role.Button) { showDirector = true }.padding(horizontal = 12.dp, vertical = 8.dp)
                     .semantics(mergeDescendants = true) { contentDescription = "Smart Director: ${rep.subject.value.label}, ${rep.lighting.value.label}. ${warn?.message ?: ""}" },
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (warn != null) Icons.Filled.Warning else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text("${rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(warn?.message ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
                         ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),
-                            color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 220.dp))
+                            color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     // One-tap fix for the warning (Night mode, back to 1x), when it applies here.
                     val fix = warn?.action?.takeIf { a ->
@@ -277,15 +281,15 @@ fun CameraScreen(
             }
             if (showManual) ManualPanel(vm, ui, cam)
             // Lens selector
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
-                ui.lensOptions.forEach { o ->
-                    Pill(o.label, kotlin.math.abs(cam.zoomRatio - o.zoomRatio) < 0.08f, { vm.setZoom(o.zoomRatio); if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                        Modifier.padding(horizontal = 4.dp), sub = o.detail)
-                }
+            if (ui.lensOptions.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                ZoomTray(ui.lensOptions.map { it.label to it.detail }, ui.lensOptions.indexOfFirst { kotlin.math.abs(cam.zoomRatio - it.zoomRatio) < 0.08f }, { i ->
+                    vm.setZoom(ui.lensOptions[i].zoomRatio); if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                })
             }
             // Which camera is really taking the picture, and whether the viewfinder is brightened for the dark.
-            if (ui.lensStatus != null || ui.previewBoostStops > 0f) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (ui.lensStatus != null || ui.previewBoostStops > 0f) Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) { Row(
+                Modifier.clip(RoundedCornerShape(50)).background(t.overlayScrim).padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 ui.lensStatus?.let { Text(it, color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.semantics { contentDescription = "Lens in use: $it" }) }
                 if (ui.previewBoostStops > 0f) {
@@ -294,7 +298,7 @@ fun CameraScreen(
                     Text(" Bright view", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.semantics { contentDescription = "Viewfinder brightened for the dark; the photo is not affected" })
                 }
-            }
+            } }
             // Mode carousel: tabs with 48dp targets, a clear selected state, and unsupported modes disabled.
             Row(Modifier.fillMaxWidth().background(Color(0xA6000000)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)
                 .selectableGroup()) {

@@ -1,3 +1,13 @@
+# S25 Camera Studio 0.9.0-preview.25
+
+- Tidier camera screen, following common camera-app layout rules:
+  - Buttons never wrap their label (the "Night mode" fix button broke into "Night / mod / e").
+  - The scene card has one size and place in every state (suggestion, warning, unsure): full width, fixed height, fix button on the right.
+  - Zoom buttons are equal-size circles in one shared capsule; the selected one is larger and highlighted.
+  - Top-bar chips say what they are: a small caption (PROCESS, LOOK, FORMAT) over the current value, evenly spaced.
+  - The lens line ("Wide · 45mm · 2.0x crop") sits on a dark capsule so it stays readable over bright scenes.
+- Verified on the S25 (preview.24): with Settings › Telephoto on, 3x now really zooms in.
+
 # S25 Camera Studio 0.9.0-preview.24
 
 - Self-test, 3x lens: preview.23 on the S25 still showed "camera 5" at 3x, which means camera 6 sent no frame data of its own, so the direct-telephoto request was most likely ignored by the phone. The check now says that plainly and lists which lenses did report, instead of claiming the app streamed from camera 6.
