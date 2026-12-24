@@ -1,3 +1,7 @@
+# S25 Camera Studio 0.9.0-preview.23
+
+- Self-test, 3x lens: with Settings › Telephoto on, the app streams straight from the telephoto (camera 6), but the S25's logical camera keeps reporting the lens it would choose itself (camera 5), so the check failed. When streaming from one lens directly, the lens and focal length are now read from that lens's own frame data. preview.22's self-test passed 16 of 17 on the S25. Focus and the 0.6x and 1x lenses now pass after the preview.20 fix.
+
 # S25 Camera Studio 0.9.0-preview.22
 
 - Sharp low-light photos in every mode and preset. In a dim restaurant on the S25, auto exposure chose 1/25 s at ISO 3156-7227 and the people and food came out soft from hand shake and movement. Now, when a handheld single shot would need a shutter slower than 1/45 s at ISO 1600 or above, the app takes 4-8 short frames (1/60 s with people in view, otherwise 1/50 s), aligns and merges them (moving parts are not doubled), then adds up to 2 EV of brightness to the merged, cleaner image. Applies to every mode and preset except Pro Manual, RAW, Ultra HDR and Astro, and not on a tripod. Settings › Shutter › "Sharp low-light shots" turns it off. The photo's EXIF record has a "Low light:" line with the frames, ISO, shutter and gain used.

@@ -88,6 +88,12 @@ data class SensorReadout(
     /** Physical lens a logical multi-camera is currently streaming from (API 29+). */
     val activePhysicalCameraId: String? = null,
     val aeCompensationIndex: Int? = null,
+    /**
+     * Set when the app streams straight from one physical lens: lens id and focal length then come
+     * from that lens's own frame metadata (the logical camera's "active lens" field keeps naming the
+     * lens it would pick itself; the S25 says camera 5 at 3x even while camera 6 streams).
+     */
+    val fromPhysicalStream: Boolean = false,
 )
 
 /** Device motion from the gyroscope (rad/s magnitude, smoothed). */

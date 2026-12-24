@@ -350,6 +350,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                         check = SettingsVerifier.verifyLens(opt, phys, cameraState.value.readout)
                     }
                     val why = when {
+                        !check.failed && cameraState.value.readout.fromPhysicalStream -> "read from camera ${g.camera.boundPhysicalId}'s own frame data (direct stream)"
                         !check.failed -> null
                         g.camera.boundPhysicalId != null -> "the app streamed directly from camera ${g.camera.boundPhysicalId}, but the camera reported a different lens"
                         else -> "the camera chose this lens itself (the S25 stays on the main camera indoors, in dim light or close up)" +

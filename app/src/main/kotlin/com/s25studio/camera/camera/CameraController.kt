@@ -110,19 +110,22 @@ class CameraController(private val context: Context) {
             }
             val cct = gains?.let { estimateKelvin(it) }
             val af = result.get(CaptureResult.CONTROL_AF_STATE)
+            val physId = boundPhysicalId
+            val physResult = if (physId != null && Build.VERSION.SDK_INT >= 28) result.physicalCameraResults[physId] else null
             val readout = SensorReadout(
                 iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
                 exposureNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
                 focusDistanceDiopters = result.get(CaptureResult.LENS_FOCUS_DISTANCE),
-                lensFocalLengthMm = result.get(CaptureResult.LENS_FOCAL_LENGTH),
+                lensFocalLengthMm = (physResult ?: result).get(CaptureResult.LENS_FOCAL_LENGTH),
                 apertureF = result.get(CaptureResult.LENS_APERTURE),
                 awbCct = cct,
                 zoomRatio = if (Build.VERSION.SDK_INT >= 30) result.get(CaptureResult.CONTROL_ZOOM_RATIO)?.let { it * zoomScale } else null,
                 aeOff = result.get(CaptureResult.CONTROL_AE_MODE)?.let { it == CameraMetadata.CONTROL_AE_MODE_OFF },
                 afOff = result.get(CaptureResult.CONTROL_AF_MODE)?.let { it == CameraMetadata.CONTROL_AF_MODE_OFF },
                 awbOff = awbMode?.let { it == CameraMetadata.CONTROL_AWB_MODE_OFF },
-                activePhysicalCameraId = if (Build.VERSION.SDK_INT >= 29) result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) else null,
+                activePhysicalCameraId = if (physResult != null) physId else if (Build.VERSION.SDK_INT >= 29) result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) else null,
                 aeCompensationIndex = result.get(CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION),
+                fromPhysicalStream = physResult != null,
             )
             val cur = _state.value
             // Throttle: only publish meaningful changes to avoid recomposition storms.
