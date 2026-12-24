@@ -148,6 +148,6 @@ class Stacker(
         /** Largest shift accepted, as a fraction of the frame size. */
         const val MAX_SHIFT = 0.06f
         /** Mean brightness difference above which an aligned frame is treated as not matching. */
-        const val MAX_MISMATCH = 0.08f
+        const val MAX_MISMATCH = 0.12f
     }
 }

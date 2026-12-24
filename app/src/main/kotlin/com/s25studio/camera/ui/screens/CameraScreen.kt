@@ -259,7 +259,9 @@ fun CameraScreen(
                     Icon(if (warn != null) Icons.Filled.Warning else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("${rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
+                        // When unsure, the title says so too, instead of naming a subject the line below disowns.
+                        val unsure = rep.preset == null && rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE
+                        Text("${if (unsure) "Scene unclear" else rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(warn?.message ?: (if (merging) "Low light: several short frames will be merged for a sharp photo" else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
                         ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),

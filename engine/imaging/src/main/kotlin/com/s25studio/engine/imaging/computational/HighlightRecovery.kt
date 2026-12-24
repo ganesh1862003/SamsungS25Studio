@@ -17,9 +17,35 @@ object HighlightRecovery {
     const val CLIP = 0.97f
     const val MIN_SHARE = 0.00002f
     const val MAX_SHARE = 0.03f
+    /** Brightest blown-out detail in the short frame must reach at least this (0..1), or it is noise. */
+    const val MIN_SIGNAL = 0.15f
+    /** Darkest a recovered pixel may get, so recovered areas stay bright. */
+    const val FLOOR = 0.62f
+    /** Most a recovered pixel may darken compared with the merged photo, outside the fully blown core. */
+    const val MAX_DARKEN = 0.4f
 
-    /** True when a frame has a small blown-out area worth recovering (not a bright sky or a lit room). */
-    fun worthIt(frame: ArgbImage): Boolean {
+    /** Below this share the blown area is a small disc like the moon; above it, a screen, window or lamp. */
+    const val TINY_SHARE = 0.004f
+
+    /** How short the extra frame should be: a moon needs the "Looney 11" exposure, a TV or lamp only a few stops. */
+    enum class Kind { MOON_LIKE, BRIGHT_AREA }
+
+    /** What kind of blown-out area this frame has, or null when there is nothing small enough to recover. */
+    fun kind(frame: ArgbImage): Kind? {
+        val share = clippedShare(frame)
+        return when {
+            share < MIN_SHARE || share > MAX_SHARE -> null
+            share < TINY_SHARE -> Kind.MOON_LIKE
+            else -> Kind.BRIGHT_AREA
+        }
+    }
+
+    /** Stops shorter than the night frame for a [Kind.BRIGHT_AREA] (screens, lamps): enough to hold their detail without drowning it in noise. */
+    const val BRIGHT_AREA_STOPS = 3f
+
+    fun worthIt(frame: ArgbImage): Boolean = kind(frame) != null
+
+    private fun clippedShare(frame: ArgbImage): Float {
         val step = maxOf(1, frame.width / 512)
         var clipped = 0; var n = 0
         var y = 0
@@ -28,8 +54,7 @@ object HighlightRecovery {
             while (x < frame.width) { if (Px.luma(frame.pixels[y * frame.width + x]) >= CLIP) clipped++; n++; x += step }
             y += step
         }
-        val share = clipped.toFloat() / n.coerceAtLeast(1)
-        return share in MIN_SHARE..MAX_SHARE
+        return clipped.toFloat() / n.coerceAtLeast(1)
     }
 
     /**
@@ -44,20 +69,29 @@ object HighlightRecovery {
         val m = FloatPlane(w, h)
         for (i in m.data.indices) m.data[i] = ColorMath.smoothstep(0.88f, 0.98f, Px.luma(merged.pixels[i]))
         val mask = Blur.gaussianApprox(m, maxOf(2f, minOf(w, h) * 0.002f))
-        // Brighten the short frame so its brightest part lands just under white: detail without a hard edge.
-        var peak = 0f
-        for (y in 0 until h) for (x in 0 until w) if (mask.data[y * w + x] > 0.5f) {
+        // The short frame's level across the blown area (99th percentile, so one hot pixel can't set it).
+        val vals = ArrayList<Float>()
+        for (y in 0 until h step 2) for (x in 0 until w step 2) if (mask.data[y * w + x] > 0.5f) {
             val sx = (x + o.dx).coerceIn(0, w - 1); val sy = (y + o.dy).coerceIn(0, h - 1)
-            peak = maxOf(peak, Px.luma(short.pixels[sy * w + sx]))
+            vals += Px.luma(short.pixels[sy * w + sx])
         }
-        if (peak <= 0.02f) return
-        val gain = minOf(0.96f / peak, Math.pow(2.0, stopsShorter.toDouble()).toFloat())
+        if (vals.size < 4) return
+        vals.sort()
+        val peak = vals[(vals.size * 0.99f).toInt().coerceAtMost(vals.size - 1)]
+        // Too little signal (seen on the S25: a TV taken 11 stops short was black noise, and blending it
+        // turned the screen black with coloured speckle). Plain white is far better than that.
+        if (peak < MIN_SIGNAL) return
         for (y in 0 until h) for (x in 0 until w) {
             val i = y * w + x; val k = mask.data[i]
             if (k <= 0.001f) continue
             val sx = (x + o.dx).coerceIn(0, w - 1); val sy = (y + o.dy).coerceIn(0, h - 1)
             val sp = short.pixels[sy * w + sx]; val mp = merged.pixels[i]
-            fun ch(a: Int, b: Int) = (a * Px.INV255 + ((b * Px.INV255 * gain).coerceAtMost(1f) - a * Px.INV255) * k)
+            // Detail is shown as brightness variation between FLOOR and 0.97 of white: what was blown out
+            // stays the brightest part of the photo and never turns dark, whatever the short frame holds.
+            fun tone(c: Int) = FLOOR + (0.97f - FLOOR) * (c * Px.INV255 / peak).coerceIn(0f, 1f)
+            // Never more than a little darker than the merged pixel: no dark outlines where the
+            // blown area meets the rest of the picture.
+            fun ch(a: Int, b: Int) = maxOf(a * Px.INV255 + (tone(b) - a * Px.INV255) * k, a * Px.INV255 - MAX_DARKEN)
             merged.pixels[i] = Px.packF(255, ch(Px.r(mp), Px.r(sp)).coerceIn(0f, 1f), ch(Px.g(mp), Px.g(sp)).coerceIn(0f, 1f), ch(Px.b(mp), Px.b(sp)).coerceIn(0f, 1f))
         }
     }

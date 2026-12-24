@@ -181,8 +181,13 @@ object SceneClassifier {
         val drink = scores[SubjectType.DRINK]
         val food = scores[SubjectType.FOOD]
         if (drink != null && food != null) { scores[SubjectType.FOOD] = food + drink * 0.5f; evidence[SubjectType.FOOD]?.add("food served with a drink") }
-        // Foreground subjects (food, people, products...) beat backgrounds they sit on.
-        if (scores.keys.any { it !in backgroundTypes }) for (t in backgroundTypes) scores[t]?.let { scores[t] = it * 0.5f }
+        // A TV, computer or chair seen together with "Room" is the room's furniture, not a product shot
+        // (S25: a living room with a TV came out "Product / object"). The room is the scene then.
+        val roomSeen = obs.labels.any { it.confidence >= 0.6f && matches(it.text.lowercase(), "room") } && indoorThings.size >= 2
+        if (roomSeen) scores[SubjectType.PRODUCT]?.let { v -> scores[SubjectType.PRODUCT] = v * 0.4f; evidence[SubjectType.PRODUCT]?.add("discounted: furniture of a room in view") }
+        // Foreground subjects (food, people, products...) beat backgrounds they sit on, except a room
+        // that the labelers clearly see as a room.
+        if (scores.keys.any { it !in backgroundTypes }) for (t in backgroundTypes) if (!(roomSeen && t == SubjectType.INTERIOR)) scores[t]?.let { scores[t] = it * 0.5f }
         val total = scores.values.sum()
         val best = scores.maxBy { it.value }
         val conf = (best.value / total.coerceAtLeast(1f)).coerceIn(0f, 1f) * (best.value.coerceAtMost(1f))

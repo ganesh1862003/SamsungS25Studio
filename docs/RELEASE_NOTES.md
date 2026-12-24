@@ -1,3 +1,13 @@
+# S25 Camera Studio 0.9.0-preview.31
+
+- Fixed: bright parts of a TV turned black with coloured speckle in a low-light shot (S25, preview.29/30). The extra short frame for bright lights was taken 11 stops shorter, the setting meant for the moon, so the screen was pure noise, and that noise was blended in. Now:
+  - Only a small disc like the moon gets the very short frame. A screen, window or lamp gets one 3 stops shorter.
+  - If the short frame has too little signal, nothing is blended and the area stays plain white.
+  - Recovered detail is kept bright (never darker than light grey) and can't draw dark outlines.
+- Fewer frames dropped as "shaken" in handheld merges (the mismatch limit was too strict).
+- A living room with a TV, chair and laptop is an Interior scene again, not "Product / object".
+- When the scene card isn't sure, its title says "Scene unclear" instead of naming a subject.
+
 # S25 Camera Studio 0.9.0-preview.30
 
 - Scene analysis no longer calls a scene "Vehicle" from weak evidence (seen on the S25 in a dim restaurant and on a night street with the moon). A vehicle now decides the scene only when a vehicle covers a fair part of the frame, or the label is very confident. A small vehicle at the edge barely counts, and synonym labels ("Car" plus "Vehicle") no longer add up as if they were two separate clues.

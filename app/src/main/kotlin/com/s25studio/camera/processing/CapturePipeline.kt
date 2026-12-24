@@ -213,6 +213,7 @@ class CapturePipeline(
         val stacker = Stacker(mode, align = align, noiseSigma = 0.03f, maxFrames = n)
         var firstBytes: ByteArray? = null
         var recoverHighlights = false
+        var recoverKind: HighlightRecovery.Kind? = null
         var shortFrame: ByteArray? = null
         var shortStops = 0f
         if (frameExposure != null) {
@@ -228,7 +229,7 @@ class CapturePipeline(
                 if (firstBytes == null) firstBytes = bytes
                 withContext(Dispatchers.Default) {
                     val img = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096))
-                    if (i == 0 && mode == Stacker.Mode.DENOISE) recoverHighlights = HighlightRecovery.worthIt(img)
+                    if (i == 0 && mode == Stacker.Mode.DENOISE) { recoverKind = HighlightRecovery.kind(img); recoverHighlights = recoverKind != null }
                     stacker.add(img)
                 }
             }
@@ -238,10 +239,18 @@ class CapturePipeline(
                 val frameIso = frameExposure?.first ?: r.iso
                 val frameT = frameExposure?.second ?: r.exposureNs
                 if (frameIso != null && frameT != null) {
-                    // "Looney 11": a sunlit (moonlit-surface) subject is right at f/11, 1/ISO s; scaled to this lens' aperture.
-                    val iso = lens.isoRange!!.lower
-                    val n = lens.apertures.firstOrNull() ?: 1.8f
-                    val t = ((n / 11.0) * (n / 11.0) / iso * 1e9).toLong()
+                    val iso: Int; val t: Long
+                    if (recoverKind == HighlightRecovery.Kind.MOON_LIKE) {
+                        // "Looney 11": the sunlit moon is right at f/11, 1/ISO s; scaled to this lens' aperture.
+                        iso = lens.isoRange!!.lower
+                        val n = lens.apertures.firstOrNull() ?: 1.8f
+                        t = ((n / 11.0) * (n / 11.0) / iso * 1e9).toLong()
+                    } else {
+                        // A screen, window or lamp: a few stops shorter keeps its detail above the noise
+                        // (11 stops short turned a TV into black noise on the S25).
+                        iso = frameIso
+                        t = (frameT / Math.pow(2.0, HighlightRecovery.BRIGHT_AREA_STOPS.toDouble())).toLong()
+                    }
                     progress(CaptureProgress.Processing("Bright light: one short frame"))
                     camera.setExposureOverride(iso, t)
                     delay(400)
