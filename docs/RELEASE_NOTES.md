@@ -7,6 +7,7 @@
 - Relight (Adjust): Near light, Far light and Near warmth change brightness by distance, for example brightening your subject and darkening the background.
 - Sky (Style): replaces the sky with a built-in sky drawn by the app (Clear blue, Soft clouds, Sunset, Dramatic, Blue hour). The new sky's horizon sits on the real one, its lowest part takes on the real haze, and Relight scene tints the land to match. New clouds gives a different cloud pattern.
 - Sky masks (Areas › Sky, and Apply to › Sky) now use the sky model instead of guessing from colour and position.
+- Self-test: at 3x the S25 picks the main camera itself indoors or in dim light, and apps can't override that on this phone. The self-test now shows this as N/A with the reason, instead of a failure that pointed to the Telephoto setting, which the phone ignores. The zoom itself is still checked, and 10x does reach the telephoto. Focus ∞ notes that the camera reports its farthest calibrated position (10 m) rather than exactly infinity.
 - Each model runs once per photo, the first time a tool needs it; expect a second or two on the S25 (not yet measured on the phone; about 0.5 s and 0.9 s on a desktop processor). Exports run the models at full quality too.
 
 # S25 Camera Studio 0.9.0-preview.27

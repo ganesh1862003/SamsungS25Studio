@@ -62,7 +62,13 @@ object SettingsVerifier {
             add(when {
                 got == null -> Check("Focus distance", fmtD(wantFocus), "not reported", Status.NOT_REPORTED)
                 else -> Check("Focus distance", fmtD(wantFocus), fmtD(got), if (abs(got - wantFocus) <= FOCUS_TOLERANCE_D) Status.OK else Status.MISMATCH,
-                    if (r.afOff == false) "autofocus still running" else null)
+                    when {
+                        r.afOff == false -> "autofocus still running"
+                        // Phones report their farthest calibrated focus position, not a true 0 dioptres.
+                        wantFocus <= 0.01f && got > 0.01f && abs(got - wantFocus) <= FOCUS_TOLERANCE_D ->
+                            "this is the camera's farthest focus position: phones report a calibrated far end rather than exactly infinity"
+                        else -> null
+                    })
             })
         } else add(Check("Focus", focusName(s.focus), r.focusDistanceDiopters?.let(::fmtD) ?: "not reported", Status.NOT_APPLICABLE))
 

@@ -380,10 +380,16 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                                 cameraState.value.readout.physicalResultIds.ifEmpty { listOf("none") }.joinToString(prefix = "lenses reporting: ") +
                                 "), so the phone most likely ignored the request and kept its own lens choice"
                         g.camera.boundPhysicalId != null -> "the app streamed directly from camera ${g.camera.boundPhysicalId}, but the camera reported a different lens"
+                        appSettings.telephotoIgnored || physicalUnsupported ->
+                            "the phone chose the main camera itself and apps cannot override it on this phone (it ignores direct lens requests); " +
+                                "it switches to the telephoto in brighter light or farther away, and the zoom itself is applied"
                         else -> "the camera chose this lens itself (the S25 stays on the main camera indoors, in dim light or close up)" +
-                            if (!appSettings.forceTelephoto) "; Settings › Telephoto can force the telephoto" else ""
+                            if (!appSettings.forceTelephoto) "; Settings › Telephoto can try to force the telephoto" else ""
                     }
-                    results += if (why != null) check.copy(note = listOfNotNull(check.note, why).joinToString("; ")) else check
+                    // When the lens can't be forced, the phone's own lens choice isn't a setting the app failed to apply.
+                    val phoneChoice = check.failed && g.camera.boundPhysicalId == null && (appSettings.telephotoIgnored || physicalUnsupported)
+                    val shown = if (phoneChoice) check.copy(status = SettingsVerifier.Status.NOT_APPLICABLE) else check
+                    results += if (why != null) shown.copy(note = listOfNotNull(check.note, why).joinToString("; ")) else shown
                 }
             } finally {
                 rebindIfNeeded(_ui.value.settings)
