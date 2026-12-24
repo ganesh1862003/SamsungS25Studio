@@ -16,6 +16,10 @@ import kotlin.math.sqrt
  *  - [Mode.LONG_EXPOSURE]: plain mean, no alignment rejection, so motion turns into blur like a
  *    long shutter (water, traffic, clouds).
  *  - [Mode.LIGHTEN]: per-pixel maximum (star trails, light painting).
+ *  - [Mode.TRAILS]: fireworks and traffic trails. A real long exposure adds light up, so a burst
+ *    or a headlight that crosses a point draws a bright line. Averaging clipped frames would keep
+ *    only 1/N of it (faint trails), so the scene is averaged (low noise) and moving lights take
+ *    their brightest value.
  */
 class Stacker(
     private val mode: Mode,
@@ -24,7 +28,7 @@ class Stacker(
     /** Frames beyond this are ignored. Up to 32 fit the 16-bit accumulators. */
     val maxFrames: Int = 16,
 ) {
-    enum class Mode { DENOISE, LONG_EXPOSURE, LIGHTEN }
+    enum class Mode { DENOISE, LONG_EXPOSURE, LIGHTEN, TRAILS }
 
     private var ref: ArgbImage? = null
     private var sumR: CharArray? = null
@@ -47,8 +51,8 @@ class Stacker(
         if (r == null) {
             ref = frame
             val n = frame.width * frame.height
-            if (mode == Mode.LIGHTEN) maxImg = frame.pixels.copyOf()
-            else { sumR = CharArray(n); sumG = CharArray(n); sumB = CharArray(n); wsum = CharArray(n) }
+            if (mode == Mode.LIGHTEN || mode == Mode.TRAILS) maxImg = frame.pixels.copyOf()
+            if (mode != Mode.LIGHTEN) { sumR = CharArray(n); sumG = CharArray(n); sumB = CharArray(n); wsum = CharArray(n) }
             accumulate(frame, frame, isRef = true, o = Alignment.Offset(0, 0))
             offsets += Alignment.Offset(0, 0)
             frames = 1
@@ -93,14 +97,14 @@ class Stacker(
      */
     private fun accumulate(f: ArgbImage, r: ArgbImage, isRef: Boolean, o: Alignment.Offset) {
         val fw = f.width; val h = f.height
-        if (mode == Mode.LIGHTEN) {
+        if (mode == Mode.LIGHTEN || (mode == Mode.TRAILS && !isRef)) {
             val m = maxImg!!
             for (y in 0 until h) { val sy = y + o.dy; if (sy !in 0 until h) continue
                 for (x in 0 until fw) { val sx = x + o.dx; if (sx !in 0 until fw) continue
                     val i = y * fw + x; val a = m[i]; val b = f.pixels[sy * fw + sx]
                     m[i] = Px.pack(255, maxOf(Px.r(a), Px.r(b)), maxOf(Px.g(a), Px.g(b)), maxOf(Px.b(a), Px.b(b)))
                 } }
-            return
+            if (mode == Mode.LIGHTEN) return
         }
         val sr = sumR!!; val sg = sumG!!; val sb = sumB!!; val ws = wsum!!
         // Tight enough that a bright object in a different place (the moon in a shaken frame) is
@@ -115,7 +119,7 @@ class Stacker(
             if (sx !in 0 until fw) continue
             val i = y * fw + x
             val p = f.pixels[sy * fw + sx]
-            val w = if (isRef || mode == Mode.LONG_EXPOSURE) wScale else {
+            val w = if (isRef || mode == Mode.LONG_EXPOSURE || mode == Mode.TRAILS) wScale else {
                 val d = abs(Px.luma(p) - Px.luma(r.pixels[i]))
                 (wScale * exp(-d * d * inv2s2)).toInt()
             }
@@ -133,9 +137,22 @@ class Stacker(
         if (mode == Mode.LIGHTEN) return ArgbImage(r.width, r.height, maxImg!!.copyOf())
         val sr = sumR!!; val sg = sumG!!; val sb = sumB!!; val ws = wsum!!
         val out = ArgbImage(r.width, r.height)
+        val m = if (mode == Mode.TRAILS) maxImg else null
         for (i in out.pixels.indices) {
             val w = ws[i].code.coerceAtLeast(1)
-            out.pixels[i] = Px.pack(255, (sr[i].code + w / 2) / w, (sg[i].code + w / 2) / w, (sb[i].code + w / 2) / w)
+            var cr = (sr[i].code + w / 2) / w; var cg = (sg[i].code + w / 2) / w; var cb = (sb[i].code + w / 2) / w
+            if (m != null) {
+                // Only where a bright light passed (its maximum is bright and well above the average);
+                // static parts and noise keep the clean average.
+                val mx = m[i]
+                val lm = (0.299f * Px.r(mx) + 0.587f * Px.g(mx) + 0.114f * Px.b(mx)) / 255f
+                val la = (0.299f * cr + 0.587f * cg + 0.114f * cb) / 255f
+                val t = smooth(0.35f, 0.75f, lm) * smooth(0.06f, 0.2f, lm - la)
+                if (t > 0f) {
+                    cr = (cr + (Px.r(mx) - cr) * t).toInt(); cg = (cg + (Px.g(mx) - cg) * t).toInt(); cb = (cb + (Px.b(mx) - cb) * t).toInt()
+                }
+            }
+            out.pixels[i] = Px.pack(255, cr, cg, cb)
         }
         return out
     }
@@ -145,6 +162,7 @@ class Stacker(
 
     companion object {
         const val MAX_SUPPORTED_FRAMES = 32
+        private fun smooth(a: Float, b: Float, x: Float): Float { val t = ((x - a) / (b - a)).coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
         /** Largest shift accepted, as a fraction of the frame size. */
         const val MAX_SHIFT = 0.06f
         /** Mean brightness difference above which an aligned frame is treated as not matching. */

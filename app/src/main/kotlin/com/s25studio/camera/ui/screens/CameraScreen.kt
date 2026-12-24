@@ -252,7 +252,7 @@ fun CameraScreen(
                 val merging = ui.mode != CameraMode.NIGHT && cam.readout.iso != null && vm.autoMergesLowLight()
                 val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) }
                 // With nothing wrong, the card shows the photographer's best tip for this frame instead.
-                fun usable(a: com.s25studio.engine.director.QuickFix?): Boolean = when (a) {
+                fun usable(a: com.s25studio.engine.director.QuickFix?, m: CameraMode? = null): Boolean = when (a) {
                     null -> true
                     com.s25studio.engine.director.QuickFix.NIGHT_MODE -> ui.mode != CameraMode.NIGHT && ui.availability[CameraMode.NIGHT]?.available == true
                     com.s25studio.engine.director.QuickFix.ZOOM_1X -> cam.zoomRatio > 1.2f || cam.zoomRatio < 0.9f
@@ -261,9 +261,12 @@ fun CameraScreen(
                     com.s25studio.engine.director.QuickFix.HDR_MODE -> ui.mode != CameraMode.HDR && ui.availability[CameraMode.HDR]?.available == true
                     com.s25studio.engine.director.QuickFix.MATCH_LIGHT, com.s25studio.engine.director.QuickFix.EXPOSE_MOON,
                     com.s25studio.engine.director.QuickFix.EV_UP, com.s25studio.engine.director.QuickFix.EV_DOWN -> true
+                    com.s25studio.engine.director.QuickFix.SWITCH_MODE -> m != null && m != ui.mode && ui.availability[m]?.available == true
                 }
-                val tip = if (warn == null) rep.expert.firstOrNull { usable(it.action) || it.action == null } else null
-                val tipAction = tip?.action?.takeIf { usable(it) }
+                // A tip whose one-tap fix can't run here (that mode is unavailable, already at 3x) is skipped,
+                // unless it is advice without a button.
+                val tip = if (warn == null) rep.expert.firstOrNull { it.action == null || usable(it.action, it.mode) } else null
+                val tipAction = tip?.action?.takeIf { usable(it, tip.mode) }
                 // One card size and place in every state (suggestion, warning, unsure): full width, fixed height,
                 // text on the left, the optional fix button on the right.
                 Row(Modifier.fillMaxWidth().widthIn(max = 560.dp).height(64.dp).clip(RoundedCornerShape(t.cornerLarge))
@@ -285,7 +288,7 @@ fun CameraScreen(
                     val fix = warn?.action?.takeIf { usable(it) } ?: tipAction
                     if (fix != null) {
                         Spacer(Modifier.width(8.dp))
-                        Pill(fix.label, true, {
+                        Pill(if (fix == com.s25studio.engine.director.QuickFix.SWITCH_MODE) tip?.mode?.title ?: fix.label else fix.label, true, {
                             when (fix) {
                                 com.s25studio.engine.director.QuickFix.NIGHT_MODE -> vm.setMode(CameraMode.NIGHT, owner, previewView.surfaceProvider)
                                 com.s25studio.engine.director.QuickFix.ZOOM_1X -> vm.setZoom(1f)
@@ -296,6 +299,7 @@ fun CameraScreen(
                                 com.s25studio.engine.director.QuickFix.HDR_MODE -> vm.setMode(CameraMode.HDR, owner, previewView.surfaceProvider)
                                 com.s25studio.engine.director.QuickFix.EV_UP -> vm.nudgeEv(0.7f)
                                 com.s25studio.engine.director.QuickFix.EV_DOWN -> vm.nudgeEv(-0.7f)
+                                com.s25studio.engine.director.QuickFix.SWITCH_MODE -> tip?.mode?.let { vm.setMode(it, owner, previewView.surfaceProvider) }
                             }
                             if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }, sub = warn?.fix ?: tip?.why ?: fix.label)

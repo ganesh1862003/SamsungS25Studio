@@ -1,5 +1,6 @@
 package com.s25studio.engine.director
 
+import com.s25studio.core.model.CameraMode
 import com.s25studio.core.model.CaptureSettings
 import com.s25studio.core.model.EnvironmentProfile
 import com.s25studio.core.model.LightingProfile
@@ -8,7 +9,11 @@ import com.s25studio.core.model.SubjectType
 import kotlin.math.abs
 
 /** One piece of photographer's advice for the frame as it is now, most useful first. */
-data class ExpertTip(val message: String, val why: String, val action: QuickFix? = null, val priority: Int = 50)
+data class ExpertTip(
+    val message: String, val why: String, val action: QuickFix? = null, val priority: Int = 50,
+    /** The mode a [QuickFix.SWITCH_MODE] tip switches to. */
+    val mode: CameraMode? = null,
+)
 
 /**
  * What an experienced photographer would say looking at this frame. Every tip is triggered by
@@ -20,11 +25,15 @@ data class ExpertTip(val message: String, val why: String, val action: QuickFix?
  * sun in view; a bright sky over dark ground; snow, sand and other bright scenes that fool the
  * meter; dark scenes that fool it the other way; faces stretched at the ultra-wide's edges;
  * portraits taken too wide; people in low light; subjects too small in the frame.
+ *
+ * Setup tips follow published pro settings translated to the S25 (docs/PRO_SETTINGS.md): moving
+ * subjects (1/500-1/3200 s, burst), food (45 degree angle), stage (meter for the lit performer),
+ * tripod scenes (fireworks, light trails, water, stars), groups, too-close focus and documents.
  */
 object ExpertAdvisor {
     fun advise(
         obs: SceneObservation, subject: SubjectType, lighting: LightingProfile, env: EnvironmentProfile,
-        ev: Double?, current: CaptureSettings,
+        ev: Double?, current: CaptureSettings, subjectSpeed: Float = 0f, currentMode: CameraMode? = null,
     ): List<ExpertTip> {
         val st = obs.stats ?: return emptyList()
         val tips = mutableListOf<ExpertTip>()
@@ -88,6 +97,85 @@ object ExpertAdvisor {
             tips += ExpertTip("Your subject is small and central: zoom in (3x is optical) to fill the frame.",
                 "The main object covers %.1f%% of the frame.".format(main.area * 100), QuickFix.ZOOM_3X, 45)
 
-        return tips.sortedByDescending { it.priority }
+        setups(obs, subject, ev, subjectSpeed, tips)
+        return tips.filterNot { it.action == QuickFix.SWITCH_MODE && it.mode == currentMode }.sortedByDescending { it.priority }
+    }
+
+    private val moving = setOf(SubjectType.PERSON, SubjectType.GROUP, SubjectType.PET, SubjectType.ANIMAL, SubjectType.BIRD, SubjectType.SPORT, SubjectType.VEHICLE)
+
+    private fun setups(obs: SceneObservation, subject: SubjectType, ev: Double?, speed: Float, tips: MutableList<ExpertTip>) {
+        val st = obs.stats ?: return
+        val m = obs.motion
+        val still = m?.onTripod == true
+        val shake = m?.angularVelocity ?: 0f
+        val tilt = m?.let { abs(it.pitchDegrees) }
+        val faces = obs.faces
+
+        // Moving subject: pros freeze running animals at 1/2000 s, tennis at 1/3200 s, dogs at 1/500 s or faster.
+        val sceneMotion = st.frameDifference - shake * 0.02f
+        if (subject in moving && (speed > 0.15f || sceneMotion > 0.05f)) {
+            val bird = subject == SubjectType.BIRD
+            tips += ExpertTip(
+                if (bird) "The bird is moving: Birds mode uses a very fast shutter and a burst, so one frame is sharp."
+                else "Your subject is moving: Sports mode uses 1/1000 s or faster and a burst, so one frame is sharp.",
+                if (speed > 0.15f) "The subject crosses %.0f%% of the frame per second.".format(speed * 100) else "%.0f%% of the frame changes between views.".format(sceneMotion * 100),
+                QuickFix.SWITCH_MODE, 74, if (bird) CameraMode.BIRDS else CameraMode.SPORTS)
+        }
+
+        // Groups: several frames give a better chance that nobody blinks.
+        if (faces.size >= 3)
+            tips += ExpertTip("Group of ${faces.size}: take a burst, so at least one frame has everyone's eyes open.",
+                "${faces.size} faces in view.", QuickFix.SWITCH_MODE, 52, CameraMode.BURST)
+
+        // Food: 45 degrees is how we see a dish at the table; overhead suits flat dishes (Verdinelli, Nikon).
+        if (subject == SubjectType.FOOD || subject == SubjectType.DRINK) {
+            if (tilt != null && tilt < 20f)
+                tips += ExpertTip("Tilt down to about 45 degrees: that's how we see food at the table, showing its top and side. Side light from a window adds texture.",
+                    "The phone is level (%.0f degrees down).".format(tilt), QuickFix.SWITCH_MODE, 58, CameraMode.FOOD)
+            else if (tilt != null && tilt > 70f && subject == SubjectType.DRINK)
+                tips += ExpertTip("Drinks look best from the side, not from above: lower the phone to glass height.",
+                    "The phone points straight down (%.0f degrees).".format(tilt), null, 58)
+            else tips += ExpertTip("Food mode keeps colour natural and focus on the dish. Avoid ceiling light straight above: it casts hard shadows.",
+                "A dish is in view.", QuickFix.SWITCH_MODE, 46, CameraMode.FOOD)
+        }
+
+        // Stage or concert: a lit performer in a dark room. Meter for the light on them (Kamiiisaka: 1/250 s).
+        if ((subject == SubjectType.EVENT || faces.isNotEmpty() || subject == SubjectType.PERSON) && st.p50 < 0.2f && st.surroundToCenterRatio < 0.35f && (ev ?: 10.0) < 7.0)
+            tips += ExpertTip("Stage lighting: expose for the lit performer (-0.7 EV) so faces don't burn out; the dark room stays dark.",
+                "The centre is %.0fx brighter than its surroundings.".format(1f / st.surroundToCenterRatio.coerceAtLeast(0.01f)), QuickFix.EV_DOWN, 70)
+
+        // Tripod setups: only offered when the phone is resting still (all of them need it on the S25).
+        val dark = (ev ?: 10.0) < 5.0
+        val noMoon = st.brightSpotX < 0f
+        if (subject == SubjectType.FIREWORKS) tips += if (still)
+            ExpertTip("Phone is steady: Long Exposure adds up about 5 s of bursts, the way pros shoot fireworks.",
+                "Fireworks in view and the phone is still.", QuickFix.SWITCH_MODE, 82, CameraMode.LONG_EXPOSURE)
+        else ExpertTip("Fireworks need the phone resting still: prop it on something, then use Long Exposure.",
+            "Fireworks in view, but the phone is moving.", null, 60)
+        if (subject == SubjectType.NIGHT_SKY && noMoon && dark) tips += if (still)
+            ExpertTip("Phone is steady in a dark sky: Astrophotography stacks frames to bring out stars.",
+                "Night sky, no moon in view, and the phone is still.", QuickFix.SWITCH_MODE, 80, CameraMode.ASTRO)
+        else ExpertTip("Stars need the phone resting still for several seconds: use a tripod or prop it up, then Astrophotography.",
+            "Night sky, but the phone is moving.", null, 58)
+        if (still) {
+            val water = subject == SubjectType.WATER || (obs.regions?.water ?: 0f) >= 0.12f
+            if (water) tips += ExpertTip("Phone is steady: Long Exposure turns moving water silky (pros use 1-15 s).",
+                "Water in view and the phone is still.", QuickFix.SWITCH_MODE, 66, CameraMode.LONG_EXPOSURE)
+            else if (dark && (subject == SubjectType.CITYSCAPE || subject == SubjectType.STREET))
+                tips += ExpertTip("Phone is steady at night: Long Exposure draws car lights as trails. Night mode keeps the city sharp instead.",
+                    "Night street or city, phone still.", QuickFix.SWITCH_MODE, 64, CameraMode.LONG_EXPOSURE)
+        }
+
+        // Too close to focus: the lens reports its closest focus; at it, the subject is probably nearer.
+        val lens = obs.activeLens
+        val fd = obs.sensor.focusDistanceDiopters
+        if (lens != null && fd != null && lens.minFocusDistanceDiopters > 0f && fd >= lens.minFocusDistanceDiopters * 0.95f && obs.zoomRatio < 1.5f)
+            tips += ExpertTip("Too close to focus: this lens focuses from about %.0f cm. Step back a little and use 2x.".format(100f / lens.minFocusDistanceDiopters),
+                "Focus is at its closest setting.", QuickFix.ZOOM_2X, 76)
+
+        // Documents: the phone parallel to the page keeps lines straight.
+        if (subject == SubjectType.TEXT_DOCUMENT && tilt != null && tilt in 15f..70f)
+            tips += ExpertTip("Hold the phone flat over the page (or square to it) so the text isn't skewed, and keep your shadow off it.",
+                "The phone is tilted %.0f degrees.".format(tilt), null, 56)
     }
 }

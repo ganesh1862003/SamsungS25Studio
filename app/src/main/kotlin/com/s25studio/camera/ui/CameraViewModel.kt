@@ -704,7 +704,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             // Regions older than 10 s may describe a different view.
             regions = lastRegions?.takeIf { System.currentTimeMillis() - it.timestampMs < 10_000 },
         )
-        val report = runCatching { director.analyze(obs, _ui.value.settings, _ui.value.locks) }.getOrNull() ?: return
+        val report = runCatching { director.analyze(obs, _ui.value.settings, _ui.value.locks, _ui.value.mode) }.getOrNull() ?: return
         // What the on-device models actually saw, recorded with each photo so a wrong scene can be traced.
         lastSeen = (obs.labels.sortedByDescending { it.confidence }.take(8).map { (if (it.source.startsWith("EfficientNet")) it.source.substringAfter(": ") else it.text) + " ${(it.confidence * 100).toInt()}%" } +
             obs.faces.size.takeIf { it > 0 }?.let { listOf("$it face(s)") }.orEmpty() +
@@ -815,7 +815,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 if (st.flash) "flash on" else null,
             ).joinToString(" · "),
         )
-        return CaptureMeta(ui.mode, ui.preset?.id, lines.joinToString("\n"), appSettings.stripLocation, appSettings.keepOriginals, st.jpegQuality, png = appSettings.capturePng)
+        return CaptureMeta(ui.mode, ui.preset?.id, lines.joinToString("\n"), appSettings.stripLocation, appSettings.keepOriginals, st.jpegQuality, png = appSettings.capturePng, meteredEv100 = lastMeteredEv)
     }
 
     private fun panorama() {

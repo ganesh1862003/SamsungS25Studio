@@ -158,7 +158,7 @@ object PresetLibrary {
             CapturePolicy(maxIso = 100, evBias = -0.3f), LookId.VIB, colour = n.copy(hsl = mapOf(HueBand.AQUA to HslAdjust(saturation = 0.15f))),
             out = social, desc = "Turquoise water and bright sand without clipping."),
         preset("landscape.seascape", "Silky Seascape", PresetCategory.TRAVEL_LANDSCAPE, SubjectType.WATER, LightingProfile.BLUE_HOUR, EnvironmentProfile.OUTDOOR, CameraMode.LONG_EXPOSURE, wide,
-            CapturePolicy(minShutterS = 1.0, maxIso = 100, tripod = true, drive = DriveMode.LONG_EXPOSURE_STACK, focus = FocusStrategy.Infinity),
+            CapturePolicy(minShutterS = 4.0, maxIso = 100, tripod = true, drive = DriveMode.LONG_EXPOSURE_STACK, focus = FocusStrategy.Infinity),
             LookId.CIN, 0.6f, req = setOf(Requirement.MANUAL_SENSOR), out = hq, desc = "Long exposure water (native or frame-averaged)."),
 
         // ---------------- 7. Wildlife & Nature ----------------
@@ -172,7 +172,7 @@ object PresetLibrary {
             CapturePolicy(maxShutterS = 1.0 / 500, maxIso = 1600, focus = FocusStrategy.Single, metering = MeteringMode.SPOT),
             LookId.VIB, 0.6f, out = hq, desc = "Feather detail, spot-metered."),
         preset("wildlife.pets", "Pets", PresetCategory.WILDLIFE, SubjectType.PET, LightingProfile.INDOOR_WARM, EnvironmentProfile.INDOOR, CameraMode.PORTRAIT, normal,
-            CapturePolicy(maxShutterS = 1.0 / 250, maxIso = 3200, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
+            CapturePolicy(maxShutterS = 1.0 / 500, maxIso = 3200, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
             LookId.NAT, out = social, desc = "Fast enough for wagging tails, eye-level framing."),
         preset("nature.flowers", "Flowers & Gardens", PresetCategory.WILDLIFE, SubjectType.PLANT, LightingProfile.OVERCAST, EnvironmentProfile.OUTDOOR, CameraMode.MACRO, normal,
             CapturePolicy(maxShutterS = 1.0 / 250, maxIso = 400, focus = FocusStrategy.Single), LookId.VIB, 0.7f,
@@ -183,7 +183,7 @@ object PresetLibrary {
             CapturePolicy(maxShutterS = 1.0 / 1000, maxIso = 3200, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
             LookId.VIB, 0.7f, out = social, desc = "Freeze the peak moment."),
         preset("sports.indoor", "Indoor Court", PresetCategory.SPORTS, SubjectType.SPORT, LightingProfile.INDOOR_COOL, EnvironmentProfile.INDOOR, CameraMode.SPORTS, normal,
-            CapturePolicy(maxShutterS = 1.0 / 500, maxIso = 6400, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
+            CapturePolicy(maxShutterS = 1.0 / 800, maxIso = 6400, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
             LookId.NAT, dev = Development(detail = Detail(noiseReduction = 0.35f)), out = hq, desc = "High ISO accepted for sharp action."),
         preset("sports.panning", "Motion Panning", PresetCategory.SPORTS, SubjectType.VEHICLE, LightingProfile.OVERCAST, EnvironmentProfile.OUTDOOR, CameraMode.SPORTS, normal,
             CapturePolicy(minShutterS = 1.0 / 30, maxShutterS = 1.0 / 15, maxIso = 100, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
@@ -246,7 +246,7 @@ object PresetLibrary {
             CapturePolicy(maxIso = 800, tripod = true, drive = DriveMode.INTERVAL, focus = FocusStrategy.Infinity),
             LookId.CIN, 0.5f, req = setOf(Requirement.MANUAL_SENSOR), out = hq, desc = "Interval frames merged with Lighten blending."),
         preset("night.fireworks", "Fireworks", PresetCategory.NIGHT_ASTRO, SubjectType.FIREWORKS, LightingProfile.NIGHT, EnvironmentProfile.OUTDOOR, CameraMode.LONG_EXPOSURE, wide,
-            CapturePolicy(minShutterS = 1.0, maxIso = 100, tripod = true, focus = FocusStrategy.Infinity, drive = DriveMode.LONG_EXPOSURE_STACK),
+            CapturePolicy(minShutterS = 5.0, maxIso = 100, tripod = true, focus = FocusStrategy.Infinity, drive = DriveMode.LONG_EXPOSURE_STACK),
             LookId.VIB, 0.6f, out = social, desc = "Light trails with dark skies."),
 
         // ---------------- 12. Macro & Creative ----------------

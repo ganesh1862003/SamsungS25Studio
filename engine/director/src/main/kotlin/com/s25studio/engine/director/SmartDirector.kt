@@ -34,7 +34,9 @@ data class Recommendation(
 
 /** One-tap fix the viewfinder can offer next to a warning. */
 enum class QuickFix(val label: String) { NIGHT_MODE("Night mode"), ZOOM_1X("Use 1x"), MATCH_LIGHT("Match light"), EXPOSE_MOON("Expose moon"),
-    ZOOM_2X("Use 2x"), ZOOM_3X("Use 3x"), HDR_MODE("HDR"), EV_UP("+0.7 EV"), EV_DOWN("-0.7 EV") }
+    ZOOM_2X("Use 2x"), ZOOM_3X("Use 3x"), HDR_MODE("HDR"), EV_UP("+0.7 EV"), EV_DOWN("-0.7 EV"),
+    /** Switch to the tip's [ExpertTip.mode]. */
+    SWITCH_MODE("Switch mode") }
 
 data class Warning(val severity: Severity, val message: String, val fix: String?, val action: QuickFix? = null)
 
@@ -93,7 +95,7 @@ class SmartDirector(
         candidateCount = 0; subjectEma.clear(); lastObjectCenters = emptyMap()
     }
 
-    fun analyze(obs: SceneObservation, current: CaptureSettings, locks: ManualLocks): DirectorReport {
+    fun analyze(obs: SceneObservation, current: CaptureSettings, locks: ManualLocks, currentMode: CameraMode? = null): DirectorReport {
         val rawSubject = SceneClassifier.subject(obs)
         val env = SceneClassifier.environment(obs)
         val rawLighting = SceneClassifier.lighting(obs, env.value)
@@ -226,7 +228,7 @@ class SmartDirector(
         val (proposed, skipped) = resolved?.let { applyLocks(it.capture, current, locks) } ?: (null to emptyList())
 
         lastTs = obs.timestampMs
-        val expert = runCatching { ExpertAdvisor.advise(obs, subject.value, lighting.value, env.value, ev, current) }.getOrDefault(emptyList())
+        val expert = runCatching { ExpertAdvisor.advise(obs, subject.value, lighting.value, env.value, ev, current, subjectSpeed, currentMode) }.getOrDefault(emptyList())
             // The manual-exposure moon warning above already offers the same fix.
             .filterNot { t -> warnings.any { it.action != null && it.action == t.action } }
         return DirectorReport(obs.timestampMs, subject, lighting, env, ev, preset, resolved, recs, warnings, tips, proposed, skipped, changed, conf, expert)

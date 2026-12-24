@@ -43,6 +43,8 @@ data class CaptureMeta(
     val jpegQuality: Int,
     /** Settings > Save as PNG: lossless output (photos with a look applied; untouched files stay as shot). */
     val png: Boolean = false,
+    /** Scene brightness metered from the live view (EV100), the reference for built long exposures. */
+    val meteredEv100: Double? = null,
 )
 
 sealed interface CaptureProgress {
@@ -222,7 +224,7 @@ class CapturePipeline(
         } else camera.lockAutoExposure(true)
         try {
             for (i in 0 until n) {
-                progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Night stack"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN -> "Light trails" }))
+                progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Night stack"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN, Stacker.Mode.TRAILS -> "Light trails" }))
                 val f = File(media.tempDir(), "stack_$i.jpg")
                 camera.captureJpegToFile(f)
                 val bytes = f.readBytes(); f.delete()
@@ -301,12 +303,21 @@ class CapturePipeline(
             return out.copy(message = "Simulated long exposure by averaging ${s.stackFrames.coerceAtLeast(8)} auto-exposed frames")
         }
         val r = camera.state.value.readout
-        val plan = LongExposurePlanner.plan(requested, maxHw, s.iso ?: r.iso, if (s.iso != null) s.shutterNs else r.exposureNs, lens.isoRange)
-        val out = stack(s.copy(stackFrames = plan.frames), lens, meta, progress, Stacker.Mode.LONG_EXPOSURE,
+        // Reference exposure: the metered scene (ISO 100 and the time that suits this aperture). A preset's
+        // ISO may already sit at the sensor floor for the long time, which would hide how bright it is.
+        val n = (lens.apertures.firstOrNull() ?: 1.8f).toDouble()
+        val refT = meta.meteredEv100?.let { (n * n / Math.pow(2.0, it) * 1e9).toLong() }
+        val plan = if (refT != null) LongExposurePlanner.plan(requested, maxHw, 100, refT, lens.isoRange, lens.exposureTimeRangeNs?.lower ?: 1L)
+            else LongExposurePlanner.plan(requested, maxHw, s.iso ?: r.iso, if (s.iso != null) s.shutterNs else r.exposureNs, lens.isoRange, lens.exposureTimeRangeNs?.lower ?: 1L)
+        // Fireworks and night traffic: lights must add up into bright lines, not average away.
+        val dark = meta.meteredEv100?.let { it < 6.0 } ?: false
+        val trails = meta.presetId == "night.fireworks" || dark
+        val out = stack(s.copy(stackFrames = plan.frames), lens, meta, progress, if (trails) Stacker.Mode.TRAILS else Stacker.Mode.LONG_EXPOSURE,
             frameExposure = plan.iso?.let { it to plan.perFrameNs })
-        val nd = if (plan.overexposureEv >= 1f) " Scene is %.0f stops too bright for this at base ISO: use an ND filter or a shorter time.".format(plan.overexposureEv) else ""
-        return out.copy(message = "Simulated ${ShutterFormat.format(requested)}: ${plan.frames} x ${ShutterFormat.format(plan.perFrameNs)} frames averaged " +
-            "(sensor limit ${ShutterFormat.format(maxHw)}).$nd")
+        val shortFrames = if (plan.perFrameNs < maxHw) " Bright scene: frames kept short for a correct exposure, motion blurred across them (no ND filter needed)." else ""
+        val nd = if (plan.overexposureEv >= 1f) " Still %.0f stops too bright even at the fastest shutter.".format(plan.overexposureEv) else ""
+        return out.copy(message = "Built ${ShutterFormat.format(requested)}: ${plan.frames} x ${ShutterFormat.format(plan.perFrameNs)} frames " +
+            (if (trails) "with light trails added up" else "averaged") + " (sensor limit ${ShutterFormat.format(maxHw)}).$shortFrames$nd")
     }
 
     private suspend fun interval(s: CaptureSettings, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {

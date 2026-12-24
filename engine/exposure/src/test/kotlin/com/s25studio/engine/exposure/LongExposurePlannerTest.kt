@@ -27,11 +27,14 @@ class LongExposurePlannerTest {
         assertEquals(LongExposurePlanner.MAX_FRAMES, p.frames)
     }
 
-    @Test fun brightSceneReportsNeedForNdFilter() {
-        // Daylight: AE wants ISO 25 at 1/2000 s. At 1/7 s that is ~8 stops too bright.
-        val p = LongExposurePlanner.plan(2 * s, s25Max, 25, s / 2000, s25Iso)
+    @Test fun brightSceneUsesShortCorrectFramesInsteadOfClipping() {
+        // Daylight waterfall: AE wants ISO 25 at 1/2000 s. At 1/7 s every frame would be ~8 stops
+        // over (pros use a 6-stop ND here). Frames are kept at a correct 1/2000 s instead.
+        val p = LongExposurePlanner.plan(2 * s, s25Max, 25, s / 2000, s25Iso, minSensorNs = s / 43858)
         assertEquals(25, p.iso)
-        assertEquals(8.2f, p.overexposureEv, 0.2f)
+        assertEquals(s / 2000.0, p.perFrameNs.toDouble(), s / 2000.0 * 0.05)
+        assertEquals(0f, p.overexposureEv, 0.05f)
+        assertEquals(15, p.frames)
     }
 
     @Test fun shortRequestIsNative() {

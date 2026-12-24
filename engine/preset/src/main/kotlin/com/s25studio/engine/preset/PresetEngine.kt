@@ -147,9 +147,12 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
                 if (shutter!! < minNs) {
                     // Deliberate blur: lengthen shutter and drop ISO to compensate.
                     val factor = minNs.toDouble() / shutter!!
-                    shutter = lens.exposureTimeRangeNs?.clamp(minNs) ?: minNs
+                    // A built long exposure keeps the full time (the capture adds up frames); a single
+                    // frame can only go to the sensor's limit.
+                    val stacked = policy.drive == DriveMode.LONG_EXPOSURE_STACK
+                    shutter = if (stacked) minNs else lens.exposureTimeRangeNs?.clamp(minNs) ?: minNs
                     iso = lens.isoRange?.clamp((iso!! / factor).toInt()) ?: iso
-                    if (iso == lens.isoRange?.lower && factor > 1.5) notes += "Scene too bright for ${com.s25studio.core.model.ShutterFormat.format(minNs)} at base ISO; expect some overexposure (no ND filter)."
+                    if (!stacked && iso == lens.isoRange?.lower && factor > 1.5) notes += "Scene too bright for ${com.s25studio.core.model.ShutterFormat.format(minNs)} at base ISO; expect some overexposure (no ND filter)."
                 }
             }
             if (iso != null && sol.underexposureEv > 0.5) notes += "Light is limited: about %.1f EV under target at ISO %d. Consider Night mode or a support.".format(sol.underexposureEv, sol.iso)

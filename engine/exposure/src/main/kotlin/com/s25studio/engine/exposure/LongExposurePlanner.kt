@@ -12,8 +12,13 @@ import kotlin.math.max
  * allows, with ISO lowered so each frame keeps the metered brightness.
  *
  * Honest limits: frames are captured one after another, so there are short gaps between them
- * (moving lights can look dotted), and if the scene is too bright for the longest shutter even
- * at base ISO, frames are clipped unless an ND filter is used ([overexposureEv] > 0).
+ * (moving lights can look dotted).
+ *
+ * In bright light (a waterfall in daylight) the longest shutter would blow every frame out even at
+ * base ISO; pros use an ND filter there. Instead, each frame gets a shorter, correct exposure and
+ * the frames are still spread over the time it takes to capture them, so moving water still
+ * averages into a silky blur. [overexposureEv] stays above 0 only if even the sensor's shortest
+ * shutter is too long.
  */
 data class LongExposurePlan(
     val frames: Int,
@@ -30,7 +35,7 @@ object LongExposurePlanner {
     const val MAX_FRAMES = 32
     const val MIN_FRAMES = 4
 
-    fun plan(requestedNs: Long, maxSensorNs: Long, aeIso: Int?, aeShutterNs: Long?, isoRange: IntRangeS?): LongExposurePlan {
+    fun plan(requestedNs: Long, maxSensorNs: Long, aeIso: Int?, aeShutterNs: Long?, isoRange: IntRangeS?, minSensorNs: Long = 1L): LongExposurePlan {
         require(requestedNs > 0 && maxSensorNs > 0)
         if (requestedNs <= maxSensorNs) {
             return LongExposurePlan(1, requestedNs, aeIso?.let { iso -> scaledIso(iso, aeShutterNs, requestedNs, isoRange).first }, requestedNs,
@@ -38,6 +43,12 @@ object LongExposurePlanner {
         }
         val frames = ceil(requestedNs.toDouble() / maxSensorNs).toInt().coerceIn(MIN_FRAMES, MAX_FRAMES)
         val (iso, over) = if (aeIso != null && aeShutterNs != null) scaledIso(aeIso, aeShutterNs, maxSensorNs, isoRange) else null to 0f
+        if (iso != null && over > 0f) {
+            // Too bright at base ISO: shorten each frame to a correct exposure instead of clipping it.
+            val per = maxOf(minSensorNs, (maxSensorNs / Math.pow(2.0, over.toDouble())).toLong())
+            val left = (ln(maxSensorNs.toDouble() / Math.pow(2.0, over.toDouble()) / per) / ln(2.0)).toFloat().coerceAtLeast(0f)
+            return LongExposurePlan(frames, per, iso, frames * per, left, native = false)
+        }
         return LongExposurePlan(frames, maxSensorNs, iso, frames * maxSensorNs, over, native = false)
     }
 

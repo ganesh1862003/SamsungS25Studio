@@ -1,3 +1,21 @@
+# S25 Camera Studio 0.9.0-preview.33
+
+Built from an analysis of award-winning and pro photos with published settings (Audubon, Wildlife Photographer of the Year, Astronomy Photographer of the Year, Canon, Nikon), translated to the S25's lenses and limits. The photos and their settings are listed in docs/PRO_SETTINGS.md, and the app is now tested against them.
+
+- Fixed: fireworks and light trails came out faint. Built long exposures averaged the frames, so a burst seen in one frame of 20 kept 1/20 of its brightness. Now the scene is averaged (clean) and moving lights add up into bright lines, as in a real long exposure. Used for fireworks and for any long exposure in the dark.
+- Fixed: a long exposure in daylight (a waterfall) would be white. Every frame was kept at the 1/4 s maximum, several stops too bright even at base ISO, where pros use an ND filter. Frames are now short and correctly exposed, and still spread over several seconds, so water still turns silky.
+- Fixed: the Fireworks and Silky Seascape presets were cut to a single 1/4 s frame. They now build 5 s (the median of 922 published fireworks photos) and 4 s.
+- Pets preset freezes at 1/500 s (Nikon's minimum for running dogs, was 1/250 s). Indoor sports at 1/800 s (a published netball shot, was 1/500 s).
+- New setup tips in Auto, each with a one-tap mode where it helps:
+  - Moving subject: Sports mode (Birds mode for a bird).
+  - Food: tilt to about 45 degrees; drinks from the side; Food mode.
+  - Stage or concert: expose for the lit performer (-0.7 EV).
+  - Phone resting still: Long Exposure for fireworks, moving water and night traffic trails; Astrophotography for a dark sky without the moon. Handheld, it says these need the phone resting still.
+  - Groups of 3 or more: Burst, so someone's eyes are open in at least one frame.
+  - Too close to focus: step back and use 2x (the main lens focuses from about 10 cm).
+  - Documents: hold the phone flat over the page.
+- What the S25 can't do is stated in the analysis: no true macro, no long-lens reach (67 mm), no optical background blur, and built exposures top out at about 8 s.
+
 # S25 Camera Studio 0.9.0-preview.32
 
 - Fixed: in Pro Manual, a moon shot was called "about 3 stops too dark" with a Match light button. The meter averaged the dark sky, so following it would have blown out the moon even more. Now a small blown-out light in a dark frame gets "The moon is blown out" with an **Expose moon** button. It sets base ISO and a fast shutter for a sunlit moon (the "Looney 11" rule, one stop brighter), worked out from this lens's aperture.
