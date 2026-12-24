@@ -15,6 +15,8 @@ enum class ToolGroup(val label: String) { LOOKS("Looks"), ADJUST("Adjust"), FIX(
 /** Every editor tool, in the order it is shown inside its group. */
 enum class EditorTool(val label: String, val group: ToolGroup, val description: String) {
     LOOK("Looks", ToolGroup.LOOKS, "Signature and film looks, your saved looks and imported LUTs"),
+    ENHANCE("Enhance", ToolGroup.ADJUST, "One-tap Enhance, Golden Hour, Foliage and face-safe Structure"),
+    PORTRAIT("Portrait", ToolGroup.ADJUST, "Skin smoothing, shine removal and face light (finds skin by colour)"),
     LIGHT("Light", ToolGroup.ADJUST, "Exposure, contrast, highlights and shadows"),
     COLOUR("Colour", ToolGroup.ADJUST, "White balance, vibrance and saturation"),
     CURVE("Curve", ToolGroup.ADJUST, "Tone curve with one-tap shapes"),
@@ -33,7 +35,7 @@ enum class EditorTool(val label: String, val group: ToolGroup, val description: 
     companion object {
         fun inGroup(g: ToolGroup) = entries.filter { it.group == g }
         /** Shown on the Faves row before the user has any history. */
-        val DEFAULT_FAVES = listOf(LOOK, LIGHT, COLOUR, CROP, DETAIL)
+        val DEFAULT_FAVES = listOf(ENHANCE, LOOK, LIGHT, COLOUR, CROP)
     }
 }
 
@@ -91,7 +93,7 @@ enum class ApplyTarget(val label: String, val maskName: String?) {
 
 /** One entry in the edit history list: a part of the recipe that differs from "no edit". */
 enum class RecipeStep(val label: String, val tool: EditorTool) {
-    LOOK("Look", EditorTool.LOOK), LUT("LUT", EditorTool.LOOK), LIGHT("Light", EditorTool.LIGHT), COLOUR("Colour", EditorTool.COLOUR),
+    ENHANCE("Enhance", EditorTool.ENHANCE), PORTRAIT("Portrait", EditorTool.PORTRAIT), LOOK("Look", EditorTool.LOOK), LUT("LUT", EditorTool.LOOK), LIGHT("Light", EditorTool.LIGHT), COLOUR("Colour", EditorTool.COLOUR),
     CURVE("Curve", EditorTool.CURVE), HSL("HSL", EditorTool.HSL), GRADING("Grading", EditorTool.GRADING),
     SUBJECT_EDITS("Subject, background or sky edits", EditorTool.LIGHT), DETAIL("Detail", EditorTool.DETAIL),
     CROP("Crop & rotate", EditorTool.CROP), HEAL("Heal", EditorTool.HEAL), LENS_BLUR("Lens blur", EditorTool.LENS_BLUR),
@@ -104,6 +106,8 @@ enum class RecipeStep(val label: String, val tool: EditorTool) {
         /** The steps present in [r], in the order the renderer applies them. */
         fun of(r: EditRecipe): List<RecipeStep> = buildList {
             val g = r.grade
+            if (!r.enhance.isNeutral) add(ENHANCE)
+            if (!r.portrait.isNeutral) add(PORTRAIT)
             if (r.look != LookId.NONE) add(LOOK)
             if (r.lut != null) add(LUT)
             if (g.exposureEv != 0f || g.contrast != 0f || g.highlights != 0f || g.shadows != 0f || g.whites != 0f || g.blacks != 0f ||
@@ -128,6 +132,8 @@ enum class RecipeStep(val label: String, val tool: EditorTool) {
         fun remove(r: EditRecipe, s: RecipeStep): EditRecipe {
             val g = r.grade
             return when (s) {
+                ENHANCE -> r.copy(enhance = EnhanceSettings())
+                PORTRAIT -> r.copy(portrait = PortraitSettings())
                 LOOK -> r.copy(look = LookId.NONE, lookIntensity = 1f)
                 LUT -> r.copy(lut = null)
                 LIGHT -> r.copy(grade = g.copy(exposureEv = 0f, contrast = 0f, highlights = 0f, shadows = 0f, whites = 0f, blacks = 0f,

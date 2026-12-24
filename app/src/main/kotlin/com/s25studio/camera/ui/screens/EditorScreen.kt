@@ -180,7 +180,7 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
                     }
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         ToolHeader(tool, pinned = tool in ui.pinned, onPin = { vm.togglePin(tool) },
-                            onAuto = when (tool) { EditorTool.LIGHT -> ({ vm.autoLight(target) }); EditorTool.COLOUR -> ({ vm.autoColour(target) }); else -> null })
+                            onAuto = when (tool) { EditorTool.ENHANCE -> ({ vm.edit { it.copy(enhance = it.enhance.copy(accent = 0.6f)) } }); EditorTool.LIGHT -> ({ vm.autoLight(target) }); EditorTool.COLOUR -> ({ vm.autoColour(target) }); else -> null })
                         if (tool in TARGETED_TOOLS) ApplyToRow(target, ui.subjectMaskReady, ui.segmenting) { t -> target = t; if (t.needsPersonMask) vm.segmentSubject() }
                         if (swipe != null) Text("Tip: swipe left or right on the photo to change ${swipe.label}; up or down to pick another slider.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

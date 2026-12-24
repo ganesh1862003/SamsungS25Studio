@@ -1,3 +1,15 @@
+# S25 Camera Studio 0.9.0-preview.26
+
+- Every button checked for a purpose:
+  - Focus "Track" now follows the main subject (the largest face, else the largest detected object), moving focus and exposure with it. Before, it behaved exactly like AF-C.
+  - Settings › Telephoto: once the phone is seen ignoring the direct telephoto request (the S25 does), the switch is turned off and shown as unavailable with the reason, instead of a switch that does nothing.
+  - Preset tags are shown as labels, not as chips that look tappable but did nothing.
+- New editor tools inspired by Luminar, all on the phone with no internet:
+  - Enhance: one-tap Enhance (the Auto button, or the slider) measures the photo and balances light and colour, adds vibrance and skin-safe structure. Plus Golden Hour (warm low-sun light on the brighter areas), Foliage (richer or calmer greens only, skies and skin untouched) and Structure (local contrast that leaves skin alone).
+  - Portrait: Skin smoothing (keeps some texture and the outline of eyes and lips), Shine removal and Face light. Skin is found by colour, so other skin-coloured things can be affected too; each slider starts at 0.
+  - Enhance is on the Faves row by default. Both show in History and can be removed on their own.
+- Not added: generative erase (needs the internet), and depth blur, relighting and sky replacement, which need extra on-device AI models that haven't been chosen or tested yet.
+
 # S25 Camera Studio 0.9.0-preview.25
 
 - Tidier camera screen, following common camera-app layout rules:

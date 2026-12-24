@@ -97,6 +97,17 @@ fun paramsFor(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             if (r.look != LookId.NONE) Param("${r.look.title} strength", 0f..1.5f, percent, { it.lookIntensity }, { x, v -> x.copy(lookIntensity = v) }) else null,
             r.lut?.let { Param("${it.name} strength", 0f..1f, percent, { x -> x.lut?.intensity ?: 0f }, { x, v -> x.copy(lut = x.lut?.copy(intensity = v)) }) },
         )
+        EditorTool.ENHANCE -> listOf(
+            Param("Enhance", 0f..1f, percent, { it.enhance.accent }, { x, v -> x.copy(enhance = x.enhance.copy(accent = v)) }),
+            Param("Golden hour", 0f..1f, percent, { it.enhance.goldenHour }, { x, v -> x.copy(enhance = x.enhance.copy(goldenHour = v)) }),
+            Param("Foliage", -1f..1f, signed, { it.enhance.foliage }, { x, v -> x.copy(enhance = x.enhance.copy(foliage = v)) }),
+            Param("Structure (skin-safe)", -1f..1f, signed, { it.enhance.structure }, { x, v -> x.copy(enhance = x.enhance.copy(structure = v)) }),
+        )
+        EditorTool.PORTRAIT -> listOf(
+            Param("Skin smoothing", 0f..1f, percent, { it.portrait.skinSmoothing }, { x, v -> x.copy(portrait = x.portrait.copy(skinSmoothing = v)) }),
+            Param("Shine removal", 0f..1f, percent, { it.portrait.shineRemoval }, { x, v -> x.copy(portrait = x.portrait.copy(shineRemoval = v)) }),
+            Param("Face light", 0f..1f, percent, { it.portrait.faceLight }, { x, v -> x.copy(portrait = x.portrait.copy(faceLight = v)) }),
+        )
         EditorTool.LIGHT -> listOfNotNull(
             gp("Exposure", -3f..3f, { "%+.2f EV".format(it) }, { it.exposureEv }, { g, v -> g.copy(exposureEv = v) }),
             gp("Contrast", -1f..1f, signed, { it.contrast }, { g, v -> g.copy(contrast = v) }),

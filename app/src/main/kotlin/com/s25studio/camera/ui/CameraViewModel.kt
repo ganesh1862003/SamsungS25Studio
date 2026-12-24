@@ -119,7 +119,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private val analyzer = SceneAnalyzer(
         config = { AssistConfig(appSettings.zebra, appSettings.zebraThreshold, appSettings.focusPeaking, appSettings.smartDirector) },
         onStats = { s, ov -> lastStats = s; _ui.update { it.copy(stats = s, overlay = ov ?: if (appSettings.zebra || appSettings.focusPeaking) it.overlay else null) } },
-        onMl = { r -> lastMl = r; _ui.update { it.copy(mlLatencyMs = r.latencyMs) } },
+        onMl = { r -> lastMl = r; _ui.update { it.copy(mlLatencyMs = r.latencyMs) }; trackSubject(r) },
     )
 
     init {
@@ -200,6 +200,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             }
             if (g.camera.boundPhysicalId != id || cameraState.value.readout.fromPhysicalStream) return@launch
             physicalUnsupported = true
+            // Remember it, so Settings shows the option as unavailable instead of a switch that does nothing.
+            g.settings.update { it.copy(forceTelephoto = false, telephotoIgnored = true) }
             _ui.update { it.copy(message = "This phone ignored the direct telephoto stream; using the camera's own lens choice") }
             if (boundOwner === owner) bindNow(owner, sp, lens, if (_ui.value.selfTest.running) s else _ui.value.settings)
         }
@@ -216,7 +218,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     /** The telephoto (and its zoom) to stream from directly, or null to let the logical camera choose. */
     private fun wantedPhysical(s: CaptureSettings): Pair<LensInfo, Float>? {
-        if (!appSettings.forceTelephoto || physicalUnsupported || _ui.value.facing != LensFacing.BACK) return null
+        if (!appSettings.forceTelephoto || appSettings.telephotoIgnored || physicalUnsupported || _ui.value.facing != LensFacing.BACK) return null
         val base = pickLens(LensFacing.BACK) ?: return null
         val tele = _ui.value.lensOptions.filter { it.optical && it.zoomRatio > 1.5f }.maxByOrNull { it.zoomRatio } ?: return null
         if (s.zoomRatio < tele.zoomRatio - 0.05f) return null
@@ -613,6 +615,27 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     }
 
     @Volatile private var lastSeen: String = ""
+
+    private var lastTrackMs = 0L
+    private var lastTrack: Pair<Float, Float>? = null
+
+    /**
+     * Focus "Track": keeps focus and exposure on the main subject (largest face, else largest detected
+     * object) as it moves. Before, Track behaved exactly like AF-C, a button with no meaning of its own.
+     */
+    private fun trackSubject(r: MlResult) {
+        if (_ui.value.settings.focus != FocusStrategy.SubjectTracking) { lastTrack = null; return }
+        val now = System.currentTimeMillis()
+        if (now - lastTrackMs < 700) return
+        val face = r.faces.maxByOrNull { it.area }
+        val c = face?.let { (it.left + it.right) / 2 to (it.top + it.bottom) / 2 }
+            ?: r.objects.maxByOrNull { (it.right - it.left) * (it.bottom - it.top) }?.let { (it.left + it.right) / 2 to (it.top + it.bottom) / 2 }
+            ?: return
+        val prev = lastTrack
+        if (prev != null && kotlin.math.abs(prev.first - c.first) < 0.05f && kotlin.math.abs(prev.second - c.second) < 0.05f) return
+        lastTrack = c; lastTrackMs = now
+        g.camera.focusAt(c.first, c.second, _ui.value.settings.metering)
+    }
 
     @Volatile private var lastMeteredEv: Double? = null
 

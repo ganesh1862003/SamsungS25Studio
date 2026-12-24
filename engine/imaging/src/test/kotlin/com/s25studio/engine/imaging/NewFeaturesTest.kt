@@ -186,7 +186,7 @@ class NewFeaturesTest {
         assertEquals(EditorTool.DEFAULT_FAVES, Faves.rank(emptyMap(), emptyList()))
         val usage = mapOf(EditorTool.CURVE to 9, EditorTool.HEAL to 3, EditorTool.LIGHT to 3)
         val f = Faves.rank(usage, listOf(EditorTool.LENS_BLUR))
-        assertEquals(listOf(EditorTool.LENS_BLUR, EditorTool.CURVE, EditorTool.LIGHT, EditorTool.HEAL, EditorTool.LOOK), f)
+        assertEquals(listOf(EditorTool.LENS_BLUR, EditorTool.CURVE, EditorTool.LIGHT, EditorTool.HEAL, EditorTool.ENHANCE), f)
         assertEquals(usage, Faves.decode(Faves.encode(usage)))
         assertEquals(listOf(EditorTool.HSL), Faves.decodePinned("HSL,BOGUS"))
         assertTrue(Faves.decode("garbage").isEmpty())

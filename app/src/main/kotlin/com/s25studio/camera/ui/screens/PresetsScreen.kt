@@ -333,7 +333,10 @@ private fun PresetDetailsDialog(p: Preset, onDismiss: () -> Unit) {
                         p.adaptations.forEach { (l, a) -> if (a.advice.isNotBlank()) Text("• ${l.name.lowercase().replace('_', ' ')}: ${a.advice}", style = MaterialTheme.typography.bodySmall) }
                     }
                     if (p.tags.isNotEmpty()) Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        p.tags.forEach { AssistChip(onClick = {}, label = { Text(it) }) }
+                        // Tags are labels, not buttons: a chip that looks tappable but does nothing is misleading.
+                        p.tags.forEach { Text(it, Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }

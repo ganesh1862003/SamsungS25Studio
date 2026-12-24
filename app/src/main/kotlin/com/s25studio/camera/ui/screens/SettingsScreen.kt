@@ -103,8 +103,11 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Section("Telephoto")
-            Toggle("Always use the telephoto lens at 3× and above", s.forceTelephoto) { v -> vm.update { it.copy(forceTelephoto = v) } }
-            Text("Normally the camera picks the lens. Indoors, in dim light or close up, the S25 stays on the main camera and crops it, " +
+            Toggle("Always use the telephoto lens at 3× and above", s.forceTelephoto && !s.telephotoIgnored, enabled = !s.telephotoIgnored) { v -> vm.update { it.copy(forceTelephoto = v) } }
+            if (s.telephotoIgnored) Text("Not available on this phone: when the app asked for the telephoto directly, the phone ignored the request " +
+                "(the telephoto sent no frames) and the view stayed at 1×. The camera's own lens choice is used instead.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            else Text("Normally the camera picks the lens. Indoors, in dim light or close up, the S25 stays on the main camera and crops it, " +
                 "even at 3×. With this on, the app streams directly from the telephoto. It is sharper at a distance but darker (smaller " +
                 "aperture) and can't focus closer than about half a metre. Run the settings self-test to check it on your phone.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

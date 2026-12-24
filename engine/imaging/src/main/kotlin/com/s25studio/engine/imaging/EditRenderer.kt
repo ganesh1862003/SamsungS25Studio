@@ -39,8 +39,12 @@ class EditRenderer(private val bandHeight: Int = 256) {
 
         val lookGrade = SignatureLooks.gradeAt(recipe.look, recipe.lookIntensity)
         val lookFinish = SignatureLooks.finishAt(recipe.look, recipe.lookIntensity)
-        val grade = GlobalGrade.stack(lookGrade, recipe.grade)
+        val en = recipe.enhance
+        // One-tap Enhance is measured from the photo as it stands (after crop, heal and dehaze).
+        val accent = Enhance.accentGrade(img, en.accent)
+        val grade = GlobalGrade.stack(GlobalGrade.stack(accent, lookGrade), recipe.grade)
         if (grade != GlobalGrade.NEUTRAL) Lut3D.bake(grade).applyArgb(img.pixels)
+        Enhance.applyColour(img, en)
         val userLut = inputs.lut
         val lutRef = recipe.lut
         if (userLut != null && lutRef != null && lutRef.intensity > 0f) applyUserLut(img, userLut, lutRef.intensity.coerceIn(0f, 1f))
@@ -53,6 +57,9 @@ class EditRenderer(private val bandHeight: Int = 256) {
             if (needClarity) clarityMap = FloatPlane(img.width, img.height)
             applyMasks(img, masks, maskLuts, subject, clarityMap)
         }
+
+        Enhance.applyStructure(img, Enhance.totalStructure(en))
+        Portrait.apply(img, recipe.portrait)
 
         val d = recipe.detail
         val detail = d.copy(

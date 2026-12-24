@@ -156,6 +156,10 @@ data class EditRecipe(
     val lensBlur: LensBlur = LensBlur(),
     val motionBlur: MotionBlur = MotionBlur(),
     val lut: LutRef? = null,
+    /** Enhance tool: one-tap Enhance, Golden Hour, Foliage and face-safe Structure. */
+    val enhance: EnhanceSettings = EnhanceSettings(),
+    /** Portrait tool: skin smoothing, shine removal and face light. */
+    val portrait: PortraitSettings = PortraitSettings(),
 ) {
     fun toJson(): String = json.encodeToString(serializer(), this)
 
