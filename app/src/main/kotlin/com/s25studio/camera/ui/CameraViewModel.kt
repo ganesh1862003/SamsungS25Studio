@@ -182,6 +182,27 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 g.camera.apply(s)
             }.onFailure { e -> _ui.update { it.copy(message = "Camera error: ${e.message}") } }
         } else ok.onFailure { e -> _ui.update { it.copy(message = "Camera error: ${e.message}") } }
+        if (ok.isSuccess && phys != null) verifyPhysicalStream(owner, sp, lens, s, phys.first.cameraId)
+    }
+
+    /**
+     * A phone can accept a direct-lens request and then ignore it (S25 self-test: at 3x camera 6 sent
+     * no frame data of its own and the logical camera kept using camera 5). The zoom sent to a direct
+     * stream is divided by the lens's own magnification, so an ignored request would show a 1x view
+     * labelled 3x. If the lens hasn't reported within 1.5 s, fall back to the camera's own lens choice.
+     */
+    private fun verifyPhysicalStream(owner: LifecycleOwner, sp: Preview.SurfaceProvider, lens: LensInfo, s: CaptureSettings, id: String) {
+        viewModelScope.launch {
+            val deadline = System.currentTimeMillis() + 1500
+            while (System.currentTimeMillis() < deadline) {
+                if (cameraState.value.readout.fromPhysicalStream) return@launch
+                delay(150)
+            }
+            if (g.camera.boundPhysicalId != id || cameraState.value.readout.fromPhysicalStream) return@launch
+            physicalUnsupported = true
+            _ui.update { it.copy(message = "This phone ignored the direct telephoto stream; using the camera's own lens choice") }
+            if (boundOwner === owner) bindNow(owner, sp, lens, if (_ui.value.selfTest.running) s else _ui.value.settings)
+        }
     }
 
     @Volatile private var physicalUnsupported = false

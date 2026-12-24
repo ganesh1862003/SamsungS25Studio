@@ -1,6 +1,7 @@
 # S25 Camera Studio 0.9.0-preview.24
 
 - Self-test, 3x lens: preview.23 on the S25 still showed "camera 5" at 3x, which means camera 6 sent no frame data of its own, so the direct-telephoto request was most likely ignored by the phone. The check now says that plainly and lists which lenses did report, instead of claiming the app streamed from camera 6.
+- Settings › Telephoto: if the phone accepts the direct telephoto request but the telephoto sends no frames of its own within 1.5 s, the app now falls back to the camera's own lens choice and says so. Before, an ignored request could show a 1x view while the button said 3x.
 
 # S25 Camera Studio 0.9.0-preview.23
 
