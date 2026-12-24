@@ -24,6 +24,8 @@ object HdrFusion {
         val saturationWeight: Float = 1f,
         val proxyMaxDim: Int = 512,
         val align: Boolean = true,
+        /** Leaves out a frame where it disagrees with the reference by more than this many stops (moving things). */
+        val ghostStops: Float = 0.6f,
     )
 
     fun fuse(input: List<ArgbImage>, p: Params = Params()): ArgbImage {
@@ -58,8 +60,10 @@ object HdrFusion {
         }
         val baseSigma = maxOf(pw, ph) * 0.04f
         val detailSigma = 1.5f
-        val wBase = normalise(weights.map { Blur.gaussianApprox(it, baseSigma) })
-        val wDetail = normalise(weights.map { Blur.gaussianApprox(it, detailSigma) })
+        val refIndex = frames.indexOf(ref)
+        val motion = motionMasks(proxies, refIndex, p.ghostStops)
+        val wBase = deghost(normalise(weights.map { Blur.gaussianApprox(it, baseSigma) }), motion, refIndex)
+        val wDetail = deghost(normalise(weights.map { Blur.gaussianApprox(it, detailSigma) }), motion, refIndex)
         // Base layers (low-pass) per channel on proxies.
         val bases = proxies.map { pr ->
             Array(3) { ch ->
@@ -88,6 +92,58 @@ object HdrFusion {
             }
         }
         return out
+    }
+
+    /**
+     * Per frame, where it shows something different from the reference frame (moving people, a TV
+     * picture): 1 = moving, 0 = still. Frames are compared after matching their brightness, and only
+     * where both are neither clipped nor near black. The reference frame's mask is all zero.
+     */
+    fun motionMasks(proxies: List<ArgbImage>, refIndex: Int, stops: Float): List<FloatPlane> {
+        val ref = linLuma(proxies[refIndex])
+        val pw = proxies[0].width; val ph = proxies[0].height
+        return proxies.mapIndexed { k, pr ->
+            val m = FloatPlane(pw, ph)
+            if (k == refIndex) return@mapIndexed m
+            val f = linLuma(pr)
+            // Exposure ratio from pixels both frames saw well.
+            var sr = 0.0; var sf = 0.0
+            for (i in m.data.indices) if (valid(ref.data[i]) && valid(f.data[i])) { sr += ref.data[i]; sf += f.data[i] }
+            val gain = if (sf > 1e-6) (sr / sf).toFloat() else 1f
+            val thr = Math.pow(2.0, stops.toDouble()).toFloat()
+            for (i in m.data.indices) {
+                val a = ref.data[i]; val b = f.data[i] * gain
+                if (!valid(a) || !valid(f.data[i])) continue
+                val ratio = (maxOf(a, b) + 0.004f) / (minOf(a, b) + 0.004f)
+                m.data[i] = ((ratio - 1f) / (thr - 1f) - 0.5f).coerceIn(0f, 1f) * 2f
+            }
+            // Grow and soften so the edges of moving things are covered too.
+            val grown = Blur.gaussianApprox(m, 2.5f)
+            for (i in grown.data.indices) grown.data[i] = (grown.data[i] * 3f).coerceIn(0f, 1f)
+            grown
+        }
+    }
+
+    private fun valid(v: Float) = v > 0.003f && v < 0.9f
+
+    private fun linLuma(img: ArgbImage) = FloatPlane(img.width, img.height, FloatArray(img.width * img.height) { i ->
+        val p = img.pixels[i]
+        0.2126f * Px.SRGB_TO_LINEAR[Px.r(p)] + 0.7152f * Px.SRGB_TO_LINEAR[Px.g(p)] + 0.0722f * Px.SRGB_TO_LINEAR[Px.b(p)]
+    })
+
+    /** Removes moving areas from the non-reference frames' weights; the reference fills them in. */
+    private fun deghost(ws: List<FloatPlane>, motion: List<FloatPlane>, refIndex: Int): List<FloatPlane> {
+        if (motion.all { mm -> mm.data.all { it == 0f } }) return ws
+        val n = ws[0].data.size
+        for (i in 0 until n) {
+            var removed = 0f
+            for (k in ws.indices) if (k != refIndex) {
+                val cut = ws[k].data[i] * motion[k].data[i]
+                ws[k].data[i] -= cut; removed += cut
+            }
+            ws[refIndex].data[i] += removed
+        }
+        return ws
     }
 
     private fun normalise(ws: List<FloatPlane>): List<FloatPlane> {

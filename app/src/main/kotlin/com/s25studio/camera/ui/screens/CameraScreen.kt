@@ -173,16 +173,17 @@ fun CameraScreen(
                 IconButton(onClick = { vm.updateSettings { it.copy(flash = !it.flash) } }, modifier = Modifier.size(t.touchTarget)) {
                     Icon(if (ui.settings.flash) Icons.Filled.FlashOn else Icons.Filled.FlashOff, if (ui.settings.flash) "Flash on" else "Flash off", tint = Color.White, modifier = Modifier.rotate(iconAngle))
                 }
-                // Pills keep their full 48dp size; on narrow screens this area scrolls instead of squeezing them.
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                // The three chips share the space equally, so all three are always fully on screen
+                // (a scrolling row hid "Format" behind the Tune button on the S25).
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     // Processing level: the one new chip. Stock matches the stock camera; Natural is the clean, unsharpened file.
                     // Each chip says what it is (caption) and its current value, at the same size and spacing.
                     LabeledChip("Process", ui.processing.title, { vm.cycleProcessing() },
-                        "Processing: ${ui.processing.title}. ${ui.processing.description} Tap to change")
+                        "Processing: ${ui.processing.title}. ${ui.processing.description} Tap to change", Modifier.weight(1f))
                     LabeledChip("Look", lookChip(ui.settings.look) + ((ui.settings.lookIntensity * 100).toInt().takeIf { it < 100 }?.let { " $it%" } ?: ""), { showLooks = true },
-                        "Look: ${ui.settings.look.title} at ${(ui.settings.lookIntensity * 100).toInt()}% strength; tap to choose")
+                        "Look: ${ui.settings.look.title} at ${(ui.settings.lookIntensity * 100).toInt()}% strength; tap to choose", Modifier.weight(1f))
                     LabeledChip("Format", shortFormat(ui.settings.format), { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } },
-                        "Image format: ${ui.settings.format.label}; tap to change")
+                        "Image format: ${ui.settings.format.label}; tap to change", Modifier.weight(1f))
                 } }
                 IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Tune, "Manual controls", tint = if (showManual) t.accent else Color.White, modifier = Modifier.rotate(iconAngle)) }
             }
@@ -198,7 +199,9 @@ fun CameraScreen(
                     ReadoutRow(listOfNotNull(
                         r.iso?.let { "ISO" to it.toString() }, r.exposureNs?.let { "S" to ShutterFormat.format(it) },
                         wb, "Z" to "%.1fx".format(cam.zoomRatio),
-                        if (cam.manualActive) "MANUAL" to "" else null,
+                        // Fixed ISO and shutter: chosen by you (Pro Manual or locks), or by the preset, for example
+                        // a faster shutter while the phone is moving. Saying which avoids "MANUAL" in HDR or Auto.
+                        if (cam.manualActive) (if (ui.mode == CameraMode.PRO_MANUAL || ui.locks.iso || ui.locks.shutter) "MANUAL" to "" else "EXP" to "set by preset") else null,
                         ui.meteredEv?.let { "EV" to "%.1f".format(it) },
                     ))
                 }
@@ -244,8 +247,8 @@ fun CameraScreen(
                 val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING }
                 // One card size and place in every state (suggestion, warning, unsure): full width, fixed height,
                 // text on the left, the optional fix button on the right.
-                Row(Modifier.fillMaxWidth().widthIn(max = 560.dp).height(72.dp).clip(RoundedCornerShape(t.cornerLarge))
-                    .background(t.overlayScrim).clickable(onClickLabel = "Open recommendations", role = Role.Button) { showDirector = true }.padding(horizontal = 12.dp, vertical = 8.dp)
+                Row(Modifier.fillMaxWidth().widthIn(max = 560.dp).height(64.dp).clip(RoundedCornerShape(t.cornerLarge))
+                    .background(t.overlayScrim).clickable(onClickLabel = "Open recommendations", role = Role.Button) { showDirector = true }.padding(horizontal = 12.dp, vertical = 6.dp)
                     .semantics(mergeDescendants = true) { contentDescription = "Smart Director: ${rep.subject.value.label}, ${rep.lighting.value.label}. ${warn?.message ?: ""}" },
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (warn != null) Icons.Filled.Warning else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
@@ -315,7 +318,8 @@ fun CameraScreen(
                             Text(m.title, color = if (enabled) Color.White else Color.White.copy(alpha = 0.45f),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null)
-                            if (selected) Box(Modifier.padding(top = 2.dp).size(width = 18.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(t.accent))
+                            // Always laid out (transparent when not selected) so every label sits on the same line.
+                            Box(Modifier.padding(top = 2.dp).size(width = 18.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(if (selected) t.accent else Color.Transparent))
                         }
                     }
                 }

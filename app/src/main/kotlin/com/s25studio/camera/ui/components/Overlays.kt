@@ -153,10 +153,12 @@ fun LabeledChip(caption: String, value: String, onClick: () -> Unit, description
     Box(modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(12.dp))
         .clickable(role = Role.Button, onClickLabel = "Change $caption", onClick = onClick)
         .semantics(mergeDescendants = true) { contentDescription = description }
-        .padding(horizontal = 8.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+        .padding(horizontal = 4.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
         androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(caption.uppercase(), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-            Text(value, color = if (active) t.accent else Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+            Text(caption.uppercase(), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(value, color = if (active) t.accent else Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }
