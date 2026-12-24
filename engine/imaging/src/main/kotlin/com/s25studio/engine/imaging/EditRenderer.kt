@@ -35,6 +35,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
         if (img === inputs.image) img = img.copy()
         val subject = inputs.subjectMask?.let { transformMask(it, inputs.image.width, inputs.image.height, recipe.geometry) }
         if (recipe.heals.isNotEmpty()) Healing.apply(img, recipe.heals)
+        if (recipe.erases.isNotEmpty()) Erase.apply(img, recipe.erases)
         if (recipe.effects.dehaze != 0f) Dehaze.apply(img, recipe.effects.dehaze)
 
         val lookGrade = SignatureLooks.gradeAt(recipe.look, recipe.lookIntensity)

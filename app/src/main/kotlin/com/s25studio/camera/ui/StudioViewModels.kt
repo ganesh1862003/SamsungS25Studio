@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -277,6 +278,21 @@ class LibraryViewModel(private val g: AppGraph) : ViewModel() {
 
     fun batchDelete() = batch("Deleted") { p -> deleteNow(p) }
 
+    /** Merges the 2-5 selected photos (the same scene at different exposures) into a new HDR photo. */
+    fun mergeHdr() = viewModelScope.launch {
+        val sel = photos.value.filter { it.id in _selection.value }.sortedBy { it.createdAt }
+        if (sel.size !in 2..5) { _message.value = "Select 2 to 5 photos of the same scene to merge"; return@launch }
+        _progress.value = 0 to 1
+        val s = g.settings.settings.first()
+        val r = runCatching {
+            val bytes = withContext(Dispatchers.IO) { sel.map { g.exporter.sourceBytes(it) } }
+            g.pipeline.mergeSaved(bytes, s.stripLocation, 95)
+        }
+        _progress.value = null
+        _selection.value = emptySet()
+        _message.value = r.fold({ "Merged ${sel.size} photos into a new HDR photo" }, { "HDR merge failed: ${it.message}" })
+    }
+
     fun batchExport() = batch("Exported") { p ->
         val r = runCatching { EditRecipe.fromJson(p.recipeJson) }.getOrDefault(EditRecipe.NONE)
         g.exporter.export(p, r, ExportOptions(), null, g.looks.lut(r.lut?.id))
@@ -481,6 +497,9 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
     }
 
     private var segmentTried = false
+
+    /** Erase tool brush radius (fraction of the photo's short side), chosen in the Erase panel. */
+    @Volatile var eraseRadius: Float = 0.03f
 
     fun segmentSubject() {
         // Once per photo: a photo without a person must not re-run the model on every slider move.

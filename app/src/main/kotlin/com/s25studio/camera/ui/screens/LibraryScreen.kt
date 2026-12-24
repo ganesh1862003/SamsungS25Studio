@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
@@ -128,6 +129,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
                     val allFav = photos.filter { it.id in selection }.all { it.favourite }
                     BarAction(if (allFav) Icons.Filled.StarBorder else Icons.Filled.Star, if (allFav) "Unfavourite" else "Favourite") { vm.batchFavourite() }
                     BarAction(Icons.Filled.FileUpload, "Export") { vm.batchExport() }
+                    if (selection.size in 2..5) BarAction(Icons.Filled.Layers, "Merge HDR", "Merge the selected shots of one scene into an HDR photo") { vm.mergeHdr() }
                     if (selection.size == 1) BarAction(Icons.Filled.Info, "Details") { actionFor = photos.firstOrNull { it.id in selection } }
                     BarAction(Icons.Filled.Delete, "Delete") { confirmBatchDelete = true }
                 }

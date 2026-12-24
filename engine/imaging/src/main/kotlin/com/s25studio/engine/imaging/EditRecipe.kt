@@ -160,6 +160,8 @@ data class EditRecipe(
     val enhance: EnhanceSettings = EnhanceSettings(),
     /** Portrait tool: skin smoothing, shine removal and face light. */
     val portrait: PortraitSettings = PortraitSettings(),
+    /** Erase brush strokes (filled from their surroundings). */
+    val erases: List<EraseStroke> = emptyList(),
 ) {
     fun toJson(): String = json.encodeToString(serializer(), this)
 

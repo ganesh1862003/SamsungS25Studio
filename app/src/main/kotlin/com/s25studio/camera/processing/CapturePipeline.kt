@@ -182,6 +182,28 @@ class CapturePipeline(
         return CaptureOutcome(listOf(id), "HDR fused from ${frames.size} exposures")
     }
 
+    /**
+     * Library "Merge HDR": fuses 2-5 saved photos of the same scene taken at different brightness
+     * (aligned for small hand movement) into one new photo. The originals stay as they are.
+     */
+    suspend fun mergeSaved(sources: List<ByteArray>, stripLocation: Boolean, jpegQuality: Int): Long {
+        require(sources.size in 2..5) { "Pick 2 to 5 photos" }
+        val imgs = withContext(Dispatchers.Default) { sources.map { BitmapIO.toArgb(BitmapIO.decodeUpright(it, 4096)) } }
+        val w = imgs[0].width; val h = imgs[0].height
+        val sized = imgs.map { im ->
+            if (im.width == w && im.height == h) im
+            else {
+                // Same shot at a different size is fine; a different shape means different photos.
+                require(kotlin.math.abs(im.width.toFloat() / im.height - w.toFloat() / h) < 0.01f) { "The photos have different shapes; pick shots of the same scene" }
+                com.s25studio.engine.imaging.Px.resize(im, w, h)
+            }
+        }
+        val fused = withContext(Dispatchers.Default) { HdrFusion.fuse(sized) }
+        val note = "HDR merge of ${sources.size} saved photos"
+        val meta = CaptureMeta(CameraMode.HDR, null, note, stripLocation, keepOriginal = false, jpegQuality = jpegQuality)
+        return saveProcessed(fused, sources[sources.size / 2], media.newBaseName("S25HDR"), LookId.NONE, 1f, meta, Detail(), note)
+    }
+
     private suspend fun stack(
         s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, mode: Stacker.Mode,
         align: Boolean = true, frameExposure: Pair<Int, Long>? = null, gainEv: Double = 0.0,

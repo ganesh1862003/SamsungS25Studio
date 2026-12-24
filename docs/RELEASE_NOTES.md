@@ -1,3 +1,8 @@
+# S25 Camera Studio 0.9.0-preview.27
+
+- Erase brush (editor › Fix › Erase): brush over wires, signs, litter or small objects and they are filled in from the area around them, with matching grain. Works on the phone; best over fairly plain backgrounds. Small, medium and large brushes; undo the last stroke or clear all.
+- Merge HDR (Library): select 2-5 shots of the same scene taken at different brightness and tap Merge HDR. They are aligned for small hand movement and fused into a new photo; the originals are kept.
+
 # S25 Camera Studio 0.9.0-preview.26
 
 - Every button checked for a purpose:

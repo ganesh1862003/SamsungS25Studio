@@ -235,11 +235,30 @@ private fun PhotoPreview(
                     onPress = { tryAwaitRelease(); vm.setShowOriginal(false) },
                     onLongPress = { vm.setShowOriginal(true) },
                     onTap = { o ->
+                        if (tool == EditorTool.ERASE) {
+                            val nx = ((o.x - offX) / (iw * scale)); val ny = ((o.y - offY) / (ih * scale))
+                            if (nx in 0f..1f && ny in 0f..1f) vm.edit { r -> r.copy(erases = r.erases + com.s25studio.engine.imaging.EraseStroke(listOf(nx, ny), vm.eraseRadius)) }
+                        }
                         if (tool == EditorTool.HEAL) {
                             val nx = ((o.x - offX) / (iw * scale)); val ny = ((o.y - offY) / (ih * scale))
                             if (nx in 0f..1f && ny in 0f..1f) vm.edit { r -> r.copy(heals = r.heals + HealSpot(nx, ny, 0.025f)) }
                         }
                     },
+                )
+            }
+            .pointerInput(tool, iw, ih) {
+                // Erase: one-finger strokes on the photo, stored as normalised points.
+                if (tool != EditorTool.ERASE) return@pointerInput
+                val pts = ArrayList<Float>()
+                fun add(o: androidx.compose.ui.geometry.Offset) {
+                    val nx = (o.x - offX) / (iw * scale); val ny = (o.y - offY) / (ih * scale)
+                    if (nx in 0f..1f && ny in 0f..1f) { pts += nx; pts += ny }
+                }
+                detectDragGestures(
+                    onDragStart = { o -> pts.clear(); add(o) },
+                    onDrag = { change, _ -> change.consume(); add(change.position) },
+                    onDragEnd = { if (pts.size >= 2) { val stroke = com.s25studio.engine.imaging.EraseStroke(pts.toList(), vm.eraseRadius); vm.edit { r -> r.copy(erases = r.erases + stroke) } } },
+                    onDragCancel = { pts.clear() },
                 )
             }
             .pointerInput(tool) {

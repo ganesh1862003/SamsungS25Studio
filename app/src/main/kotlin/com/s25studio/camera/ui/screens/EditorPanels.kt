@@ -25,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -169,7 +170,7 @@ fun paramsFor(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             Param("Vignette midpoint", 0f..1f, pct, { it.effects.vignetteMidpoint }, { x, v -> x.copy(effects = x.effects.copy(vignetteMidpoint = v)) }),
             Param("Dehaze", -1f..1f, signed, { it.effects.dehaze }, { x, v -> x.copy(effects = x.effects.copy(dehaze = v)) }),
         )
-        EditorTool.HSL, EditorTool.GRADING, EditorTool.HEAL, EditorTool.MASKS -> emptyList()
+        EditorTool.HSL, EditorTool.GRADING, EditorTool.HEAL, EditorTool.ERASE, EditorTool.MASKS -> emptyList()
     }
 }
 
@@ -248,6 +249,22 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
                 }
             }
             Sliders(params, r, vm)
+        }
+        EditorTool.ERASE -> {
+            Note("Brush over what you want gone with one finger. It is filled in from the area around it, on the phone: " +
+                "best on wires, signs, litter and small objects over plain backgrounds, not on people or large busy areas.")
+            Label("Brush size")
+            var size by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(vm.eraseRadius) }
+            ChipRow {
+                listOf("Small" to 0.015f, "Medium" to 0.03f, "Large" to 0.06f).forEach { (label, v) ->
+                    FilterChip(size == v, { size = v; vm.eraseRadius = v }, label = { Text(label) })
+                }
+            }
+            Text("${r.erases.size} stroke(s)", style = MaterialTheme.typography.labelMedium)
+            if (r.erases.isNotEmpty()) Row {
+                TextButton(onClick = { vm.edit { it.copy(erases = it.erases.dropLast(1)) } }) { Text("Undo last stroke") }
+                TextButton(onClick = { vm.edit { it.copy(erases = emptyList()) } }) { Text("Clear all") }
+            }
         }
         EditorTool.HEAL -> {
             Note("Tap the photo to remove a spot. Texture is copied from a nearby area automatically.")

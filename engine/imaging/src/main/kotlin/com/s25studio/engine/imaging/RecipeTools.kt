@@ -25,6 +25,7 @@ enum class EditorTool(val label: String, val group: ToolGroup, val description: 
     DETAIL("Detail", ToolGroup.ADJUST, "Sharpening, noise reduction, texture and clarity"),
     CROP("Crop & rotate", ToolGroup.FIX, "Crop, straighten, rotate and perspective"),
     HEAL("Heal", ToolGroup.FIX, "Tap to remove spots"),
+    ERASE("Erase", ToolGroup.FIX, "Brush over wires, signs or small objects to remove them"),
     LENS_BLUR("Lens blur", ToolGroup.FIX, "Blur the background like a wide-aperture lens"),
     MASKS("Areas", ToolGroup.FIX, "Advanced masks: radial, linear, colour and brightness"),
     FILM_FX("Halation & bloom", ToolGroup.STYLE, "Film glow around lights, bloom and soft glow"),
@@ -96,7 +97,7 @@ enum class RecipeStep(val label: String, val tool: EditorTool) {
     ENHANCE("Enhance", EditorTool.ENHANCE), PORTRAIT("Portrait", EditorTool.PORTRAIT), LOOK("Look", EditorTool.LOOK), LUT("LUT", EditorTool.LOOK), LIGHT("Light", EditorTool.LIGHT), COLOUR("Colour", EditorTool.COLOUR),
     CURVE("Curve", EditorTool.CURVE), HSL("HSL", EditorTool.HSL), GRADING("Grading", EditorTool.GRADING),
     SUBJECT_EDITS("Subject, background or sky edits", EditorTool.LIGHT), DETAIL("Detail", EditorTool.DETAIL),
-    CROP("Crop & rotate", EditorTool.CROP), HEAL("Heal", EditorTool.HEAL), LENS_BLUR("Lens blur", EditorTool.LENS_BLUR),
+    CROP("Crop & rotate", EditorTool.CROP), HEAL("Heal", EditorTool.HEAL), ERASE("Erase", EditorTool.ERASE), LENS_BLUR("Lens blur", EditorTool.LENS_BLUR),
     AREAS("Areas", EditorTool.MASKS), FILM_FX("Halation & bloom", EditorTool.FILM_FX), MOTION_BLUR("Motion blur", EditorTool.MOTION_BLUR),
     EFFECTS("Grain & vignette", EditorTool.EFFECTS);
 
@@ -121,6 +122,7 @@ enum class RecipeStep(val label: String, val tool: EditorTool) {
             if (r.detail != Detail()) add(DETAIL)
             if (!r.geometry.isIdentity) add(CROP)
             if (r.heals.isNotEmpty()) add(HEAL)
+            if (r.erases.isNotEmpty()) add(ERASE)
             if (r.lensBlur.active) add(LENS_BLUR)
             if (r.masks.any { !ApplyTarget.isManaged(it) }) add(AREAS)
             if (r.effects.halation != 0f || r.effects.bloom != 0f || r.effects.glow != 0f) add(FILM_FX)
@@ -147,6 +149,7 @@ enum class RecipeStep(val label: String, val tool: EditorTool) {
                 DETAIL -> r.copy(detail = Detail())
                 CROP -> r.copy(geometry = Geometry())
                 HEAL -> r.copy(heals = emptyList())
+                ERASE -> r.copy(erases = emptyList())
                 LENS_BLUR -> r.copy(lensBlur = LensBlur())
                 AREAS -> r.copy(masks = r.masks.filter { ApplyTarget.isManaged(it) })
                 FILM_FX -> r.copy(effects = r.effects.copy(halation = 0f, bloom = 0f, glow = 0f))
@@ -171,6 +174,7 @@ object RecipeTransfer {
         return source.copy(
             geometry = if (includeGeometry) source.geometry else target.geometry,
             heals = if (includeHeals) source.heals else target.heals,
+            erases = if (includeHeals) source.erases else target.erases,
             masks = keptMasks + portableMasks,
         )
     }
@@ -209,6 +213,6 @@ data class SavedLook(val id: String, val name: String, val recipe: EditRecipe, v
 
         /** Strips crop, healing and hand-placed masks: those belong to the photo, not the look. */
         fun from(id: String, name: String, r: EditRecipe, now: Long = System.currentTimeMillis()) = SavedLook(id, name.trim().ifEmpty { "My look" },
-            r.copy(geometry = Geometry(), heals = emptyList(), masks = r.masks.filter { ApplyTarget.isManaged(it) || it.shape is MaskShape.Sky }), now)
+            r.copy(geometry = Geometry(), heals = emptyList(), erases = emptyList(), masks = r.masks.filter { ApplyTarget.isManaged(it) || it.shape is MaskShape.Sky }), now)
     }
 }
