@@ -352,6 +352,10 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     val why = when {
                         !check.failed && cameraState.value.readout.fromPhysicalStream -> "read from camera ${g.camera.boundPhysicalId}'s own frame data (direct stream)"
                         !check.failed -> null
+                        g.camera.boundPhysicalId != null && !cameraState.value.readout.fromPhysicalStream ->
+                            "the app asked for camera ${g.camera.boundPhysicalId} directly, but it sent no frame data of its own (" +
+                                cameraState.value.readout.physicalResultIds.ifEmpty { listOf("none") }.joinToString(prefix = "lenses reporting: ") +
+                                "), so the phone most likely ignored the request and kept its own lens choice"
                         g.camera.boundPhysicalId != null -> "the app streamed directly from camera ${g.camera.boundPhysicalId}, but the camera reported a different lens"
                         else -> "the camera chose this lens itself (the S25 stays on the main camera indoors, in dim light or close up)" +
                             if (!appSettings.forceTelephoto) "; Settings › Telephoto can force the telephoto" else ""

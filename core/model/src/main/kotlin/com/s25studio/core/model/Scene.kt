@@ -94,6 +94,8 @@ data class SensorReadout(
      * lens it would pick itself; the S25 says camera 5 at 3x even while camera 6 streams).
      */
     val fromPhysicalStream: Boolean = false,
+    /** Physical lenses that sent their own frame metadata with this frame (empty when none did). */
+    val physicalResultIds: List<String> = emptyList(),
 )
 
 /** Device motion from the gyroscope (rad/s magnitude, smoothed). */

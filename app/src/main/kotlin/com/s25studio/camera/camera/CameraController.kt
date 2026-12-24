@@ -126,6 +126,7 @@ class CameraController(private val context: Context) {
                 activePhysicalCameraId = if (physResult != null) physId else if (Build.VERSION.SDK_INT >= 29) result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) else null,
                 aeCompensationIndex = result.get(CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION),
                 fromPhysicalStream = physResult != null,
+                physicalResultIds = if (Build.VERSION.SDK_INT >= 28) result.physicalCameraResults.keys.sorted() else emptyList(),
             )
             val cur = _state.value
             // Throttle: only publish meaningful changes to avoid recomposition storms.

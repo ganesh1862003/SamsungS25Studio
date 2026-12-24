@@ -1,3 +1,7 @@
+# S25 Camera Studio 0.9.0-preview.24
+
+- Self-test, 3x lens: preview.23 on the S25 still showed "camera 5" at 3x, which means camera 6 sent no frame data of its own, so the direct-telephoto request was most likely ignored by the phone. The check now says that plainly and lists which lenses did report, instead of claiming the app streamed from camera 6.
+
 # S25 Camera Studio 0.9.0-preview.23
 
 - Self-test, 3x lens: with Settings › Telephoto on, the app streams straight from the telephoto (camera 6), but the S25's logical camera keeps reporting the lens it would choose itself (camera 5), so the check failed. When streaming from one lens directly, the lens and focal length are now read from that lens's own frame data. preview.22's self-test passed 16 of 17 on the S25. Focus and the 0.6x and 1x lenses now pass after the preview.20 fix.
