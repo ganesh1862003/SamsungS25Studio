@@ -176,6 +176,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Instrumented tests on emulator (API 34, emulated camera)
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          S25_ALL_ABIS: "1" # the x86_64 emulator needs x86_64 native code
         with:
           api-level: 34
           arch: x86_64

@@ -1,3 +1,7 @@
+# S25 Camera Studio 0.9.0-preview.29
+
+- Smaller download: the app is built only for 64-bit ARM phones such as the Galaxy S25, so the AI runtime is no longer included once for each processor type.
+
 # S25 Camera Studio 0.9.0-preview.28
 
 - Two on-device AI models are now bundled (about 100 MB, which is why the app is larger). They run on the phone's processor with no internet; licences are in assets/models/NOTICE.txt.

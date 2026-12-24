@@ -30,6 +30,10 @@ android {
         versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
+        // Phone-only app: ship just the 64-bit ARM code that phones like the Galaxy S25 run, which keeps
+        // the bundled AI runtime from adding a copy per processor type. CI's x86_64 emulator tests set
+        // S25_ALL_ABIS=1 to build with every type.
+        if (System.getenv("S25_ALL_ABIS") != "1") ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
