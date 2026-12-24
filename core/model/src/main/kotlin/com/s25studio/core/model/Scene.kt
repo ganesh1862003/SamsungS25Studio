@@ -102,6 +102,14 @@ data class SensorReadout(
 @Serializable
 data class MotionReadout(val angularVelocity: Float, val onTripod: Boolean, val rollDegrees: Float, val pitchDegrees: Float)
 
+/**
+ * Share of the frame the on-device segmentation model (SegFormer sky/water/person) assigns to each
+ * region, measured on the live preview. Pixel-level, so a sky or a lake is seen even when the
+ * whole-image labelers guess something else.
+ */
+@Serializable
+data class SceneRegions(val sky: Float, val water: Float, val person: Float, val timestampMs: Long = 0L)
+
 /** Everything Smart Director knows about a moment in time. */
 @Serializable
 data class SceneObservation(
@@ -120,4 +128,6 @@ data class SceneObservation(
      * settings while manual exposure is active.
      */
     val meteredEv100: Double? = null,
+    /** Pixel regions from the segmentation model, when it has run recently. */
+    val regions: SceneRegions? = null,
 )

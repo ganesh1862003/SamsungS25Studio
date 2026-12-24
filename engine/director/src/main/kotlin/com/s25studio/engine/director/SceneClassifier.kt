@@ -106,6 +106,13 @@ object SceneClassifier {
                 add(type, l.confidence * k, "${l.source}: object '${l.text}' covering ${(o.area * 100).toInt()}% of frame")
             }
         }
+        // Pixel regions from the segmentation model: a real measurement of how much of the frame is
+        // sky, water or people, independent of the whole-image labels.
+        obs.regions?.let { rg ->
+            if (rg.sky >= 0.2f) add(SubjectType.SKY, 0.3f + rg.sky, "Segmentation model: sky covers ${(rg.sky * 100).toInt()}% of frame")
+            if (rg.water >= 0.12f) add(SubjectType.WATER, 0.3f + rg.water * 1.5f, "Segmentation model: water covers ${(rg.water * 100).toInt()}% of frame")
+            if (rg.person >= 0.08f) add(SubjectType.PERSON, 0.3f + rg.person * 2f, "Segmentation model: people cover ${(rg.person * 100).toInt()}% of frame")
+        }
         // Faces are strong evidence for people; several faces -> group.
         if (obs.faces.isNotEmpty()) {
             val biggest = obs.faces.maxOf { it.area }
@@ -134,7 +141,9 @@ object SceneClassifier {
         // a bright white floor or wall is far more likely than snow, so these are heavily discounted.
         // A sunrise or sunset is naturally dim (EV 8-12) and is often shot through a window, so it is
         // not evidence of being indoors (seen on the S25: Sky 93%, Sunset 69% came out "not sure").
-        val sunInView = hasSunLabel(obs)
+        // Sky actually seen by the segmentation model means the camera is outdoors (or facing out of a
+        // window), so outdoor subjects are not discounted for being dim.
+        val sunInView = hasSunLabel(obs) || (obs.regions?.sky ?: 0f) >= 0.1f
         if (ev != null && ev < 10.0 && !sunInView) for (t in outdoorOnly) scores[t]?.let { v ->
             scores[t] = v * 0.25f; evidence[t]?.add("discounted: indoor brightness (EV100 %.1f)".format(ev))
         }
@@ -153,7 +162,8 @@ object SceneClassifier {
         val indoorThings = obs.labels.filter { it.confidence >= (if (it.source.startsWith("EfficientNet")) 0.2f else 0.5f) && indoorObjectWords.any { w -> matches(it.text.lowercase(), w) } }
         if (indoorThings.isNotEmpty() || (ev != null && ev < 8.0)) {
             val k = if (indoorThings.isNotEmpty()) 0.2f else 0.5f
-            val why = if (indoorThings.isNotEmpty()) "indoor objects in view (${indoorThings.joinToString { it.text }})" else "indoor brightness (EV100 %.1f)".format(ev)
+            val why = if (indoorThings.isNotEmpty()) "indoor objects in view (${indoorThings.joinToString { it.text }})"
+                else "low light (EV100 %.1f), when the labeler often misreads dark shapes".format(ev)
             for (t in listOf(SubjectType.VEHICLE, SubjectType.BUILDING)) scores[t]?.let { v ->
                 scores[t] = v * k; evidence[t]?.add("discounted: $why")
             }
@@ -202,6 +212,7 @@ object SceneClassifier {
     fun environment(obs: SceneObservation): Scored<EnvironmentProfile> {
         var outdoor = 0f; var indoor = 0f
         val ev = mutableListOf<String>()
+        obs.regions?.let { rg -> if (rg.sky >= 0.1f) { outdoor += 0.8f + rg.sky; ev += "segmentation model: sky ${(rg.sky * 100).toInt()}% of frame" } }
         for (l in obs.labels) {
             val t = l.text.lowercase()
             if (outdoorWords.any { t.contains(it) }) { outdoor += l.confidence; ev += "label '${l.text}'" }

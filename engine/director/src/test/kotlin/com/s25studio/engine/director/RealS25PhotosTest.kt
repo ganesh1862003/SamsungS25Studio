@@ -1,0 +1,60 @@
+package com.s25studio.engine.director
+
+import com.s25studio.core.model.*
+import org.junit.Assert.*
+import org.junit.Test
+
+/**
+ * Regression cases from real photos taken with the app on the user's Galaxy S25. Each photo's EXIF
+ * comment recorded the labels the on-device models saw and the camera's actual exposure; the
+ * expected scene is what the photo actually shows.
+ */
+class RealS25PhotosTest {
+    private fun stats(mean: Float, p95: Float = 0.9f) = FrameStats(
+        meanLuma = mean, histogram = List(64) { 1f / 64 }, highlightClipFraction = 0f, shadowClipFraction = 0f,
+        p05 = 0.05f, p50 = mean, p95 = p95, sharpness = 0.4f, noiseSigma = 0.01f, meanR = mean, meanG = mean, meanB = mean,
+        surroundToCenterRatio = 1f, topToBottomRatio = 1f, frameDifference = 0f,
+    )
+
+    /** Parses "Sky 93%, Sunset 69%, restaurant 23%" (lower-case = the ImageNet model, as the app records it). */
+    private fun labels(s: String) = s.split(", ").map { part ->
+        val name = part.substringBeforeLast(' '); val pct = part.substringAfterLast(' ').trimEnd('%').toFloat() / 100f
+        SceneLabel(name, pct, if (name.first().isLowerCase()) "EfficientNet-Lite2 ImageNet" else "ML Kit labeling")
+    }
+
+    private fun subject(l: String, iso: Int, shutterS: Double, f: Float, mean: Float, faces: Int = 0, p95: Float = 0.9f): SubjectType {
+        val face = List(faces) { i -> FaceBox(0.1f + i * 0.4f, 0.3f, 0.25f + i * 0.4f, 0.45f) }
+        val o = SceneObservation(0, labels(l), emptyList(), face, stats(mean, p95), SensorReadout(iso = iso, exposureNs = (shutterS * 1e9).toLong(), apertureF = f), null, TestDevices.flagshipWide)
+        return SceneClassifier.subject(o).value
+    }
+
+    @Test fun moonAtNight() = assertEquals(SubjectType.NIGHT_SKY,
+        subject("Sky 97%, Event 86%, Moon 82%, Monochrome 80%, Space 70%, Star 64%", 4512, 1 / 25.0, 1.8f, 0.15f, p95 = 0.5f))
+
+    @Test fun sunriseThroughAWindow() = assertEquals(SubjectType.SKY,
+        subject("Sky 93%, Sunset 69%, Wing 62%", 76, 1 / 895.0, 1.8f, 0.35f))
+
+    @Test fun restaurantTableWithTwoPeople() = assertEquals(SubjectType.FOOD,
+        subject("Fun 76%, Fast food 69%, Tableware 67%, Food 65%, Meal 59%, Metal 59%, Monochrome 57%, restaurant 23%", 7227, 1 / 25.0, 1.8f, 0.3f, faces = 2))
+
+    @Test fun dimRestaurantIsNotAVehicle() = assertNotEquals(SubjectType.VEHICLE,
+        subject("Vehicle 80%, Chair 68%, Car 63%, Monochrome 61%, Musical instrument 57%, Wheel 56%", 3156, 1 / 25.0, 1.8f, 0.3f))
+
+    @Test fun livingRoomWithTv() = assertEquals(SubjectType.INTERIOR,
+        subject("Room 81%, Chair 77%, Desk 75%, Television 69%, Shelf 68%, Building 64%", 333, 1 / 50.0, 2.2f, 0.5f))
+
+    @Test fun segmentationSkyRescuesASunriseWithWeakLabels() {
+        // Sunrise photo: the sky model measured 44% sky on this frame (checked on the photo itself).
+        val o = SceneObservation(0, labels("Wing 62%, Vehicle 58%"), emptyList(), emptyList(), stats(0.35f),
+            SensorReadout(iso = 76, exposureNs = 1_117_000L, apertureF = 1.8f), null, TestDevices.flagshipWide, regions = SceneRegions(0.44f, 0f, 0f))
+        assertEquals(SubjectType.SKY, SceneClassifier.subject(o).value)
+        assertEquals(EnvironmentProfile.OUTDOOR, SceneClassifier.environment(o).value)
+    }
+
+    @Test fun noSkyMeansTheRestaurantStaysIndoors() {
+        // Restaurant photo: 0% sky in the model's output.
+        val o = SceneObservation(0, labels("Fun 76%, Fast food 69%, Tableware 67%, Food 65%"), emptyList(), emptyList(), stats(0.3f),
+            SensorReadout(iso = 7227, exposureNs = 40_000_000L, apertureF = 1.8f), null, TestDevices.flagshipWide, regions = SceneRegions(0f, 0f, 0.12f))
+        assertEquals(SubjectType.FOOD, SceneClassifier.subject(o).value)
+    }
+}

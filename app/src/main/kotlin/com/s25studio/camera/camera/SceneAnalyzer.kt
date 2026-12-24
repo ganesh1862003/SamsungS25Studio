@@ -35,7 +35,11 @@ class SceneAnalyzer(
     private val config: () -> AssistConfig,
     private val onStats: (FrameStats, Bitmap?) -> Unit,
     private val onMl: (MlResult) -> Unit,
+    /** Called with an upright preview frame every few seconds, for the segmentation model. */
+    private val onFrameForRegions: ((Bitmap) -> Unit)? = null,
 ) : ImageAnalysis.Analyzer {
+    private var lastRegions = 0L
+    @Volatile var regionsBusy = false
     private val stats = FrameStatistics(gridWidth = 160)
     private val labeler = ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.55f).build())
     /**
@@ -83,6 +87,18 @@ class SceneAnalyzer(
             overlay = buildOverlay(w, h, rowStride, cfg, rotation)
         }
         onStats(fs, overlay)
+
+        // Segmentation (sky/water/people) every ~3 s: heavier than the labelers, and regions change slowly.
+        if (cfg.ml && onFrameForRegions != null && !regionsBusy && now - lastRegions > 3000) {
+            lastRegions = now
+            runCatching {
+                val bmp = image.toBitmap()
+                val upright = if (rotation == 0) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height,
+                    android.graphics.Matrix().apply { postRotate(rotation.toFloat()) }, true)
+                regionsBusy = true
+                onFrameForRegions.invoke(upright)
+            }
+        }
 
         val media = image.image
         if (cfg.ml && !mlBusy && now - lastMl > 400 && media != null) {

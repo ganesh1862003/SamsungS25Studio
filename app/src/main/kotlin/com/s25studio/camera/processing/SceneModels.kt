@@ -68,6 +68,33 @@ class SceneModels(private val context: Context) {
         }
     }
 
+    /**
+     * Live scene regions: share of the frame that is sky, water and people, from the same sky
+     * model at a smaller input ([size] px) so it can run every few seconds on the preview.
+     */
+    suspend fun regions(bmp: Bitmap, size: Int = 256): com.s25studio.core.model.SceneRegions? = run("regions") {
+        val s = skySession ?: open(SKY_ASSET).also { skySession = it }
+        val input = chw(bmp, size, size, normalise = true)
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 3, size.toLong(), size.toLong())).use { t ->
+            s.run(mapOf("input" to t)).use { r ->
+                val out = (r[0] as OnnxTensor).floatBuffer
+                val plane = size * size
+                val logits = FloatArray(4 * plane); out.get(logits)
+                val counts = IntArray(4)
+                for (i in 0 until plane) {
+                    var best = 0; var bv = logits[i]
+                    for (c in 1..3) { val v = logits[c * plane + i]; if (v > bv) { bv = v; best = c } }
+                    counts[best]++
+                }
+                com.s25studio.core.model.SceneRegions(counts[1] / plane.toFloat(), counts[2] / plane.toFloat(), counts[3] / plane.toFloat(), System.currentTimeMillis())
+            }
+        }
+    }
+
+    /** Which engine runs the models on this phone, and the last run times (for the self-test). */
+    @Volatile var engine: String = "not loaded"; private set
+    val lastMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     /** Frees the models' memory (about 100 MB each while loaded). */
     suspend fun release() = lock.withLock {
         depthSession?.close(); depthSession = null
@@ -78,7 +105,9 @@ class SceneModels(private val context: Context) {
         lock.withLock {
             val t0 = System.nanoTime()
             val r = runCatching(block).onFailure { Log.w(TAG, "$name model failed", it) }.getOrNull()
-            Log.i(TAG, "$name model ${(System.nanoTime() - t0) / 1_000_000} ms")
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            lastMs[name] = ms
+            Log.i(TAG, "$name model $ms ms on $engine")
             r
         }
     }
@@ -92,11 +121,19 @@ class SceneModels(private val context: Context) {
             context.assets.open("models/$asset").use { i -> tmp.outputStream().use { i.copyTo(it, 1 shl 16) } }
             tmp.renameTo(f)
         }
-        val opts = OrtSession.SessionOptions().apply {
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+        fun base() = OrtSession.SessionOptions().apply {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 6))
+            setIntraOpNumThreads(threads)
         }
-        return env.createSession(f.path, opts)
+        // XNNPACK: ONNX Runtime's optimised engine for the phone's ARM cores (NEON/fp16 kernels).
+        // The S25's Hexagon NPU would need Qualcomm's QNN build of ONNX Runtime and models prepared
+        // for it; that is not used yet, so the models run on the CPU cores.
+        runCatching {
+            val o = base().apply { addXnnpack(mapOf("intra_op_num_threads" to threads.toString())); setIntraOpNumThreads(1) }
+            return env.createSession(f.path, o).also { engine = "XNNPACK, $threads CPU threads" }
+        }.onFailure { Log.w(TAG, "XNNPACK unavailable, using the default CPU engine", it) }
+        return env.createSession(f.path, base()).also { engine = "CPU, $threads threads" }
     }
 
     /** Resizes to [w]x[h] and returns planar RGB floats (0..1, or ImageNet-normalised). */

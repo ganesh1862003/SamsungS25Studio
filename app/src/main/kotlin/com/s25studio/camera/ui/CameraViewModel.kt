@@ -120,7 +120,17 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         config = { AssistConfig(appSettings.zebra, appSettings.zebraThreshold, appSettings.focusPeaking, appSettings.smartDirector) },
         onStats = { s, ov -> lastStats = s; _ui.update { it.copy(stats = s, overlay = ov ?: if (appSettings.zebra || appSettings.focusPeaking) it.overlay else null) } },
         onMl = { r -> lastMl = r; _ui.update { it.copy(mlLatencyMs = r.latencyMs) }; trackSubject(r) },
+        onFrameForRegions = { bmp -> regionsFrom(bmp) },
     )
+
+    /** Latest sky/water/people shares from the on-device segmentation model. */
+    @Volatile private var lastRegions: com.s25studio.core.model.SceneRegions? = null
+
+    private fun regionsFrom(bmp: android.graphics.Bitmap) {
+        viewModelScope.launch(Dispatchers.Default) {
+            try { g.sceneModels.regions(bmp)?.let { lastRegions = it } } finally { analyzer.regionsBusy = false }
+        }
+    }
 
     init {
         _ui.update { it.copy(availability = g.compatibility.evaluateAll().associateBy { a -> a.mode }, lensOptions = lensOptions(LensFacing.BACK)) }
@@ -398,9 +408,18 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             val passed = results.count { it.status == SettingsVerifier.Status.OK }
             val failed = results.count { it.failed }
             val nr = results.count { it.status == SettingsVerifier.Status.NOT_REPORTED }
+            // On-device AI timing on this phone (the sky/water/people model at live-preview size).
+            val aiLine = runCatching {
+                val probe = android.graphics.Bitmap.createBitmap(640, 480, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF6080A0.toInt()) }
+                g.sceneModels.regions(probe) // first run loads the model
+                val t0 = System.nanoTime(); g.sceneModels.regions(probe); val ms = (System.nanoTime() - t0) / 1_000_000
+                "INFO  On-device scene model: $ms ms per frame on ${g.sceneModels.engine}" +
+                    g.sceneModels.lastMs.filterKeys { it != "regions" }.entries.joinToString("") { (k, v) -> "; last $k run $v ms" }
+            }.getOrElse { "INFO  On-device scene model failed to run: ${it.message}" }
             val text = buildString {
                 appendLine("Settings self-test on camera ${lens.cameraId}: $passed passed, $failed failed, $nr not reported by the camera")
                 results.forEach { appendLine(it.line()) }
+                appendLine(aiLine)
             }
             _ui.update { it.copy(selfTest = SelfTestState(pending = false, running = false, results = results, report = text)) }
         }
@@ -665,11 +684,14 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             labels = ml?.labels.orEmpty(), objects = ml?.objects.orEmpty(), faces = ml?.faces.orEmpty(),
             stats = lastStats, sensor = st.readout, motion = motion.value, activeLens = st.activeLens, zoomRatio = st.zoomRatio,
             meteredEv100 = metered,
+            // Regions older than 10 s may describe a different view.
+            regions = lastRegions?.takeIf { System.currentTimeMillis() - it.timestampMs < 10_000 },
         )
         val report = runCatching { director.analyze(obs, _ui.value.settings, _ui.value.locks) }.getOrNull() ?: return
         // What the on-device models actually saw, recorded with each photo so a wrong scene can be traced.
         lastSeen = (obs.labels.sortedByDescending { it.confidence }.take(8).map { (if (it.source.startsWith("EfficientNet")) it.source.substringAfter(": ") else it.text) + " ${(it.confidence * 100).toInt()}%" } +
-            obs.faces.size.takeIf { it > 0 }?.let { listOf("$it face(s)") }.orEmpty()).joinToString(", ")
+            obs.faces.size.takeIf { it > 0 }?.let { listOf("$it face(s)") }.orEmpty() +
+            obs.regions?.let { rg -> listOf("regions sky %d%% water %d%% people %d%%".format((rg.sky * 100).toInt(), (rg.water * 100).toInt(), (rg.person * 100).toInt())) }.orEmpty()).joinToString(", ")
         _ui.update { it.copy(report = report) }
         if (appSettings.directorAutoApply && report.sceneChanged && _ui.value.mode == CameraMode.AUTO_SCENE && report.overallConfidence > 0.55f) {
             withContext(Dispatchers.Main) { applyDirector() }
