@@ -79,19 +79,31 @@ object SceneClassifier {
             evidence.getOrPut(t) { mutableListOf() } += why
         }
         // Ignore ice cream as SNOW etc. via whole-word matching; ignore very weak labels.
+        // Synonyms ("Car" and "Vehicle", "Food" and "Dish") describe one thing: the strongest label
+        // counts in full and the rest only a little, so a pair of weak guesses can't outvote the scene.
+        val labelScores = HashMap<SubjectType, MutableList<Float>>()
         for (l in obs.labels) {
             // The ImageNet model spreads its belief over 1000 fine classes, so its scores run lower.
             if (l.confidence < (if (l.source.startsWith("EfficientNet")) 0.15f else 0.3f)) continue
             val text = l.text.lowercase()
             for ((type, words) in subjectKeywords) {
-                if (words.any { matches(text, it) }) add(type, l.confidence, "${l.source}: '${l.text}' ${(l.confidence * 100).toInt()}%")
+                if (words.any { matches(text, it) }) {
+                    labelScores.getOrPut(type) { mutableListOf() } += l.confidence
+                    evidence.getOrPut(type) { mutableListOf() } += "${l.source}: '${l.text}' ${(l.confidence * 100).toInt()}%"
+                }
             }
         }
-        // Prominent detected objects weigh by area.
+        for ((type, list) in labelScores) {
+            val top = list.max()
+            scores[type] = (scores[type] ?: 0f) + top + 0.3f * (list.sum() - top)
+        }
+        // Prominent detected objects weigh by area; a small one (a passing motorbike at the edge,
+        // under 3% of the frame) says little about what the photo is of.
         for (o in obs.objects) for (l in o.labels) {
             val text = l.text.lowercase()
             for ((type, words) in subjectKeywords) if (words.any { matches(text, it) }) {
-                add(type, l.confidence * (0.5f + o.area * 2f).coerceAtMost(1.5f), "${l.source}: object '${l.text}' covering ${(o.area * 100).toInt()}% of frame")
+                val k = if (o.area < SMALL_OBJECT) 0.25f else (0.5f + o.area * 2f).coerceAtMost(1.5f)
+                add(type, l.confidence * k, "${l.source}: object '${l.text}' covering ${(o.area * 100).toInt()}% of frame")
             }
         }
         // Faces are strong evidence for people; several faces -> group.
@@ -146,6 +158,15 @@ object SceneClassifier {
                 scores[t] = v * k; evidence[t]?.add("discounted: $why")
             }
         }
+        // "Car"/"Vehicle" is ML Kit's habitual guess for dark, glossy or blurry frames (S25: a dim
+        // restaurant, and a night street with the moon). A vehicle only decides the scene with real
+        // evidence: a vehicle object of a decent size, or a very confident label.
+        scores[SubjectType.VEHICLE]?.let { v ->
+            val bigObject = obs.objects.any { o -> o.area >= VEHICLE_MIN_AREA && o.labels.any { l -> l.confidence >= 0.5f && subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } } }
+            val sureLabel = obs.labels.any { l -> l.confidence >= (if (l.source.startsWith("EfficientNet")) 0.45f else 0.8f) &&
+                subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } }
+            if (!bigObject && !sureLabel) { scores[SubjectType.VEHICLE] = v * 0.35f; evidence[SubjectType.VEHICLE]?.add("discounted: no clear vehicle in view (only a weak or small match)") }
+        }
         // A plate of food with a drink is a food scene.
         val drink = scores[SubjectType.DRINK]
         val food = scores[SubjectType.FOOD]
@@ -157,6 +178,11 @@ object SceneClassifier {
         val conf = (best.value / total.coerceAtLeast(1f)).coerceIn(0f, 1f) * (best.value.coerceAtMost(1f))
         return Scored(best.key, conf.coerceIn(0.05f, 0.99f), evidence[best.key].orEmpty().take(3))
     }
+
+    /** Objects smaller than this share of the frame barely count towards the scene. */
+    const val SMALL_OBJECT = 0.03f
+    /** A vehicle object must cover at least this share of the frame to make the scene a vehicle scene. */
+    const val VEHICLE_MIN_AREA = 0.06f
 
     private val sunWords = listOf("sunset", "sunrise", "dusk", "dawn", "afterglow", "red sky at morning", "evening")
 

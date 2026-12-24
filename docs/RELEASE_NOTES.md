@@ -1,3 +1,7 @@
+# S25 Camera Studio 0.9.0-preview.30
+
+- Scene analysis no longer calls a scene "Vehicle" from weak evidence (seen on the S25 in a dim restaurant and on a night street with the moon). A vehicle now decides the scene only when a vehicle covers a fair part of the frame, or the label is very confident. A small vehicle at the edge barely counts, and synonym labels ("Car" plus "Vehicle") no longer add up as if they were two separate clues.
+
 # S25 Camera Studio 0.9.0-preview.29
 
 - Smaller download: the app is built only for 64-bit ARM phones such as the Galaxy S25, so the AI runtime is no longer included once for each processor type.

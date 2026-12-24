@@ -223,6 +223,29 @@ class SmartDirectorTest {
         assertNotEquals(SubjectType.VEHICLE, r!!.subject.value)
     }
 
+    @Test fun nightStreetWithTheMoonIsNotAVehicle() {
+        // S25, preview.28, 8:56 pm: street light, wires, trees and the moon (ISO 2756, 1/33 s), labelled "Vehicle".
+        val street = SensorReadout(iso = 2756, exposureNs = 30_000_000L, apertureF = 1.8f, awbCct = 4700)
+        val d = director()
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Vehicle" to 0.66f, "Car" to 0.6f, "Sky" to 0.62f, "Moon" to 0.55f, "Tree" to 0.5f), street, st = stats(mean = 0.3f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        assertNotEquals(SubjectType.VEHICLE, r!!.subject.value)
+    }
+
+    @Test fun aSmallVehicleAtTheEdgeDoesNotDecideTheScene() {
+        val day = SensorReadout(iso = 50, exposureNs = 1_000_000L, apertureF = 1.8f, awbCct = 5500)
+        val bike = DetectedObject(listOf(SceneLabel("Vehicle", 0.7f, "ML Kit objects")), 0.0f, 0.8f, 0.12f, 0.98f)
+        val o = SceneObservation(0, listOf(SceneLabel("Tree", 0.7f, "ML Kit labeling"), SceneLabel("Plant", 0.6f, "ML Kit labeling")), listOf(bike), emptyList(), stats(), day, null, TestDevices.flagshipWide)
+        assertNotEquals(SubjectType.VEHICLE, SceneClassifier.subject(o).value)
+    }
+
+    @Test fun aRealCarStillCounts() {
+        val day = SensorReadout(iso = 50, exposureNs = 1_000_000L, apertureF = 1.8f, awbCct = 5500)
+        val car = DetectedObject(listOf(SceneLabel("Car", 0.8f, "ML Kit objects")), 0.15f, 0.3f, 0.85f, 0.8f)
+        val o = SceneObservation(0, listOf(SceneLabel("Car", 0.9f, "ML Kit labeling"), SceneLabel("Vehicle", 0.85f, "ML Kit labeling")), listOf(car), emptyList(), stats(), day, null, TestDevices.flagshipWide)
+        assertEquals(SubjectType.VEHICLE, SceneClassifier.subject(o).value)
+    }
+
     @Test fun imageNetVocabularyMapsDeskScene() {
         assertEquals("computer", ImageNetVocabulary.canonical(620)) // laptop
         assertEquals("computer", ImageNetVocabulary.canonical(664)) // monitor
