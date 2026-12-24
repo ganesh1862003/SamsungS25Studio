@@ -728,6 +728,9 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
      * to use a slow shutter for a single handheld JPEG, take short frames and merge them instead.
      * Pro Manual (the user's own choice), RAW, tripod use and long-exposure modes are left alone.
      */
+    /** True when a shot right now would be taken as a handheld low-light merge (so "use Night mode" is moot). */
+    fun autoMergesLowLight(): Boolean = activeLens()?.let { handheldNightPlan(_ui.value, it) != null } == true
+
     private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
         val s = ui.settings
         if (!appSettings.lowLightMerge) return null
@@ -737,7 +740,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         if (motion.value?.onTripod == true) return null
         val r = cameraState.value.readout
         val people = lastMl?.faces?.isNotEmpty() == true || ui.report?.subject?.value in setOf(SubjectType.PERSON, SubjectType.GROUP, SubjectType.EVENT)
-        return com.s25studio.engine.exposure.HandheldNight.plan(r.iso, r.exposureNs, lens, people)
+        val focal = lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio
+        return com.s25studio.engine.exposure.HandheldNight.plan(r.iso, r.exposureNs, lens, people, focal.takeIf { it > 0 })
     }
 
     /**

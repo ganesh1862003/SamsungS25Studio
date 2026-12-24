@@ -50,7 +50,7 @@ internal fun androidx.compose.ui.test.junit4.ComposeTestRule.tab(label: String):
         androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Selected)
     waitForIdle()
     if (onAllNodes(barTab).fetchSemanticsNodes().isNotEmpty()) return onNode(barTab)
-    val menu = androidx.compose.ui.test.hasContentDescription("Presets, looks, editor and library") and androidx.compose.ui.test.hasClickAction()
+    val menu = androidx.compose.ui.test.hasContentDescription("Presets, looks, editor, library and settings") and androidx.compose.ui.test.hasClickAction()
     waitUntil(10_000) { onAllNodes(menu).fetchSemanticsNodes().isNotEmpty() }
     onNode(menu).performClick()
     val item = androidx.compose.ui.test.hasText(label) and androidx.compose.ui.test.hasClickAction()

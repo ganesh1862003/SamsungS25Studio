@@ -1,6 +1,14 @@
 # S25 Camera Studio 0.9.0-preview.29
 
 - Smaller download: the app is built only for 64-bit ARM phones such as the Galaxy S25, so the AI runtime is no longer included once for each processor type.
+- Night merges (Night mode and Auto's low-light merge), after moon photos from the S25:
+  - No more coloured streaks along the edges: where a shaken frame doesn't cover the picture, that frame is left out there instead of repeating its edge pixels.
+  - A frame that can't be lined up (a big jolt) is dropped, and the photo's record says how many were left out.
+  - Tighter rejection of things that moved between frames, so a bright moon in a shaken frame doesn't leave a smear.
+  - A small, blown-out bright light (the moon, a lamp) now gets one extra short frame, and its detail is blended into the merged photo.
+- Zoomed in, slow shutters are split into short frames even at modest ISO: at 3x auto exposure chose 1/8 s and the moon came out doubled. The handheld limit now follows the focal length.
+- Photos saved without a look keep the camera's own file (no recompression), and now also record their settings in the EXIF comment.
+- Camera screen: Settings moved into the top-left menu, so the Process, Look and Format chips show their full labels. While Auto is already going to merge frames for low light, the scene card says so instead of suggesting Night mode.
 
 # S25 Camera Studio 0.9.0-preview.28
 

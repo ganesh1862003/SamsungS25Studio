@@ -49,7 +49,7 @@ class LayoutResilienceTest {
                 compose.waitForIdle()
                 val root = compose.onRoot().getBoundsInRoot()
                 assertTrue("Camera screen should stay portrait (rotation $r): $root", root.bottom > root.right)
-                for (cd in listOf("Take photo", "Switch camera", "Settings", "Open last photo")) {
+                for (cd in listOf("Take photo", "Switch camera", "Presets, looks, editor, library and settings", "Open last photo")) {
                     val b = compose.onNodeWithContentDescription(cd).assertIsDisplayed().getBoundsInRoot()
                     assertTrue("$cd is outside the window at rotation $r: $b vs $root",
                         b.left >= root.left - 1.dp && b.right <= root.right + 1.dp && b.top >= root.top - 1.dp && b.bottom <= root.bottom + 1.dp)

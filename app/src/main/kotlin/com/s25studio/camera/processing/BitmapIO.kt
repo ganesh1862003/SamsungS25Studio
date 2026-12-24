@@ -81,7 +81,8 @@ object BitmapIO {
      * Copy photographic EXIF from the source JPEG to the processed JPEG, set orientation to normal
      * (pixels are already upright) and optionally strip GPS.
      */
-    fun copyExif(srcBytes: ByteArray, dstFile: File, stripLocation: Boolean, software: String, extraComment: String? = null) {
+    /** [inPlace]: [dstFile] holds the camera's own file, still unrotated, so its orientation tag is kept. */
+    fun copyExif(srcBytes: ByteArray, dstFile: File, stripLocation: Boolean, software: String, extraComment: String? = null, inPlace: Boolean = false) {
         val src = runCatching { ExifInterface(ByteArrayInputStream(srcBytes)) }.getOrNull() ?: return
         val dst = ExifInterface(dstFile.absolutePath)
         val tags = listOf(
@@ -100,7 +101,8 @@ object BitmapIO {
             ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP,
         )
         for (t in tags + if (stripLocation) emptyList() else gps) src.getAttribute(t)?.let { dst.setAttribute(t, it) }
-        dst.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+        if (stripLocation) for (t in gps) dst.setAttribute(t, null)
+        if (!inPlace) dst.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
         dst.setAttribute(ExifInterface.TAG_SOFTWARE, software)
         extraComment?.let { dst.setAttribute(ExifInterface.TAG_USER_COMMENT, it) }
         dst.saveAttributes()

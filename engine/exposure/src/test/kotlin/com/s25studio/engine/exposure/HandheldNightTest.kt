@@ -25,4 +25,13 @@ class HandheldNightTest {
         assertNull(HandheldNight.plan(3200, 16_000_000L, lens, people = false)) // already 1/60
         assertNull(HandheldNight.plan(400, 40_000_000L, lens, people = false))  // slow but low ISO: decent light
     }
+
+    @Test fun zoomedInSlowShotIsSplitEvenAtModestIso() {
+        // S25 at 3x (69 mm eq): Auto took 1/8 s at ISO 800 of the moon; it came out doubled.
+        assertNull(HandheldNight.plan(800, 125_000_000L, lens, people = false)) // without the focal length: old rule
+        val p = HandheldNight.plan(800, 125_000_000L, lens, people = false, focalEq35 = 69.0)!!
+        assertTrue("frame shutter ${p.shutterNs}", p.shutterNs <= 1_000_000_000L / 69 + 1)
+        // At 1x a 1/30 s, ISO 400 shot is still fine as one frame.
+        assertNull(HandheldNight.plan(400, 33_000_000L, lens, people = false, focalEq35 = 23.0))
+    }
 }

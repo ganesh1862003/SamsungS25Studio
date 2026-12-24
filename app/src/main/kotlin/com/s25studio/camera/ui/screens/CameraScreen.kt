@@ -160,16 +160,19 @@ fun CameraScreen(
                 if (screens.isNotEmpty()) Box {
                     var menu by remember { mutableStateOf(false) }
                     IconButton(onClick = { menu = true }, modifier = Modifier.size(t.touchTarget)) {
-                        Icon(Icons.Filled.Apps, "Presets, looks, editor and library", tint = Color.White, modifier = Modifier.rotate(iconAngle))
+                        Icon(Icons.Filled.Apps, "Presets, looks, editor, library and settings", tint = Color.White, modifier = Modifier.rotate(iconAngle))
                     }
                     androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         screens.forEach { (label, icon, route) ->
                             androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, null) },
                                 onClick = { menu = false; onOpenScreen(route) })
                         }
+                        // Settings lives in this menu so the top row has room for the three chips' full labels.
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Filled.Settings, null) },
+                            onClick = { menu = false; onOpenSettings() })
                     }
                 }
-                IconButton(onClick = onOpenSettings, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White, modifier = Modifier.rotate(iconAngle)) }
+                if (screens.isEmpty()) IconButton(onClick = onOpenSettings, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White, modifier = Modifier.rotate(iconAngle)) }
                 IconButton(onClick = { vm.updateSettings { it.copy(flash = !it.flash) } }, modifier = Modifier.size(t.touchTarget)) {
                     Icon(if (ui.settings.flash) Icons.Filled.FlashOn else Icons.Filled.FlashOff, if (ui.settings.flash) "Flash on" else "Flash off", tint = Color.White, modifier = Modifier.rotate(iconAngle))
                 }
@@ -244,7 +247,9 @@ fun CameraScreen(
             if (settings.smartDirector && !showManual && ui.report != null) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
             // Hidden while the manual panel is open, so the two don't stack over the viewfinder.
             if (settings.smartDirector && !showManual) ui.report?.let { rep ->
-                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING }
+                // While Auto already merges short frames for low light, "use Night mode" / "shake will blur" don't apply.
+                val merging = ui.mode != CameraMode.NIGHT && cam.readout.iso != null && vm.autoMergesLowLight()
+                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) }
                 // One card size and place in every state (suggestion, warning, unsure): full width, fixed height,
                 // text on the left, the optional fix button on the right.
                 Row(Modifier.fillMaxWidth().widthIn(max = 560.dp).height(64.dp).clip(RoundedCornerShape(t.cornerLarge))
@@ -256,7 +261,7 @@ fun CameraScreen(
                     Column(Modifier.weight(1f)) {
                         Text("${rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(warn?.message ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
+                        Text(warn?.message ?: (if (merging) "Low light: several short frames will be merged for a sharp photo" else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
                         ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),
                             color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }

@@ -21,6 +21,7 @@ import com.s25studio.engine.imaging.Detail
 import com.s25studio.engine.imaging.EditRecipe
 import com.s25studio.engine.imaging.EditRenderer
 import com.s25studio.engine.imaging.computational.HdrFusion
+import com.s25studio.engine.imaging.computational.HighlightRecovery
 import com.s25studio.engine.imaging.computational.Panorama
 import com.s25studio.engine.imaging.computational.Stacker
 import com.s25studio.engine.exposure.LongExposurePlanner
@@ -211,6 +212,9 @@ class CapturePipeline(
         val n = s.stackFrames.coerceIn(2, Stacker.MAX_SUPPORTED_FRAMES)
         val stacker = Stacker(mode, align = align, noiseSigma = 0.03f, maxFrames = n)
         var firstBytes: ByteArray? = null
+        var recoverHighlights = false
+        var shortFrame: ByteArray? = null
+        var shortStops = 0f
         if (frameExposure != null) {
             camera.setExposureOverride(frameExposure.first, frameExposure.second)
             delay(400) // let the manual exposure reach the sensor before the first frame
@@ -222,15 +226,50 @@ class CapturePipeline(
                 camera.captureJpegToFile(f)
                 val bytes = f.readBytes(); f.delete()
                 if (firstBytes == null) firstBytes = bytes
-                withContext(Dispatchers.Default) { stacker.add(BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096))) }
+                withContext(Dispatchers.Default) {
+                    val img = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096))
+                    if (i == 0 && mode == Stacker.Mode.DENOISE) recoverHighlights = HighlightRecovery.worthIt(img)
+                    stacker.add(img)
+                }
+            }
+            // A small blown-out light (the moon, a lamp): one short frame keeps its detail.
+            if (recoverHighlights && lens.supportsManualSensor && lens.isoRange != null) {
+                val r = camera.state.value.readout
+                val frameIso = frameExposure?.first ?: r.iso
+                val frameT = frameExposure?.second ?: r.exposureNs
+                if (frameIso != null && frameT != null) {
+                    // "Looney 11": a sunlit (moonlit-surface) subject is right at f/11, 1/ISO s; scaled to this lens' aperture.
+                    val iso = lens.isoRange!!.lower
+                    val n = lens.apertures.firstOrNull() ?: 1.8f
+                    val t = ((n / 11.0) * (n / 11.0) / iso * 1e9).toLong()
+                    progress(CaptureProgress.Processing("Bright light: one short frame"))
+                    camera.setExposureOverride(iso, t)
+                    delay(400)
+                    val f = File(media.tempDir(), "stack_short.jpg")
+                    camera.captureJpegToFile(f)
+                    shortFrame = f.readBytes(); f.delete()
+                    shortStops = kotlin.math.log2((frameIso.toDouble() * frameT) / (iso.toDouble() * t)).toFloat()
+                }
             }
         } finally {
-            if (frameExposure != null) camera.apply(s) else camera.lockAutoExposure(false)
+            if (frameExposure == null) camera.lockAutoExposure(false)
+            // Manual frames (the low-light plan or the short highlight frame) hand back to the normal settings.
+            if (frameExposure != null || recoverHighlights) camera.apply(s)
         }
         progress(CaptureProgress.Processing("Merging ${stacker.frames} frames"))
-        val result = withContext(Dispatchers.Default) { stacker.result().also { com.s25studio.engine.imaging.computational.Gain.apply(it, gainEv) } }
+        val result = withContext(Dispatchers.Default) {
+            stacker.result().also { out ->
+                com.s25studio.engine.imaging.computational.Gain.apply(out, gainEv)
+                shortFrame?.let { sb ->
+                    val short = BitmapIO.toArgb(BitmapIO.decodeUpright(sb, 4096))
+                    if (short.width == out.width && short.height == out.height) HighlightRecovery.blend(out, short, shortStops + gainEv.toFloat())
+                }
+            }
+        }
         val detail = if (mode == Stacker.Mode.DENOISE) Detail(sharpening = 0.25f, noiseReduction = 0.1f, colorNoiseReduction = 0.3f) else Detail()
-        val note = "${mode.name.lowercase()} stack of ${stacker.frames} frames"
+        val note = "${mode.name.lowercase()} stack of ${stacker.frames - stacker.rejected} frames" +
+            (if (stacker.rejected > 0) " (${stacker.rejected} shaken frame(s) left out)" else "") +
+            (if (shortFrame != null) ", bright-light detail from a %.0f-stop shorter frame".format(shortStops) else "")
         val id = saveProcessed(result, firstBytes!!, media.newBaseName("S25ST"), s.look, s.lookIntensity, meta, detail, note)
         return CaptureOutcome(listOf(id), "Merged ${stacker.frames} frames" + if (mode == Stacker.Mode.DENOISE) " (~%.1fx less noise)".format(stacker.expectedNoiseReduction) else "")
     }
@@ -341,7 +380,9 @@ class CapturePipeline(
                 val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, b)
                 w = b.outWidth; h = b.outHeight
-                return@withContext insert(base, outBytes, bytes, original, rawUri, w, h, look, recipe, meta, rewriteExif = false)
+                // EXIF is rewritten in place (no recompression) so these photos also record their settings;
+                // Ultra HDR files are left byte-for-byte, so their gain map can't be disturbed.
+                return@withContext insert(base, outBytes, bytes, original, rawUri, w, h, look, recipe, meta, rewriteExif = !passthrough, inPlace = true)
             }
             val img = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes))
             val rendered = renderer.render(EditRenderer.Inputs(img), recipe)
@@ -367,7 +408,7 @@ class CapturePipeline(
         }
 
     private suspend fun insert(base: String, outBytes: ByteArray, exifSource: ByteArray, original: File?, rawUri: Uri?, w: Int, h: Int,
-                               look: LookId, recipe: EditRecipe, meta: CaptureMeta, rewriteExif: Boolean): Long {
+                               look: LookId, recipe: EditRecipe, meta: CaptureMeta, rewriteExif: Boolean, inPlace: Boolean = false): Long {
         // PNG output is detected from the bytes, so every save path handles it the same way.
         val png = outBytes.size > 8 && outBytes[0] == 0x89.toByte() && outBytes[1] == 'P'.code.toByte() && outBytes[2] == 'N'.code.toByte()
         val ext = if (png) "png" else "jpg"
@@ -378,7 +419,7 @@ class CapturePipeline(
         val actual = actualSettings(exifSource)
         val details = listOfNotNull(actual?.let { "Camera used: $it" }, meta.summary.ifBlank { null }).joinToString("\n")
         if (rewriteExif && !png) BitmapIO.copyExif(exifSource, tmp, meta.stripLocation, "S25 Camera Studio",
-            "S25 Camera Studio | " + details.replace("\n", " | ").replace(" · ", ", ").replace("×", "x"))
+            "S25 Camera Studio | " + details.replace("\n", " | ").replace(" · ", ", ").replace("×", "x"), inPlace = inPlace)
         val uri = media.saveFile("$base.$ext", if (png) "image/png" else "image/jpeg", tmp)
         tmp.delete()
         return photos.insert(PhotoEntity(

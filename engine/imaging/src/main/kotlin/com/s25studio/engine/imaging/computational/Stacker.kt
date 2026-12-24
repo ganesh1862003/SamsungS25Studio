@@ -33,6 +33,8 @@ class Stacker(
     private var wsum: CharArray? = null
     private var maxImg: IntArray? = null
     var frames = 0; private set
+    /** Frames left out because they could not be lined up with the first one (a big jolt). */
+    var rejected = 0; private set
     val offsets = mutableListOf<Alignment.Offset>()
 
     init { require(maxFrames in 1..MAX_SUPPORTED_FRAMES) }
@@ -47,37 +49,72 @@ class Stacker(
             val n = frame.width * frame.height
             if (mode == Mode.LIGHTEN) maxImg = frame.pixels.copyOf()
             else { sumR = CharArray(n); sumG = CharArray(n); sumB = CharArray(n); wsum = CharArray(n) }
-            accumulate(frame, frame, isRef = true)
+            accumulate(frame, frame, isRef = true, o = Alignment.Offset(0, 0))
             offsets += Alignment.Offset(0, 0)
             frames = 1
             return
         }
         require(frame.width == r.width && frame.height == r.height) { "Frame size mismatch" }
         if (frames >= maxFrames) return
-        val aligned = if (align) {
-            val o = Alignment.estimate(r, frame)
-            offsets += o
-            Alignment.shift(frame, o)
-        } else { offsets += Alignment.Offset(0, 0); frame }
-        accumulate(aligned, r, isRef = false)
+        val o = if (align) Alignment.estimate(r, frame) else Alignment.Offset(0, 0)
+        // A frame that is far off, or still doesn't match after alignment, would only add smears.
+        if (align && mode != Mode.LIGHTEN && (abs(o.dx) > r.width * MAX_SHIFT || abs(o.dy) > r.height * MAX_SHIFT || mismatch(r, frame, o) > MAX_MISMATCH)) {
+            rejected++; frames++; return
+        }
+        offsets += o
+        accumulate(frame, r, isRef = false, o = o)
         frames++
     }
 
-    private fun accumulate(f: ArgbImage, r: ArgbImage, isRef: Boolean) {
-        val n = f.width * f.height
+    /** Mean brightness difference to the reference on a coarse grid, after shifting by [o]. */
+    private fun mismatch(r: ArgbImage, f: ArgbImage, o: Alignment.Offset): Float {
+        val w = r.width; val h = r.height; val step = maxOf(1, maxOf(w, h) / 160)
+        var s = 0f; var n = 0
+        var y = 0
+        while (y < h) {
+            val sy = y + o.dy
+            if (sy in 0 until h) {
+                var x = 0
+                while (x < w) {
+                    val sx = x + o.dx
+                    if (sx in 0 until w) { s += abs(Px.luma(r.pixels[y * w + x]) - Px.luma(f.pixels[sy * w + sx])); n++ }
+                    x += step
+                }
+            }
+            y += step
+        }
+        return if (n == 0) 1f else s / n
+    }
+
+    /**
+     * Adds frame [f], shifted by [o] onto the reference. Pixels the shifted frame doesn't cover are
+     * left out (the reference fills them), instead of repeating the frame's edge, which drew
+     * coloured streaks along the borders.
+     */
+    private fun accumulate(f: ArgbImage, r: ArgbImage, isRef: Boolean, o: Alignment.Offset) {
+        val fw = f.width; val h = f.height
         if (mode == Mode.LIGHTEN) {
             val m = maxImg!!
-            for (i in 0 until n) {
-                val a = m[i]; val b = f.pixels[i]
-                m[i] = Px.pack(255, maxOf(Px.r(a), Px.r(b)), maxOf(Px.g(a), Px.g(b)), maxOf(Px.b(a), Px.b(b)))
-            }
+            for (y in 0 until h) { val sy = y + o.dy; if (sy !in 0 until h) continue
+                for (x in 0 until fw) { val sx = x + o.dx; if (sx !in 0 until fw) continue
+                    val i = y * fw + x; val a = m[i]; val b = f.pixels[sy * fw + sx]
+                    m[i] = Px.pack(255, maxOf(Px.r(a), Px.r(b)), maxOf(Px.g(a), Px.g(b)), maxOf(Px.b(a), Px.b(b)))
+                } }
             return
         }
         val sr = sumR!!; val sg = sumG!!; val sb = sumB!!; val ws = wsum!!
-        val sigma = (0.05f + 3f * noiseSigma)
+        // Tight enough that a bright object in a different place (the moon in a shaken frame) is
+        // rejected, loose enough that sensor noise still averages out.
+        val sigma = (0.03f + 2f * noiseSigma)
         val inv2s2 = 1f / (2f * sigma * sigma)
-        for (i in 0 until n) {
-            val p = f.pixels[i]
+        for (y in 0 until h) {
+          val sy = y + o.dy
+          if (sy !in 0 until h) continue
+          for (x in 0 until fw) {
+            val sx = x + o.dx
+            if (sx !in 0 until fw) continue
+            val i = y * fw + x
+            val p = f.pixels[sy * fw + sx]
             val w = if (isRef || mode == Mode.LONG_EXPOSURE) wScale else {
                 val d = abs(Px.luma(p) - Px.luma(r.pixels[i]))
                 (wScale * exp(-d * d * inv2s2)).toInt()
@@ -87,6 +124,7 @@ class Stacker(
             sg[i] = (sg[i].code + Px.g(p) * w).toChar()
             sb[i] = (sb[i].code + Px.b(p) * w).toChar()
             ws[i] = (ws[i].code + w).toChar()
+          }
         }
     }
 
@@ -103,7 +141,13 @@ class Stacker(
     }
 
     /** Expected noise reduction factor for the frames stacked so far. */
-    val expectedNoiseReduction: Float get() = sqrt(frames.toFloat())
+    val expectedNoiseReduction: Float get() = sqrt((frames - rejected).coerceAtLeast(1).toFloat())
 
-    companion object { const val MAX_SUPPORTED_FRAMES = 32 }
+    companion object {
+        const val MAX_SUPPORTED_FRAMES = 32
+        /** Largest shift accepted, as a fraction of the frame size. */
+        const val MAX_SHIFT = 0.06f
+        /** Mean brightness difference above which an aligned frame is treated as not matching. */
+        const val MAX_MISMATCH = 0.08f
+    }
 }

@@ -1,0 +1,63 @@
+package com.s25studio.engine.imaging.computational
+
+import com.s25studio.engine.imaging.ArgbImage
+import com.s25studio.engine.imaging.Px
+import org.junit.Assert.*
+import org.junit.Test
+
+class NightStackTest {
+    /** Dark textured night scene with a bright "moon" disc at (mx, my); [ox],[oy] shift the whole frame. */
+    private fun night(ox: Int = 0, oy: Int = 0, moonLevel: Int = 255, mx: Int = 150, my: Int = 60): ArgbImage {
+        val w = 300; val h = 200
+        return ArgbImage(w, h, IntArray(w * h) { i ->
+            val x = i % w + ox; val y = i / w + oy
+            val dx = x - mx; val dy = y - my
+            if (dx * dx + dy * dy < 100) {
+                val crater = if ((x / 3 + y / 3) % 2 == 0) moonLevel else (moonLevel * 0.7f).toInt()
+                Px.pack(255, crater, crater, crater)
+            } else {
+                // Irregular blocks (not a repeating pattern, which alignment could match at the wrong offset).
+                val hsh = ((x / 8) * 73856093 xor (y / 8) * 19349663) and 0xFFFF
+                val v = 20 + (hsh % 40) + (if (y > 140) 30 else 0)
+                Px.pack(255, v, v + 5, v + 10)
+            }
+        })
+    }
+
+    @Test fun shiftedFramesDontStreakTheEdges() {
+        val st = Stacker(Stacker.Mode.DENOISE, align = true, noiseSigma = 0.03f, maxFrames = 4)
+        st.add(night()); st.add(night(ox = 12, oy = 9)); st.add(night(ox = -10, oy = -8)); st.add(night(ox = 6, oy = -12))
+        val out = st.result(); val ref = night()
+        // Border pixels must come from the reference, not from a repeated edge row of a shifted frame.
+        for (x in 0 until 300 step 7) {
+            assertEquals("top edge x=$x", Px.luma(ref[x, 0]), Px.luma(out[x, 0]), 0.03f)
+            assertEquals("bottom edge x=$x", Px.luma(ref[x, 199]), Px.luma(out[x, 199]), 0.03f)
+        }
+        for (y in 0 until 200 step 7) assertEquals("left edge y=$y", Px.luma(ref[0, y]), Px.luma(out[0, y]), 0.03f)
+    }
+
+    @Test fun aWildlyShakenFrameIsLeftOut() {
+        val st = Stacker(Stacker.Mode.DENOISE, align = true, noiseSigma = 0.03f, maxFrames = 3)
+        // The third frame shows something else entirely (the phone swung away).
+        st.add(night()); st.add(night(ox = 3)); st.add(ArgbImage(300, 200, IntArray(300 * 200) { i -> val v = 120 + (i % 300) / 4; Px.pack(255, v, v, v) }))
+        assertEquals(1, st.rejected)
+    }
+
+    @Test fun blownMoonGetsItsDetailBack() {
+        val merged = night(moonLevel = 255)
+        // Short frame: dark scene, moon well exposed with visible craters.
+        val short = night(moonLevel = 160).also { img -> for (i in img.pixels.indices) if (Px.luma(img.pixels[i]) < 0.4f) img.pixels[i] = Px.pack(255, 2, 2, 2) }
+        assertTrue(HighlightRecovery.worthIt(merged))
+        HighlightRecovery.blend(merged, short, 6f)
+        // Craters: two neighbouring moon pixels now differ instead of both being 255.
+        val a = Px.luma(merged[150, 60]); val b = Px.luma(merged[153, 60])
+        assertTrue("moon detail: $a vs $b", kotlin.math.abs(a - b) > 0.1f)
+        // The dark scene is untouched.
+        assertEquals(night()[20, 180], merged[20, 180])
+    }
+
+    @Test fun brightScenesDontTriggerRecovery() {
+        assertFalse(HighlightRecovery.worthIt(ArgbImage.filled(200, 200, Px.pack(255, 255, 255, 255))))
+        assertFalse(HighlightRecovery.worthIt(ArgbImage.filled(200, 200, Px.pack(255, 40, 40, 40))))
+    }
+}
