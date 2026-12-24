@@ -68,6 +68,19 @@ data class FrameStats(
     val topToBottomRatio: Float,
     /** Mean absolute luma difference to the previous frame (subject/scene motion). */
     val frameDifference: Float,
+    /** Centre of the blown-out pixels (0..1), or -1 when nothing is blown out. */
+    val brightSpotX: Float = -1f, val brightSpotY: Float = -1f,
+    /** Share of the frame covered by the blown-out pixels' bounding box. */
+    val brightSpotBox: Float = 0f,
+    /**
+     * Glow around the bright spot: share of the ring 1.5-4x its radius that is lit well above the
+     * frame's median. High on a smudged lens or in haze (a soft halo around the moon or a lamp).
+     */
+    val glow: Float = 0f,
+    /** Largest share of near-white pixels in any 8% border band: a light source at the frame edge. */
+    val edgeGlare: Float = 0f,
+    /** Which border that is: "left", "right", "top", "bottom", or "" when none. */
+    val glareSide: String = "",
 )
 
 /** Metadata reported by the camera for the current preview frame (CaptureResult). */

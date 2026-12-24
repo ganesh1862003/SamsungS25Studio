@@ -297,4 +297,21 @@ class SmartDirectorTest {
         val auto = director().analyze(obs(listOf("Chair" to 0.7f), sensor).copy(meteredEv100 = 4.7), CaptureSettings(), ManualLocks())
         assertTrue(auto.warnings.none { it.action == QuickFix.MATCH_LIGHT })
     }
+
+    @Test fun moonInManualGetsExposeMoonNotTooDark() {
+        // S25 Pro Manual at 3x, 1:06 am: ISO 937, 1/33 s; the moon a blown white disc in a dark sky,
+        // and the card said "about 3 stops too dark" with Match light.
+        val sensor = SensorReadout(iso = 937, exposureNs = 30_000_000L, apertureF = 2.4f, awbCct = 5800)
+        val manual = CaptureSettings(iso = 937, shutterNs = 30_000_000L)
+        val moonFrame = stats(mean = 0.12f, hi = 0.004f)
+        val rep = director().analyze(obs(listOf("Sky" to 0.8f, "Moon" to 0.7f), sensor, st = moonFrame).copy(meteredEv100 = 1.0), manual, ManualLocks())
+        val w = rep.warnings.first()
+        assertEquals(QuickFix.EXPOSE_MOON, w.action)
+        assertTrue(rep.warnings.none { it.action == QuickFix.MATCH_LIGHT })
+        // Expose moon: base ISO and a fast shutter (Looney 11 + 1 stop at f/2.4 is about 1/1000 s).
+        val tele = TestDevices.flagshipWide.copy(apertures = listOf(2.4f))
+        val (iso, t) = com.s25studio.engine.exposure.ExposureEngine.moonExposure(tele)!!
+        assertEquals(100, iso)
+        assertTrue("shutter $t ns", t in 500_000L..2_000_000L)
+    }
 }

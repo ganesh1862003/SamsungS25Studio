@@ -213,6 +213,15 @@ fun DirectorSheet(report: DirectorReport?, presetNotes: List<String>, onApply: (
                 }
             }
         }
+        if (report.expert.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp)); Text("Photographer's tips", style = MaterialTheme.typography.titleMedium)
+            report.expert.forEach { t ->
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Text("• " + t.message, style = MaterialTheme.typography.bodyMedium)
+                    Text("Seen: " + t.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp)); Text("Recommendations", style = MaterialTheme.typography.titleMedium)
         report.recommendations.forEach { r ->
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {

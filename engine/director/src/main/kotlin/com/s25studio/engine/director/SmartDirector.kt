@@ -33,7 +33,8 @@ data class Recommendation(
 )
 
 /** One-tap fix the viewfinder can offer next to a warning. */
-enum class QuickFix(val label: String) { NIGHT_MODE("Night mode"), ZOOM_1X("Use 1x"), MATCH_LIGHT("Match light") }
+enum class QuickFix(val label: String) { NIGHT_MODE("Night mode"), ZOOM_1X("Use 1x"), MATCH_LIGHT("Match light"), EXPOSE_MOON("Expose moon"),
+    ZOOM_2X("Use 2x"), ZOOM_3X("Use 3x"), HDR_MODE("HDR"), EV_UP("+0.7 EV"), EV_DOWN("-0.7 EV") }
 
 data class Warning(val severity: Severity, val message: String, val fix: String?, val action: QuickFix? = null)
 
@@ -56,6 +57,8 @@ data class DirectorReport(
     /** True when the dominant scene changed since the previous stable report. */
     val sceneChanged: Boolean,
     val overallConfidence: Float,
+    /** Photographer's advice for this frame, most useful first (see [ExpertAdvisor]). */
+    val expert: List<ExpertTip> = emptyList(),
 )
 
 /**
@@ -185,7 +188,17 @@ class SmartDirector(
         // the frame's brightness, so the gap to the EV the settings expose for is the error in stops.
         val metered = obs.meteredEv100
         val sIso = obs.sensor.iso; val sT = obs.sensor.exposureNs; val sN = obs.sensor.apertureF ?: lens?.apertures?.firstOrNull()
-        if (current.iso != null && current.shutterNs != null && metered != null && sIso != null && sT != null && sN != null) {
+        // A small, very bright subject in a dark frame (the moon): the average brightness meters the
+        // dark sky, so "too dark" advice would blow the moon out further (S25, 3x at 1:06 am: ISO 937,
+        // 1/33 s, the moon a white disc, and the card said 3 stops too dark). Expose for the moon instead.
+        val st2 = obs.stats
+        val smallBright = st2 != null && st2.highlightClipFraction in 0.00002f..0.03f && st2.p50 < 0.3f &&
+            (st2.brightSpotX < 0f || st2.brightSpotBox <= 0.03f)
+        if (current.iso != null && current.shutterNs != null && smallBright) {
+            val moon = subject.value == SubjectType.NIGHT_SKY || obs.labels.any { it.confidence >= 0.4f && it.text.equals("moon", ignoreCase = true) }
+            warnings.add(0, Warning(Severity.WARNING, if (moon) "The moon is blown out: this exposure is set for the dark sky." else "A small bright light is blown out at this exposure.",
+                "Tap Expose moon for base ISO and a fast shutter that keep its detail; the sky goes dark, as it should.", QuickFix.EXPOSE_MOON))
+        } else if (current.iso != null && current.shutterNs != null && metered != null && sIso != null && sT != null && sN != null) {
             val off = ExposureEngine.sceneEv100FromReadout(sN, sT, sIso) - metered
             if (off > 1.5) warnings.add(0, Warning(Severity.WARNING, "Manual exposure is about %.0f stops too dark for this light.".format(off),
                 "Tap Match light to set ISO and shutter for this scene, or switch to Auto Scene.", QuickFix.MATCH_LIGHT))
@@ -213,7 +226,10 @@ class SmartDirector(
         val (proposed, skipped) = resolved?.let { applyLocks(it.capture, current, locks) } ?: (null to emptyList())
 
         lastTs = obs.timestampMs
-        return DirectorReport(obs.timestampMs, subject, lighting, env, ev, preset, resolved, recs, warnings, tips, proposed, skipped, changed, conf)
+        val expert = runCatching { ExpertAdvisor.advise(obs, subject.value, lighting.value, env.value, ev, current) }.getOrDefault(emptyList())
+            // The manual-exposure moon warning above already offers the same fix.
+            .filterNot { t -> warnings.any { it.action != null && it.action == t.action } }
+        return DirectorReport(obs.timestampMs, subject, lighting, env, ev, preset, resolved, recs, warnings, tips, proposed, skipped, changed, conf, expert)
     }
 
     private fun clipFixEv(fraction: Float) = (0.3f + fraction * 6f).coerceAtMost(2f)

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
@@ -250,31 +251,38 @@ fun CameraScreen(
                 // While Auto already merges short frames for low light, "use Night mode" / "shake will blur" don't apply.
                 val merging = ui.mode != CameraMode.NIGHT && cam.readout.iso != null && vm.autoMergesLowLight()
                 val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) }
+                // With nothing wrong, the card shows the photographer's best tip for this frame instead.
+                fun usable(a: com.s25studio.engine.director.QuickFix?): Boolean = when (a) {
+                    null -> true
+                    com.s25studio.engine.director.QuickFix.NIGHT_MODE -> ui.mode != CameraMode.NIGHT && ui.availability[CameraMode.NIGHT]?.available == true
+                    com.s25studio.engine.director.QuickFix.ZOOM_1X -> cam.zoomRatio > 1.2f || cam.zoomRatio < 0.9f
+                    com.s25studio.engine.director.QuickFix.ZOOM_2X -> kotlin.math.abs(cam.zoomRatio - 2f) > 0.2f && ui.lensOptions.any { kotlin.math.abs(it.zoomRatio - 2f) < 0.1f }
+                    com.s25studio.engine.director.QuickFix.ZOOM_3X -> cam.zoomRatio < 2.5f && ui.lensOptions.any { kotlin.math.abs(it.zoomRatio - 3f) < 0.1f }
+                    com.s25studio.engine.director.QuickFix.HDR_MODE -> ui.mode != CameraMode.HDR && ui.availability[CameraMode.HDR]?.available == true
+                    com.s25studio.engine.director.QuickFix.MATCH_LIGHT, com.s25studio.engine.director.QuickFix.EXPOSE_MOON,
+                    com.s25studio.engine.director.QuickFix.EV_UP, com.s25studio.engine.director.QuickFix.EV_DOWN -> true
+                }
+                val tip = if (warn == null) rep.expert.firstOrNull { usable(it.action) || it.action == null } else null
+                val tipAction = tip?.action?.takeIf { usable(it) }
                 // One card size and place in every state (suggestion, warning, unsure): full width, fixed height,
                 // text on the left, the optional fix button on the right.
                 Row(Modifier.fillMaxWidth().widthIn(max = 560.dp).height(64.dp).clip(RoundedCornerShape(t.cornerLarge))
                     .background(t.overlayScrim).clickable(onClickLabel = "Open recommendations", role = Role.Button) { showDirector = true }.padding(horizontal = 12.dp, vertical = 6.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = "Smart Director: ${rep.subject.value.label}, ${rep.lighting.value.label}. ${warn?.message ?: ""}" },
+                    .semantics(mergeDescendants = true) { contentDescription = "Smart Director: ${rep.subject.value.label}, ${rep.lighting.value.label}. ${warn?.message ?: tip?.message ?: ""}" },
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (warn != null) Icons.Filled.Warning else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
+                    Icon(if (warn != null) Icons.Filled.Warning else if (tip != null) Icons.Filled.Lightbulb else Icons.Filled.AutoAwesome, null, tint = if (warn != null) t.warning else t.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
                         // When unsure, the title says so too, instead of naming a subject the line below disowns.
                         val unsure = rep.preset == null && rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE
                         Text("${if (unsure) "Scene unclear" else rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(warn?.message ?: (if (merging) "Low light: several short frames will be merged for a sharp photo" else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
+                        Text(warn?.message ?: tip?.message ?: (if (merging) "Low light: several short frames will be merged for a sharp photo" else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
                         ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),
                             color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     // One-tap fix for the warning (Night mode, back to 1x), when it applies here.
-                    val fix = warn?.action?.takeIf { a ->
-                        when (a) {
-                            com.s25studio.engine.director.QuickFix.NIGHT_MODE -> ui.mode != CameraMode.NIGHT && ui.availability[CameraMode.NIGHT]?.available == true
-                            com.s25studio.engine.director.QuickFix.ZOOM_1X -> cam.zoomRatio > 1.2f
-                            com.s25studio.engine.director.QuickFix.MATCH_LIGHT -> true
-                        }
-                    }
+                    val fix = warn?.action?.takeIf { usable(it) } ?: tipAction
                     if (fix != null) {
                         Spacer(Modifier.width(8.dp))
                         Pill(fix.label, true, {
@@ -282,9 +290,15 @@ fun CameraScreen(
                                 com.s25studio.engine.director.QuickFix.NIGHT_MODE -> vm.setMode(CameraMode.NIGHT, owner, previewView.surfaceProvider)
                                 com.s25studio.engine.director.QuickFix.ZOOM_1X -> vm.setZoom(1f)
                                 com.s25studio.engine.director.QuickFix.MATCH_LIGHT -> vm.matchLight()
+                                com.s25studio.engine.director.QuickFix.EXPOSE_MOON -> vm.exposeMoon()
+                                com.s25studio.engine.director.QuickFix.ZOOM_2X -> vm.setZoom(2f)
+                                com.s25studio.engine.director.QuickFix.ZOOM_3X -> vm.setZoom(3f)
+                                com.s25studio.engine.director.QuickFix.HDR_MODE -> vm.setMode(CameraMode.HDR, owner, previewView.surfaceProvider)
+                                com.s25studio.engine.director.QuickFix.EV_UP -> vm.nudgeEv(0.7f)
+                                com.s25studio.engine.director.QuickFix.EV_DOWN -> vm.nudgeEv(-0.7f)
                             }
                             if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }, sub = warn.fix ?: fix.label)
+                        }, sub = warn?.fix ?: tip?.why ?: fix.label)
                     }
                 }
             }

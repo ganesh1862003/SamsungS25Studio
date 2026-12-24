@@ -675,6 +675,23 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         _ui.update { it.copy(message = "Matched the light: ISO $iso, ${ShutterFormat.format(t)} (scene EV %.1f)".format(ev)) }
     }
 
+    /** Director quick fix: base ISO and a fast shutter for the moon (Looney 11 for this lens). Stays in manual. */
+    fun exposeMoon() {
+        val lens = cameraState.value.activeLens
+        val m = lens?.let { com.s25studio.engine.exposure.ExposureEngine.moonExposure(it) }
+        if (m == null) { _ui.update { it.copy(message = "This lens has no manual exposure") }; return }
+        val (iso, t) = m
+        // Locked, so live calibration and the night merge don't put the dark-sky exposure back.
+        updateSettings(lockChange = { it.copy(iso = true, shutter = true) }) { it.copy(iso = iso, shutterNs = t) }
+        _ui.update { it.copy(message = "Exposed for the moon: ISO $iso, ${ShutterFormat.format(t)}. Tap Auto in Tune to undo.") }
+    }
+
+    /** Expert tip fix: nudge exposure compensation by [delta] EV (e.g. +0.7 for snow, -0.7 for a sunset). */
+    fun nudgeEv(delta: Float) {
+        updateSettings(lockChange = { it.copy(ev = true) }) { it.copy(exposureCompensationEv = (it.exposureCompensationEv + delta).coerceIn(-3f, 3f)) }
+        _ui.update { it.copy(message = "Exposure %+.1f EV".format(it.settings.exposureCompensationEv)) }
+    }
+
     private suspend fun runDirector(metered: Double?) {
         lastMeteredEv = metered
         val st = cameraState.value

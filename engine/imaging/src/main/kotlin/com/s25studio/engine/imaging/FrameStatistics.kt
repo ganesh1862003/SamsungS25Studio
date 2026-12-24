@@ -113,6 +113,39 @@ class FrameStatistics(private val gridWidth: Int = 160) {
         } else 0f
         previous = grid.copyOf(); prevW = w; prevH = h
 
+        // Bright spot: where the blown-out pixels are, how big, and how much glow surrounds them.
+        var bx0 = w; var by0 = h; var bx1 = -1; var by1 = -1; var sxSum = 0.0; var sySum = 0.0; var cnt = 0
+        for (yy in 0 until h) for (xx in 0 until w) if (grid[yy * w + xx] >= 0.98f) {
+            cnt++; sxSum += xx; sySum += yy
+            if (xx < bx0) bx0 = xx; if (xx > bx1) bx1 = xx; if (yy < by0) by0 = yy; if (yy > by1) by1 = yy
+        }
+        var spotX = -1f; var spotY = -1f; var spotBox = 0f; var glow = 0f
+        val median = pct(0.5f)
+        if (cnt > 0) {
+            val cx = (sxSum / cnt).toFloat(); val cy = (sySum / cnt).toFloat()
+            spotX = (cx + 0.5f) / w; spotY = (cy + 0.5f) / h
+            spotBox = ((bx1 - bx0 + 1) * (by1 - by0 + 1)).toFloat() / n
+            val r = maxOf(1f, maxOf(bx1 - bx0 + 1, by1 - by0 + 1) / 2f)
+            var lit = 0; var ring = 0
+            val thr = minOf(0.95f, median + 0.18f)
+            for (yy in maxOf(0, (cy - 4 * r).toInt()) until minOf(h, (cy + 4 * r).toInt() + 1))
+                for (xx in maxOf(0, (cx - 4 * r).toInt()) until minOf(w, (cx + 4 * r).toInt() + 1)) {
+                    val d = kotlin.math.hypot((xx - cx).toDouble(), (yy - cy).toDouble())
+                    if (d < 1.5 * r || d > 4 * r) continue
+                    ring++; if (grid[yy * w + xx] > thr) lit++
+                }
+            glow = if (ring > 0) lit.toFloat() / ring else 0f
+        }
+        // Edge glare: near-white pixels crowding one border.
+        val band = maxOf(1, (minOf(w, h) * 0.08f).toInt())
+        fun share(x0: Int, x1: Int, y0: Int, y1: Int): Float {
+            var c = 0; var t = 0
+            for (yy in y0 until y1) for (xx in x0 until x1) { t++; if (grid[yy * w + xx] >= 0.92f) c++ }
+            return if (t == 0) 0f else c.toFloat() / t
+        }
+        val sides = listOf("left" to share(0, band, 0, h), "right" to share(w - band, w, 0, h), "top" to share(0, w, 0, band), "bottom" to share(0, w, h - band, h))
+        val worst = sides.maxBy { it.second }
+
         val mean = (sum / n).toFloat()
         return FrameStats(
             meanLuma = mean, histogram = hist.toList(),
@@ -122,6 +155,8 @@ class FrameStatistics(private val gridWidth: Int = 160) {
             meanR = rgbMean?.get(0) ?: mean, meanG = rgbMean?.get(1) ?: mean, meanB = rgbMean?.get(2) ?: mean,
             surroundToCenterRatio = surround / center, topToBottomRatio = top / bottom,
             frameDifference = diff,
+            brightSpotX = spotX, brightSpotY = spotY, brightSpotBox = spotBox, glow = glow,
+            edgeGlare = worst.second, glareSide = if (worst.second > 0f) worst.first else "",
         )
     }
 

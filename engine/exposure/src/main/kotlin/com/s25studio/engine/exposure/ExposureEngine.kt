@@ -153,6 +153,20 @@ object ExposureEngine {
         return iso to (snapShutterS(t) * 1e9).toLong().coerceIn(tR.lower, tR.upper)
     }
 
+    /**
+     * Exposure for the moon (or another small, sunlit-bright subject in a dark sky): the "Looney 11"
+     * rule (f/11 at 1/ISO s) scaled to this lens' aperture, one stop brighter for haze and a phone's
+     * smaller highlight headroom. Base ISO and a fast shutter, so hand shake doesn't matter.
+     */
+    fun moonExposure(lens: LensInfo): Pair<Int, Long>? {
+        val isoR = lens.isoRange ?: return null
+        val tR = lens.exposureTimeRangeNs ?: return null
+        val n = (lens.apertures.firstOrNull() ?: return null).toDouble()
+        val iso = isoR.clamp(100)
+        val t = 2.0 * (n / 11.0) * (n / 11.0) / iso
+        return iso to (snapShutterS(t) * 1e9).toLong().coerceIn(tR.lower, tR.upper)
+    }
+
     private fun Double.roundToIntSafe(): Int = if (this > Int.MAX_VALUE) Int.MAX_VALUE else kotlin.math.round(this).toInt()
 
     fun snapIso(iso: Int): Int = ISO_STOPS.minBy { abs(log2(it.toDouble()) - log2(iso.coerceAtLeast(1).toDouble())) }

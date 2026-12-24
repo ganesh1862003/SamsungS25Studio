@@ -1,3 +1,20 @@
+# S25 Camera Studio 0.9.0-preview.32
+
+- Fixed: in Pro Manual, a moon shot was called "about 3 stops too dark" with a Match light button. The meter averaged the dark sky, so following it would have blown out the moon even more. Now a small blown-out light in a dark frame gets "The moon is blown out" with an **Expose moon** button. It sets base ISO and a fast shutter for a sunlit moon (the "Looney 11" rule, one stop brighter), worked out from this lens's aperture.
+- New: photographer's tips on the scene card. When nothing is wrong, the card shows the most useful tip for what the camera sees, with a one-tap button where one helps. Every tip is triggered by something measured in the live view, and the Recommendations sheet lists all of them with what was seen:
+  - **Moon**: use 3x (the telephoto lens, sharper than cropping), and expose for the moon, not the sky. A bright spot low in the frame (a street lamp) is not taken for the moon.
+  - **Halo around lights**: wipe the lens (a smudge or haze makes a glow ring).
+  - **Light at the frame edge**: turn a little away or shade the lens, because it throws glare across the picture.
+  - **Backlit people**: tap the face, or use HDR.
+  - **Faces at the ultra-wide's edge**: move them to the centre, or use 1x, because faces stretch there.
+  - **Close portraits at 1x**: use 2x and step back, for natural proportions.
+  - **People in dim light**: ask them to hold still for a moment.
+  - **Sunset with the sun in view**: -0.7 EV for deeper colour.
+  - **Bright sky over dark ground**: HDR.
+  - **Snow or sand**: +0.7 EV, so it stays white instead of grey.
+  - **Small subject in the middle**: zoom in.
+- The live view now measures where the blown-out spot is and how big it is, the glow around it, and glare along each edge of the frame.
+
 # S25 Camera Studio 0.9.0-preview.31
 
 - Fixed: bright parts of a TV turned black with coloured speckle in a low-light shot (S25, preview.29/30). The extra short frame for bright lights was taken 11 stops shorter, the setting meant for the moon, so the screen was pure noise, and that noise was blended in. Now:
