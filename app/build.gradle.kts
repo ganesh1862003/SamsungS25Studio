@@ -66,6 +66,7 @@ android {
         compose = true
         buildConfig = true
     }
+    androidResources { noCompress += "onnx" }
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/LICENSE*", "META-INF/NOTICE*")
     }
@@ -134,6 +135,8 @@ dependencies {
     implementation("com.google.mlkit:object-detection:${Versions.MLKIT_OBJECTS}")
     implementation("com.google.mlkit:face-detection:${Versions.MLKIT_FACE}")
     implementation("com.google.mlkit:segmentation-selfie:${Versions.MLKIT_SELFIE_SEG}")
+    // On-device depth and sky models (ONNX, bundled in assets/models).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:${Versions.ONNXRUNTIME}")
 
     testImplementation("junit:junit:${Versions.JUNIT}")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${Versions.COROUTINES}")

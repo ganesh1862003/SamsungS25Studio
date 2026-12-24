@@ -313,6 +313,9 @@ class LibraryViewModel(private val g: AppGraph) : ViewModel() {
 
 // ---------------------------------------------------------------- Editor
 
+/** State of an on-device model run for the open photo. */
+enum class ModelState { NOT_RUN, RUNNING, READY, NOT_FOUND }
+
 data class EditorUiState(
     val photo: PhotoEntity? = null,
     val recipe: EditRecipe = EditRecipe.NONE,
@@ -323,6 +326,10 @@ data class EditorUiState(
     val rendering: Boolean = false,
     val subjectMaskReady: Boolean = false,
     val segmenting: Boolean = false,
+    /** Depth model (lens blur by depth, Relight). */
+    val depth: ModelState = ModelState.NOT_RUN,
+    /** Sky model (Sky mask, sky replacement). NOT_FOUND = no sky in this photo. */
+    val sky: ModelState = ModelState.NOT_RUN,
     val exporting: Boolean = false,
     val message: String? = null,
     val undo: List<EditRecipe> = emptyList(),
@@ -341,6 +348,8 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
     private val renderer = EditRenderer()
     private var proxy: ArgbImage? = null
     private var subjectMask: FloatPlane? = null
+    private var depthMap: FloatPlane? = null
+    private var skyMask: FloatPlane? = null
     private var renderJob: Job? = null
     private val segmenter by lazy { SubjectSegmenter() }
     val savedLooks = g.looks.looks
@@ -443,6 +452,7 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
         val recipe = runCatching { EditRecipe.fromJson(p.recipeJson) }.getOrDefault(EditRecipe.NONE)
         subjectMask = null
         segmentTried = false
+        depthMap = null; skyMask = null
         _ui.value = EditorUiState(photo = p, recipe = recipe, saved = recipe, rendering = true,
             faves = _ui.value.faves, pinned = _ui.value.pinned, hasClipboard = g.looks.clipboard != null)
         val bmp = withContext(Dispatchers.IO) {
@@ -515,14 +525,41 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
         }
     }
 
+    /** Runs the depth model once per photo (about a second on the phone). */
+    fun runDepth() {
+        if (_ui.value.depth != ModelState.NOT_RUN) return
+        val bmp = _ui.value.original ?: return
+        _ui.update { it.copy(depth = ModelState.RUNNING) }
+        viewModelScope.launch {
+            depthMap = g.sceneModels.depth(bmp)
+            _ui.update { it.copy(depth = if (depthMap != null) ModelState.READY else ModelState.NOT_FOUND,
+                message = if (depthMap == null) "Depth could not be estimated for this photo." else null) }
+            render()
+        }
+    }
+
+    /** Runs the sky model once per photo. */
+    fun runSky() {
+        if (_ui.value.sky != ModelState.NOT_RUN) return
+        val bmp = _ui.value.original ?: return
+        _ui.update { it.copy(sky = ModelState.RUNNING) }
+        viewModelScope.launch {
+            skyMask = g.sceneModels.sky(bmp)
+            _ui.update { it.copy(sky = if (skyMask != null) ModelState.READY else ModelState.NOT_FOUND) }
+            render()
+        }
+    }
+
     private fun render() {
         val img = proxy ?: return
         val recipe = _ui.value.recipe
+        if (recipe.needsDepth) runDepth()
+        if (recipe.needsSky) runSky()
         renderJob?.cancel()
         renderJob = viewModelScope.launch(Dispatchers.Default) {
             delay(30) // coalesce rapid slider changes
             _ui.update { it.copy(rendering = true) }
-            val out = runCatching { renderer.render(EditRenderer.Inputs(img, subjectMask, g.looks.lut(recipe.lut?.id)), recipe) }.getOrNull()
+            val out = runCatching { renderer.render(EditRenderer.Inputs(img, subjectMask, g.looks.lut(recipe.lut?.id), depthMap, skyMask), recipe) }.getOrNull()
             if (out != null) _ui.update { it.copy(preview = BitmapIO.toBitmap(out), rendering = false) }
             else _ui.update { it.copy(rendering = false, message = "Render failed") }
         }
@@ -539,7 +576,7 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
         val s = _ui.value; val p = s.photo ?: return@launch
         _ui.update { it.copy(exporting = true) }
         // Full-resolution subject mask is sampled from the proxy mask in normalised coordinates.
-        val r = runCatching { g.exporter.export(p, s.recipe, opts, subjectMask, g.looks.lut(s.recipe.lut?.id)) }
+        val r = runCatching { g.exporter.export(p, s.recipe, opts, subjectMask, g.looks.lut(s.recipe.lut?.id), depthMap, skyMask) }
         _ui.update { it.copy(exporting = false, message = r.fold(
             { res -> "Exported ${res.width}×${res.height}" + if (res.passthrough) " (original file, no recompression)" else "" },
             { e -> "Export failed: ${e.message}" })) }

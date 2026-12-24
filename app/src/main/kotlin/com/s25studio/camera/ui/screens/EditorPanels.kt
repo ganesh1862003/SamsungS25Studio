@@ -36,6 +36,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.s25studio.camera.ui.EditorUiState
 import com.s25studio.camera.ui.EditorViewModel
+import com.s25studio.camera.ui.ModelState
+import com.s25studio.engine.imaging.SkyStyle
 import com.s25studio.core.model.LookId
 import com.s25studio.engine.color.CurvePoint
 import com.s25studio.engine.color.GlobalGrade
@@ -150,9 +152,9 @@ fun paramsFor(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             Param("Blur strength", 0f..1f, pct, { it.lensBlur.amount }, { x, v -> x.copy(lensBlur = x.lensBlur.copy(amount = v)) }),
             Param("Transition", 0f..1f, pct, { it.lensBlur.transition }, { x, v -> x.copy(lensBlur = x.lensBlur.copy(transition = v)) }),
             Param("Bokeh boost", 0f..1f, pct, { it.lensBlur.bokeh }, { x, v -> x.copy(lensBlur = x.lensBlur.copy(bokeh = v)) }),
-            if (r.lensBlur.focus == FocusArea.ELLIPSE) Param("Sharp area left-right", 0f..1f, pct, { it.lensBlur.cx }, { x, v -> x.copy(lensBlur = x.lensBlur.copy(cx = v)) }) else null,
-            if (r.lensBlur.focus != FocusArea.SUBJECT) Param("Sharp area up-down", 0f..1f, pct, { it.lensBlur.cy }, { x, v -> x.copy(lensBlur = x.lensBlur.copy(cy = v)) }) else null,
-            if (r.lensBlur.focus != FocusArea.SUBJECT) Param("Sharp area size", 0.05f..0.8f, pct, { it.lensBlur.size }, { x, v -> x.copy(lensBlur = x.lensBlur.copy(size = v)) }) else null,
+            if (r.lensBlur.focus == FocusArea.ELLIPSE || r.lensBlur.focus == FocusArea.DEPTH) Param(if (r.lensBlur.focus == FocusArea.DEPTH) "Focus point left-right" else "Sharp area left-right", 0f..1f, pct, { it.lensBlur.cx }, { x, v -> x.copy(lensBlur = x.lensBlur.copy(cx = v)) }) else null,
+            if (r.lensBlur.focus != FocusArea.SUBJECT) Param(if (r.lensBlur.focus == FocusArea.DEPTH) "Focus point up-down" else "Sharp area up-down", 0f..1f, pct, { it.lensBlur.cy }, { x, v -> x.copy(lensBlur = x.lensBlur.copy(cy = v)) }) else null,
+            if (r.lensBlur.focus != FocusArea.SUBJECT) Param(if (r.lensBlur.focus == FocusArea.DEPTH) "Depth kept sharp" else "Sharp area size", 0.05f..0.8f, pct, { it.lensBlur.size }, { x, v -> x.copy(lensBlur = x.lensBlur.copy(size = v)) }) else null,
         )
         EditorTool.FILM_FX -> listOf(
             Param("Halation", 0f..1f, pct, { it.effects.halation }, { x, v -> x.copy(effects = x.effects.copy(halation = v)) }),
@@ -169,6 +171,15 @@ fun paramsFor(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             Param("Vignette", -1f..1f, signed, { it.effects.vignette }, { x, v -> x.copy(effects = x.effects.copy(vignette = v)) }),
             Param("Vignette midpoint", 0f..1f, pct, { it.effects.vignetteMidpoint }, { x, v -> x.copy(effects = x.effects.copy(vignetteMidpoint = v)) }),
             Param("Dehaze", -1f..1f, signed, { it.effects.dehaze }, { x, v -> x.copy(effects = x.effects.copy(dehaze = v)) }),
+        )
+        EditorTool.RELIGHT -> listOf(
+            Param("Near light", -1f..1f, { "%+.1f EV".format(it) }, { it.relight.near }, { x, v -> x.copy(relight = x.relight.copy(near = v)) }),
+            Param("Far light", -1f..1f, { "%+.1f EV".format(it) }, { it.relight.far }, { x, v -> x.copy(relight = x.relight.copy(far = v)) }),
+            Param("Near warmth", -1f..1f, signed, { it.relight.warmth }, { x, v -> x.copy(relight = x.relight.copy(warmth = v)) }),
+        )
+        EditorTool.SKY -> if (!r.sky.active) emptyList() else listOf(
+            Param("Sky strength", 0f..1f, pct, { it.sky.amount }, { x, v -> x.copy(sky = x.sky.copy(amount = v)) }),
+            Param("Relight scene", 0f..1f, pct, { it.sky.relightScene }, { x, v -> x.copy(sky = x.sky.copy(relightScene = v)) }),
         )
         EditorTool.HSL, EditorTool.GRADING, EditorTool.HEAL, EditorTool.ERASE, EditorTool.MASKS -> emptyList()
     }
@@ -286,6 +297,8 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
                     vm.edit { it.copy(lensBlur = it.lensBlur.copy(focus = f, amount = if (it.lensBlur.amount == 0f) 0.5f else it.lensBlur.amount)) }
                 }, label = { Text(f.label) }) }
             }
+            if (r.lensBlur.focus == FocusArea.DEPTH) ModelNote(ui.depth, "Estimating depth on this phone…",
+                "Things at the depth of the focus point stay sharp; nearer and farther things blur.", "Depth could not be estimated. Choose Ellipse or Band instead.")
             if (r.lensBlur.focus == FocusArea.SUBJECT) {
                 if (ui.segmenting) Note("Finding people on this phone…")
                 else if (!ui.subjectMaskReady) Note("No person found, so the centre stays sharp. Choose Ellipse or Band to place the sharp area yourself.", error = true)
@@ -306,8 +319,33 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             Sliders(params, r, vm)
         }
         EditorTool.MASKS -> AreasPanel(r, vm, ui.subjectMaskReady, ui.segmenting)
+        EditorTool.RELIGHT -> {
+            ModelNote(ui.depth, "Estimating depth on this phone…", "Light changes with distance: near light for your subject, far light for the background.",
+                "Depth could not be estimated for this photo.")
+            androidx.compose.runtime.LaunchedEffect(Unit) { vm.runDepth() }
+            Sliders(params, r, vm)
+        }
+        EditorTool.SKY -> {
+            androidx.compose.runtime.LaunchedEffect(Unit) { vm.runSky() }
+            ModelNote(ui.sky, "Finding the sky on this phone…", "Pick a sky. Its horizon is placed on the real one.",
+                "No sky found in this photo, so there is nothing to replace.")
+            Label("Sky")
+            ChipRow {
+                SkyStyle.entries.forEach { st -> FilterChip(r.sky.style == st, { vm.edit { it.copy(sky = it.sky.copy(style = st)) } }, label = { Text(st.label) }) }
+            }
+            if (r.sky.active) TextButton(onClick = { vm.edit { it.copy(sky = it.sky.copy(cloudSeed = it.sky.cloudSeed + 1)) } }) { Text("New clouds") }
+            Sliders(params, r, vm)
+        }
         else -> Sliders(params, r, vm)
     }
+}
+
+/** Status line for an on-device model run. */
+@Composable
+private fun ModelNote(state: ModelState, running: String, ready: String, notFound: String) = when (state) {
+    ModelState.RUNNING -> Note(running)
+    ModelState.NOT_FOUND -> Note(notFound, error = true)
+    else -> Note(ready)
 }
 
 /** Starts person segmentation once when a panel that needs it is shown. */

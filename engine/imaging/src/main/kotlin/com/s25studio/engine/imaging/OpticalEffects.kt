@@ -25,7 +25,7 @@ object OpticalEffects {
      * Applies the effects in place. [subject] is the person mask in output coordinates (or null);
      * focus areas that need it fall back to a centred ellipse when it is missing.
      */
-    fun apply(img: ArgbImage, lens: LensBlur, motion: MotionBlur, e: Effects, subject: FloatPlane?) {
+    fun apply(img: ArgbImage, lens: LensBlur, motion: MotionBlur, e: Effects, subject: FloatPlane?, depth: FloatPlane? = null) {
         if (!needed(lens, motion, e)) return
         val w = img.width; val h = img.height
         val down = max(1, (max(w, h) + PROXY_DIM - 1) / PROXY_DIM)
@@ -36,7 +36,8 @@ object OpticalEffects {
 
         // Sharpness map (1 = keep sharp) shared by lens blur and subject-targeted motion blur.
         val focusMap: FloatPlane? = if (lens.active || (motion.active && motion.target != BlurTarget.WHOLE)) {
-            focusWeights(pw, ph, lens, subject, motion.active && !lens.active)
+            if (lens.focus == FocusArea.DEPTH && depth != null && lens.active) DepthSky.depthFocus(pw, ph, depth, lens.cx, lens.cy, lens.size, lens.transition)
+            else focusWeights(pw, ph, lens, subject, motion.active && !lens.active)
         } else null
 
         var blurred: LinearRgb? = null

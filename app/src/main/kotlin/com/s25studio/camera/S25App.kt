@@ -12,6 +12,7 @@ import com.s25studio.camera.data.RoomPresetStore
 import com.s25studio.camera.data.SettingsRepository
 import com.s25studio.camera.processing.CapturePipeline
 import com.s25studio.camera.processing.Exporter
+import com.s25studio.camera.processing.SceneModels
 import com.s25studio.core.model.DeviceCapabilities
 import com.s25studio.core.model.ModeCompatibility
 import com.s25studio.engine.preset.PresetEngine
@@ -31,6 +32,7 @@ class AppGraph(val context: Context) {
     val pipeline: CapturePipeline by lazy { CapturePipeline(camera, media, db.photos(), motion) }
     val exporter: Exporter by lazy { Exporter(context, media) }
     val looks: LookStore by lazy { LookStore(context) }
+    val sceneModels: SceneModels by lazy { SceneModels(context) }
 }
 
 class S25App : Application() {

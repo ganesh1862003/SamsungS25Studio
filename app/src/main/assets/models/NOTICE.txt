@@ -4,3 +4,16 @@ Source: https://storage.googleapis.com/download.tensorflow.org/models/tflite/tas
 SHA-256: 3e91c52ed8f98a1eafedb0db29fa6448ddba8b77ed294c48fdc0907ec7a0cb2c
 License: Apache License 2.0 (TensorFlow Model Garden / TensorFlow Lite model zoo).
 Runs fully on-device; the app sends no image data anywhere.
+
+depth_anything_v2_small_fp16.onnx
+Depth Anything V2 Small (24.7M parameters), monocular depth estimation. Input 518x518 RGB 0..1; output relative depth (larger = nearer).
+Source: Qualcomm AI Hub ONNX export (https://aihub.qualcomm.com/models/depth_anything_v2), converted to float16 weights with float32 inputs/outputs.
+Original model: https://github.com/DepthAnything/Depth-Anything-V2 (Small model is Apache License 2.0); Qualcomm AI Hub export: MIT-style AI Hub Models license.
+SHA-256: bb2cd20d0561aee9db97a9ea63b43260386f7c2d043e414a11e10a4b01bfd52a
+Used for: depth lens blur and Relight in the editor. Runs fully on-device.
+
+sky_segformer_b2_fp16.onnx
+SegFormer-B2 sky/water/person segmentation (classes: background, sky, water, person). ImageNet-normalised RGB input.
+Source: skywater_segformer_b2_fp16.onnx from https://huggingface.co/Realcat/skywater_seg (MIT License).
+SHA-256: a4f518e6ace87b3ee473ea2578d00f0fb5f7bf8e4e6a3a49ae368c048c4e47c3
+Used for: the Sky mask and sky replacement in the editor. Runs fully on-device.

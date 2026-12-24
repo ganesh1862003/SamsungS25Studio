@@ -59,7 +59,7 @@ data class Effects(
 
 /** Where the lens blur keeps the picture sharp. */
 @Serializable
-enum class FocusArea(val label: String) { SUBJECT("Subject"), ELLIPSE("Ellipse"), LINEAR("Band") }
+enum class FocusArea(val label: String) { SUBJECT("Subject"), ELLIPSE("Ellipse"), LINEAR("Band"), DEPTH("Depth") }
 
 /**
  * Synthetic shallow depth of field. With [FocusArea.SUBJECT] the person mask stays sharp; the
@@ -162,7 +162,16 @@ data class EditRecipe(
     val portrait: PortraitSettings = PortraitSettings(),
     /** Erase brush strokes (filled from their surroundings). */
     val erases: List<EraseStroke> = emptyList(),
+    /** Relight by distance (depth model). */
+    val relight: Relight = Relight(),
+    /** Sky replacement (sky model). */
+    val sky: SkyReplace = SkyReplace(),
 ) {
+    /** True when rendering this recipe uses the depth map. */
+    val needsDepth: Boolean get() = !relight.isNeutral || (lensBlur.active && lensBlur.focus == FocusArea.DEPTH)
+    /** True when rendering this recipe uses the sky mask. */
+    val needsSky: Boolean get() = sky.active || masks.any { it.enabled && it.shape is MaskShape.Sky }
+
     fun toJson(): String = json.encodeToString(serializer(), this)
 
     companion object {

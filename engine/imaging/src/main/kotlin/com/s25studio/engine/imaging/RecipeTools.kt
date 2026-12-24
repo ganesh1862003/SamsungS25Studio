@@ -18,6 +18,7 @@ enum class EditorTool(val label: String, val group: ToolGroup, val description: 
     ENHANCE("Enhance", ToolGroup.ADJUST, "One-tap Enhance, Golden Hour, Foliage and face-safe Structure"),
     PORTRAIT("Portrait", ToolGroup.ADJUST, "Skin smoothing, shine removal and face light (finds skin by colour)"),
     LIGHT("Light", ToolGroup.ADJUST, "Exposure, contrast, highlights and shadows"),
+    RELIGHT("Relight", ToolGroup.ADJUST, "Brighten what is near and darken what is far, using on-phone depth"),
     COLOUR("Colour", ToolGroup.ADJUST, "White balance, vibrance and saturation"),
     CURVE("Curve", ToolGroup.ADJUST, "Tone curve with one-tap shapes"),
     HSL("HSL", ToolGroup.ADJUST, "Hue, saturation and luminance per colour"),
@@ -28,6 +29,7 @@ enum class EditorTool(val label: String, val group: ToolGroup, val description: 
     ERASE("Erase", ToolGroup.FIX, "Brush over wires, signs or small objects to remove them"),
     LENS_BLUR("Lens blur", ToolGroup.FIX, "Blur the background like a wide-aperture lens"),
     MASKS("Areas", ToolGroup.FIX, "Advanced masks: radial, linear, colour and brightness"),
+    SKY("Sky", ToolGroup.STYLE, "Replace the sky with a built-in sky (finds the sky on the phone)"),
     FILM_FX("Halation & bloom", ToolGroup.STYLE, "Film glow around lights, bloom and soft glow"),
     MOTION_BLUR("Motion blur", ToolGroup.STYLE, "Streak the background or the whole photo"),
     EFFECTS("Grain & vignette", ToolGroup.STYLE, "Grain, vignette and dehaze"),
@@ -94,10 +96,10 @@ enum class ApplyTarget(val label: String, val maskName: String?) {
 
 /** One entry in the edit history list: a part of the recipe that differs from "no edit". */
 enum class RecipeStep(val label: String, val tool: EditorTool) {
-    ENHANCE("Enhance", EditorTool.ENHANCE), PORTRAIT("Portrait", EditorTool.PORTRAIT), LOOK("Look", EditorTool.LOOK), LUT("LUT", EditorTool.LOOK), LIGHT("Light", EditorTool.LIGHT), COLOUR("Colour", EditorTool.COLOUR),
+    ENHANCE("Enhance", EditorTool.ENHANCE), PORTRAIT("Portrait", EditorTool.PORTRAIT), LOOK("Look", EditorTool.LOOK), LUT("LUT", EditorTool.LOOK), LIGHT("Light", EditorTool.LIGHT), RELIGHT("Relight", EditorTool.RELIGHT), COLOUR("Colour", EditorTool.COLOUR),
     CURVE("Curve", EditorTool.CURVE), HSL("HSL", EditorTool.HSL), GRADING("Grading", EditorTool.GRADING),
     SUBJECT_EDITS("Subject, background or sky edits", EditorTool.LIGHT), DETAIL("Detail", EditorTool.DETAIL),
-    CROP("Crop & rotate", EditorTool.CROP), HEAL("Heal", EditorTool.HEAL), ERASE("Erase", EditorTool.ERASE), LENS_BLUR("Lens blur", EditorTool.LENS_BLUR),
+    CROP("Crop & rotate", EditorTool.CROP), HEAL("Heal", EditorTool.HEAL), ERASE("Erase", EditorTool.ERASE), SKY("Sky", EditorTool.SKY), LENS_BLUR("Lens blur", EditorTool.LENS_BLUR),
     AREAS("Areas", EditorTool.MASKS), FILM_FX("Halation & bloom", EditorTool.FILM_FX), MOTION_BLUR("Motion blur", EditorTool.MOTION_BLUR),
     EFFECTS("Grain & vignette", EditorTool.EFFECTS);
 
@@ -113,6 +115,7 @@ enum class RecipeStep(val label: String, val tool: EditorTool) {
             if (r.lut != null) add(LUT)
             if (g.exposureEv != 0f || g.contrast != 0f || g.highlights != 0f || g.shadows != 0f || g.whites != 0f || g.blacks != 0f ||
                 g.highlightRolloff != N.highlightRolloff || g.blackLift != 0f) add(LIGHT)
+            if (!r.relight.isNeutral) add(RELIGHT)
             if (g.temperature != 0f || g.tint != 0f || g.vibrance != 0f || g.saturation != 0f ||
                 g.skinProtection != N.skinProtection || g.highlightDesaturation != N.highlightDesaturation) add(COLOUR)
             if (!g.curve.isIdentity) add(CURVE)
@@ -123,6 +126,7 @@ enum class RecipeStep(val label: String, val tool: EditorTool) {
             if (!r.geometry.isIdentity) add(CROP)
             if (r.heals.isNotEmpty()) add(HEAL)
             if (r.erases.isNotEmpty()) add(ERASE)
+            if (r.sky.active) add(SKY)
             if (r.lensBlur.active) add(LENS_BLUR)
             if (r.masks.any { !ApplyTarget.isManaged(it) }) add(AREAS)
             if (r.effects.halation != 0f || r.effects.bloom != 0f || r.effects.glow != 0f) add(FILM_FX)
@@ -150,6 +154,8 @@ enum class RecipeStep(val label: String, val tool: EditorTool) {
                 CROP -> r.copy(geometry = Geometry())
                 HEAL -> r.copy(heals = emptyList())
                 ERASE -> r.copy(erases = emptyList())
+                SKY -> r.copy(sky = SkyReplace())
+                RELIGHT -> r.copy(relight = Relight())
                 LENS_BLUR -> r.copy(lensBlur = LensBlur())
                 AREAS -> r.copy(masks = r.masks.filter { ApplyTarget.isManaged(it) })
                 FILM_FX -> r.copy(effects = r.effects.copy(halation = 0f, bloom = 0f, glow = 0f))

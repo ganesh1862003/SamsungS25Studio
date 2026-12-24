@@ -28,6 +28,10 @@ class EditRenderer(private val bandHeight: Int = 256) {
         val subjectMask: FloatPlane? = null,
         /** The table for [EditRecipe.lut], loaded by the app (null if none or missing). */
         val lut: Lut3D? = null,
+        /** Depth map from the on-device depth model, 0 far .. 1 near (any resolution, source coordinates). */
+        val depth: FloatPlane? = null,
+        /** Sky probability from the on-device sky model (any resolution, source coordinates). */
+        val skyMask: FloatPlane? = null,
     )
 
     fun render(inputs: Inputs, recipe: EditRecipe): ArgbImage {
@@ -36,6 +40,9 @@ class EditRenderer(private val bandHeight: Int = 256) {
         val subject = inputs.subjectMask?.let { transformMask(it, inputs.image.width, inputs.image.height, recipe.geometry) }
         if (recipe.heals.isNotEmpty()) Healing.apply(img, recipe.heals)
         if (recipe.erases.isNotEmpty()) Erase.apply(img, recipe.erases)
+        val depth = if (recipe.needsDepth) inputs.depth?.let { transformMask(it, inputs.image.width, inputs.image.height, recipe.geometry) } else null
+        val skyMask = if (recipe.needsSky) inputs.skyMask?.let { transformMask(it, inputs.image.width, inputs.image.height, recipe.geometry) } else null
+        if (skyMask != null) DepthSky.replaceSky(img, skyMask, recipe.sky)
         if (recipe.effects.dehaze != 0f) Dehaze.apply(img, recipe.effects.dehaze)
 
         val lookGrade = SignatureLooks.gradeAt(recipe.look, recipe.lookIntensity)
@@ -45,6 +52,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
         val accent = Enhance.accentGrade(img, en.accent)
         val grade = GlobalGrade.stack(GlobalGrade.stack(accent, lookGrade), recipe.grade)
         if (grade != GlobalGrade.NEUTRAL) Lut3D.bake(grade).applyArgb(img.pixels)
+        if (depth != null) DepthSky.relight(img, depth, recipe.relight)
         Enhance.applyColour(img, en)
         val userLut = inputs.lut
         val lutRef = recipe.lut
@@ -56,7 +64,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
         if (masks.isNotEmpty()) {
             val needClarity = masks.any { it.clarity != 0f }
             if (needClarity) clarityMap = FloatPlane(img.width, img.height)
-            applyMasks(img, masks, maskLuts, subject, clarityMap)
+            applyMasks(img, masks, maskLuts, subject, clarityMap, skyMask)
         }
 
         Enhance.applyStructure(img, Enhance.totalStructure(en))
@@ -78,7 +86,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
             bloom = (e.bloom + lookFinish.bloom).coerceIn(0f, 1f),
         )
         val out = if (needsDetail(detail) || clarityMap != null) detailPass(img, detail, clarityMap) else img
-        if (OpticalEffects.needed(recipe.lensBlur, recipe.motionBlur, effects)) OpticalEffects.apply(out, recipe.lensBlur, recipe.motionBlur, effects, subject)
+        if (OpticalEffects.needed(recipe.lensBlur, recipe.motionBlur, effects)) OpticalEffects.apply(out, recipe.lensBlur, recipe.motionBlur, effects, subject, depth)
         if (effects.vignette != 0f || effects.grain > 0f) finishPass(out, effects)
         return out
     }
@@ -108,7 +116,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
         return FloatPlane(t.width, t.height, FloatArray(t.width * t.height) { Px.g(t.pixels[it]) * Px.INV255 })
     }
 
-    private fun applyMasks(img: ArgbImage, masks: List<MaskAdjustment>, luts: List<Lut3D>, subject: FloatPlane?, clarityMap: FloatPlane?) {
+    private fun applyMasks(img: ArgbImage, masks: List<MaskAdjustment>, luts: List<Lut3D>, subject: FloatPlane?, clarityMap: FloatPlane?, skyModel: FloatPlane?) {
         val w = img.width; val h = img.height
         val skyHint = MaskEvaluator.skyPrior(img)
         Parallel.forRanges(h, minChunk = 16) { ya, yb ->
@@ -121,7 +129,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
                 val xn = (x + 0.5f) / w
                 for (k in masks.indices) {
                     val m = masks[k]
-                    var wgt = MaskEvaluator.weight(m.shape, xn, yn, p, subject, skyHint, lin, lab)
+                    var wgt = MaskEvaluator.weight(m.shape, xn, yn, p, subject, skyHint, lin, lab, skyModel)
                     if (m.invert) wgt = 1f - wgt
                     if (wgt <= 0.001f) continue
                     clarityMap?.let { it.data[i] += m.clarity * wgt }
@@ -277,7 +285,7 @@ internal object Grain {
 
 /** Mask weight evaluation shared by the renderer. */
 object MaskEvaluator {
-    fun weight(shape: MaskShape, xn: Float, yn: Float, p: Int, subject: FloatPlane?, sky: FloatArray?, lin: Rgb, lab: Rgb): Float = when (shape) {
+    fun weight(shape: MaskShape, xn: Float, yn: Float, p: Int, subject: FloatPlane?, sky: FloatArray?, lin: Rgb, lab: Rgb, skyModel: FloatPlane? = null): Float = when (shape) {
         is MaskShape.Linear -> {
             val dx = shape.x1 - shape.x0; val dy = shape.y1 - shape.y0
             val len2 = (dx * dx + dy * dy).coerceAtLeast(1e-6f)
@@ -306,7 +314,8 @@ object MaskEvaluator {
         }
         MaskShape.Subject -> subject?.sample(xn * subject.width - 0.5f, yn * subject.height - 0.5f) ?: 0f
         MaskShape.Background -> 1f - (subject?.sample(xn * subject.width - 0.5f, yn * subject.height - 0.5f) ?: 0f)
-        MaskShape.Sky -> skyWeight(xn, yn, p, sky, lin, lab)
+        // The sky model's mask when it has run; otherwise the colour-and-position estimate.
+        MaskShape.Sky -> if (skyModel != null) DepthSky.skyWeight(skyModel, xn, yn) else skyWeight(xn, yn, p, sky, lin, lab)
     }
 
     /** Returns [brightness threshold] from the image's upper area, or null if no sky-like region. */

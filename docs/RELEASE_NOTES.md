@@ -1,3 +1,14 @@
+# S25 Camera Studio 0.9.0-preview.28
+
+- Two on-device AI models are now bundled (about 100 MB, which is why the app is larger). They run on the phone's processor with no internet; licences are in assets/models/NOTICE.txt.
+  - Depth Anything V2 Small estimates how far away each part of the photo is.
+  - A SegFormer sky model finds the sky (and water and people) pixel by pixel.
+- Lens blur › Keep sharp › Depth: things at the distance of the focus point stay sharp, and nearer and farther things blur, like a real wide-aperture lens. Move the focus point with the sliders.
+- Relight (Adjust): Near light, Far light and Near warmth change brightness by distance, for example brightening your subject and darkening the background.
+- Sky (Style): replaces the sky with a built-in sky drawn by the app (Clear blue, Soft clouds, Sunset, Dramatic, Blue hour). The new sky's horizon sits on the real one, its lowest part takes on the real haze, and Relight scene tints the land to match. New clouds gives a different cloud pattern.
+- Sky masks (Areas › Sky, and Apply to › Sky) now use the sky model instead of guessing from colour and position.
+- Each model runs once per photo, the first time a tool needs it; expect a second or two on the S25 (not yet measured on the phone; about 0.5 s and 0.9 s on a desktop processor). Exports run the models at full quality too.
+
 # S25 Camera Studio 0.9.0-preview.27
 
 - Erase brush (editor › Fix › Erase): brush over wires, signs, litter or small objects and they are filled in from the area around them, with matching grain. Works on the phone; best over fairly plain backgrounds. Small, medium and large brushes; undo the last stroke or clear all.

@@ -1,5 +1,7 @@
 package com.s25studio.camera.processing
 
+import com.s25studio.camera.graph
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -31,7 +33,8 @@ class Exporter(private val context: Context, private val media: MediaRepository)
     fun sourceBytes(photo: PhotoEntity): ByteArray =
         photo.originalPath?.let { p -> File(p).takeIf { it.exists() }?.readBytes() } ?: BitmapIO.readAll(context, Uri.parse(photo.displayUri))
 
-    suspend fun export(photo: PhotoEntity, recipe: EditRecipe, opts: ExportOptions, subjectMask: FloatPlane? = null, lut: com.s25studio.engine.color.Lut3D? = null): Result = withContext(Dispatchers.Default) {
+    suspend fun export(photo: PhotoEntity, recipe: EditRecipe, opts: ExportOptions, subjectMask: FloatPlane? = null, lut: com.s25studio.engine.color.Lut3D? = null,
+               depth: FloatPlane? = null, sky: FloatPlane? = null): Result = withContext(Dispatchers.Default) {
         val base = media.newBaseName("S25EX")
         if (opts.format == ExportFormat.DNG) {
             val raw = photo.rawUri ?: error("This photo has no RAW file")
@@ -45,8 +48,12 @@ class Exporter(private val context: Context, private val media: MediaRepository)
             val uri = media.saveImage("$base.jpg", "image/jpeg") { it.write(src) }
             return@withContext Result(uri, photo.width, photo.height, true, src.size.toLong())
         }
-        val img = BitmapIO.toArgb(BitmapIO.decodeUpright(src))
-        var out = renderer.render(EditRenderer.Inputs(img, subjectMask, lut), recipe)
+        val decoded = BitmapIO.decodeUpright(src)
+        // Batch exports have no editor session: run the models here when the recipe needs them.
+        val d = depth ?: if (recipe.needsDepth) context.graph.sceneModels.depth(decoded) else null
+        val sk = sky ?: if (recipe.needsSky) context.graph.sceneModels.sky(decoded) else null
+        val img = BitmapIO.toArgb(decoded)
+        var out = renderer.render(EditRenderer.Inputs(img, subjectMask, lut, d, sk), recipe)
         if (!plan.crop.isFull) out = GeometryOps.crop(out, plan.crop)
         var bmp = BitmapIO.toBitmap(out)
         if (bmp.width != plan.outWidth || bmp.height != plan.outHeight) {
