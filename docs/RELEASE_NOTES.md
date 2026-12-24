@@ -1,6 +1,9 @@
 # S25 Camera Studio 0.9.0-preview.30
 
 - Scene analysis no longer calls a scene "Vehicle" from weak evidence (seen on the S25 in a dim restaurant and on a night street with the moon). A vehicle now decides the scene only when a vehicle covers a fair part of the frame, or the label is very confident. A small vehicle at the edge barely counts, and synonym labels ("Car" plus "Vehicle") no longer add up as if they were two separate clues.
+- Scene recognition now also uses the bundled sky/water/people segmentation model on the live preview (every ~3 s, on the phone). It measures how much of the frame is sky, water or people, so a sky or a lake counts even when the image labelers guess something else, and a visible sky means outdoors. The photo's record lists these regions.
+- The AI models run on ONNX Runtime's XNNPACK engine, which is tuned for the phone's ARM cores, falling back to the plain CPU engine if needed. The camera self-test now ends with the model's time per frame on this phone. The S25's NPU is not used: that would need Qualcomm's own build of the runtime.
+- Seven regression tests built from real photos taken on the S25 (moon, sunrise, restaurant, living room), using the labels and exposure each photo recorded.
 
 # S25 Camera Studio 0.9.0-preview.29
 

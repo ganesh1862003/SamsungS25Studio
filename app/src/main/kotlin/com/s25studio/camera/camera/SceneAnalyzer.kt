@@ -96,7 +96,7 @@ class SceneAnalyzer(
                 val upright = if (rotation == 0) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height,
                     android.graphics.Matrix().apply { postRotate(rotation.toFloat()) }, true)
                 regionsBusy = true
-                onFrameForRegions.invoke(upright)
+                onFrameForRegions?.invoke(upright)
             }
         }
 
