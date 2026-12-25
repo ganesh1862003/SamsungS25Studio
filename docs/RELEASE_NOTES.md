@@ -1,3 +1,10 @@
+# S25 Camera Studio 0.9.0-preview.37 (in progress)
+
+Tested on real photos for the first time: 29 openly licensed photos (Google's HDR+ dataset, CC-BY-SA 4.0) with 21 real faces, backlit, restaurant, night and food scenes, run through every look and the HDR merge on every build. The photos are downloaded during the build, never stored in this repository.
+
+- Fixed: the looks' skin protection missed about half of real skin. It was tuned for the wrong hue and left out darker faces, so Golden Hour, Cool Slide and Vibrant made real faces up to 1.4x as colourful (orange skin). Skin may now get at most 12% more colourful from a look's colour settings; on the real faces the strongest look now gives 1.28x (Vibrant 1.22x), and Natural 1.02x.
+- Fixed: after an HDR merge, faces came out 4 to 11 levels darker than in the normal frame on 19 of 21 real faces. The face lift now fits its curve on the face itself; all 25 real scenes are within 3 levels, and the blown-out parts still come back.
+
 # S25 Camera Studio 0.9.0-preview.36
 
 After three restaurant scenes by a bright window (people eating came out "Food", with "22% of the frame is clipped white" and no button):

@@ -55,14 +55,35 @@ class ColorPipeline(val grade: GlobalGrade) {
         )
         // The tone curve works on display values, like the curve tools in other editors.
         curve?.apply(out)
+        // A per-channel curve adds colour of its own (an S-curve pulls red and blue apart), after skin
+        // protection ran: hold skin to the same limit here.
+        if (curve != null && lastSkinWeight > 0f) {
+            tmpLin.set(ColorMath.srgbToLinear(out.r), ColorMath.srgbToLinear(out.g), ColorMath.srgbToLinear(out.b))
+            val lab = ColorMath.linearSrgbToOklab(tmpLin, tmpLab)
+            val c = ColorMath.chroma(lab.g, lab.b); val cap = lastInChroma * SKIN_CHROMA_LIMIT
+            if (c > cap && c > 1e-5f) {
+                val k = ColorMath.lerp(1f, cap / c, lastSkinWeight)
+                lab.g *= k; lab.b *= k
+                ColorMath.oklabToLinearSrgb(lab, tmpLin)
+                out.set(ColorMath.linearToSrgb(tmpLin.r.coerceAtLeast(0f)).coerceIn(0f, 1f), ColorMath.linearToSrgb(tmpLin.g.coerceAtLeast(0f)).coerceIn(0f, 1f),
+                    ColorMath.linearToSrgb(tmpLin.b.coerceAtLeast(0f)).coerceIn(0f, 1f))
+            }
+        }
         return out
     }
+
+    private var lastSkinWeight = 0f
+    private var lastInChroma = 0f
 
     /** Apply to linear sRGB. Output is in-gamut linear sRGB. */
     fun processLinear(input: Rgb, out: Rgb): Rgb {
         var r = input.r * exposureGain
         var g = input.g * exposureGain
         var b = input.b * exposureGain
+        // The colourfulness the photo came with, before the look's warmth: skin is held close to it.
+        val inChroma = if (grade.skinProtection > 0f) {
+            ColorMath.linearSrgbToOklab(tmpLab.set(r, g, b), tmpLab); ColorMath.chroma(tmpLab.g, tmpLab.b)
+        } else 0f
         wbMatrix?.let { m ->
             val nr = m[0] * r + m[1] * g + m[2] * b
             val ng = m[3] * r + m[4] * g + m[5] * b
@@ -137,14 +158,23 @@ class ColorPipeline(val grade: GlobalGrade) {
         wheel(grade.highlightsWheel, wHigh)
 
         // ---- Skin protection: pull skin hues back toward the tone-only rendition ----
+        lastSkinWeight = 0f
         if (grade.skinProtection > 0f) {
             val sw = skinWeight(l1, toneOnlyA, toneOnlyB) * grade.skinProtection
+            lastSkinWeight = sw; lastInChroma = inChroma
             if (sw > 0f) {
                 // Allow a little of the look's saturation change through (natural, not frozen).
                 val keep = 0.25f
                 a2 = ColorMath.lerp(a2, ColorMath.lerp(toneOnlyA, a2, keep), sw)
                 b2 = ColorMath.lerp(b2, ColorMath.lerp(toneOnlyB, b2, keep), sw)
                 l2 = ColorMath.lerp(l2, ColorMath.lerp(l1, l2, 0.5f), sw)
+                // However warm or punchy the look, skin may get at most 12% more colourful than it was
+                // (real photos: Golden Hour and Cool Slide made faces 1.4x as colourful, orange skin).
+                val c2 = ColorMath.chroma(a2, b2); val cap = inChroma * SKIN_CHROMA_LIMIT
+                if (c2 > cap && c2 > 1e-5f) {
+                    val k = ColorMath.lerp(1f, cap / c2, sw)
+                    a2 *= k; b2 *= k
+                }
             }
         }
 
@@ -238,8 +268,13 @@ class ColorPipeline(val grade: GlobalGrade) {
 
     companion object {
         /** Oklab hue/chroma/lightness window covering typical human skin across ethnicities. */
-        const val SKIN_HUE_DEG = 52f
-        const val SKIN_HUE_SIGMA = 16f
+        // Measured on 21 real faces (HDR+ dataset): Oklab hue 14-52 degrees (median 34), chroma 0.03-0.10,
+        // lightness 0.28-0.78. The window used to be centred at 52 degrees and started at lightness 0.25-0.4,
+        // so it covered only about half of real skin.
+        const val SKIN_HUE_DEG = 36f
+        /** Skin may get at most this much more colourful (Oklab chroma) than the photo had it. */
+        const val SKIN_CHROMA_LIMIT = 1.12f
+        const val SKIN_HUE_SIGMA = 18f
 
         fun skinWeight(l: Float, a: Float, b: Float): Float {
             val c = sqrt(a * a + b * b)
@@ -247,7 +282,7 @@ class ColorPipeline(val grade: GlobalGrade) {
             val h = ColorMath.hueDeg(a, b)
             val hw = ColorMath.gaussian(ColorMath.hueDistance(h, SKIN_HUE_DEG), SKIN_HUE_SIGMA)
             val cw = ColorMath.smoothstep(0.015f, 0.035f, c) * (1f - ColorMath.smoothstep(0.13f, 0.2f, c))
-            val lw = ColorMath.smoothstep(0.25f, 0.4f, l) * (1f - ColorMath.smoothstep(0.92f, 0.99f, l))
+            val lw = ColorMath.smoothstep(0.15f, 0.3f, l) * (1f - ColorMath.smoothstep(0.92f, 0.99f, l))
             return hw * cw * lw
         }
     }

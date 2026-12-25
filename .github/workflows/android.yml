@@ -56,8 +56,17 @@ jobs:
           fi
           ls -la "$d" || true
 
-      - name: Engine unit tests (pure Kotlin)
-        run: ./gradlew --no-daemon test -Ps25.jvmOnly=true
+      - name: Cache real test photos (HDR+ dataset, CC-BY-SA 4.0)
+        uses: actions/cache@v4
+        with:
+          path: ~/real-photos
+          key: real-photos-${{ hashFiles('engine/imaging/src/test/resources/realphotos/manifest.txt') }}
+
+      - name: Download real test photos (never committed)
+        run: scripts/fetch-real-photos.sh ~/real-photos
+
+      - name: Engine unit tests (pure Kotlin, including real photos)
+        run: S25_REAL_PHOTOS=$HOME/real-photos ./gradlew --no-daemon test -Ps25.jvmOnly=true
 
       - name: App unit tests and UI quality suite (Robolectric screenshots, accessibility audit, contrast, colour-blind)
         shell: bash
