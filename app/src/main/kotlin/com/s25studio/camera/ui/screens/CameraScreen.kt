@@ -250,7 +250,9 @@ fun CameraScreen(
             if (settings.smartDirector && !showManual) ui.report?.let { rep ->
                 // While Auto already merges short frames for low light, "use Night mode" / "shake will blur" don't apply.
                 val merging = ui.mode != CameraMode.NIGHT && cam.readout.iso != null && vm.autoMergesLowLight()
-                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) }
+                // Faces in decent light: the shot will use 1/125 s, so a shake warning for the slow live-view shutter is moot.
+                val freezing = !merging && cam.readout.iso != null && vm.autoFreezesPeople()
+                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) && !(freezing && it.shake) }
                 // With nothing wrong, the card shows the photographer's best tip for this frame instead.
                 fun usable(a: com.s25studio.engine.director.QuickFix?, m: CameraMode? = null): Boolean = when (a) {
                     null -> true
@@ -280,7 +282,7 @@ fun CameraScreen(
                         val unsure = rep.preset == null && rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE
                         Text("${if (unsure) "Scene unclear" else rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(warn?.message ?: tip?.message ?: (if (merging) "Low light: several short frames will be merged for a sharp photo" else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
+                        Text(warn?.message ?: tip?.message ?: (if (merging) "Low light: several short frames will be merged for a sharp photo" else if (freezing) "Faces: a faster shutter will be used to keep them sharp" else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
                         ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),
                             color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }

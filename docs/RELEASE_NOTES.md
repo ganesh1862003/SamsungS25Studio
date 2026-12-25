@@ -7,6 +7,8 @@ After a 10x side-by-side with Samsung's camera (a figure on a car dashboard) and
 - Shooting through a windscreen, the car and traffic no longer make the scene "Vehicle".
 - The low-light merge is now judged by the total light auto exposure wants (ISO x time), so a night street at ISO 2343, 1/33 s is merged even if the live view read just under ISO 1600 a moment before. A steady hand no longer counts as "resting on a tripod" (which also turns the merge off).
 - Each photo's record now names the app build, and says why a dim shot was taken as one frame.
+- People in decent light: when auto exposure picks a slow shutter with ISO to spare (S25 selfie in a bright food court: ISO 47 at 1/33 s), the shot is taken at 1/125 s and a higher ISO instead (ISO 180 there), on the front and back cameras. The card says so instead of warning about shake.
+- The shake warning no longer offers Night mode in decent light (it was offered at EV 8.4); Night mode is offered only when it's actually dark.
 
 # S25 Camera Studio 0.9.0-preview.33
 

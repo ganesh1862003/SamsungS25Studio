@@ -314,4 +314,17 @@ class SmartDirectorTest {
         assertEquals(100, iso)
         assertTrue("shutter $t ns", t in 500_000L..2_000_000L)
     }
+
+    @Test fun shakeInDecentLightDoesNotOfferNightMode() {
+        // S25 front camera in a bright food court: ISO 47 at 1/33 s, EV ~8.4. Night mode was offered.
+        val bright = SensorReadout(iso = 47, exposureNs = 30_303_030L, apertureF = 2.2f, awbCct = 5000)
+        val rep = director().analyze(obs(listOf("Person" to 0.9f), bright, faces = listOf(FaceBox(0.1f, 0.2f, 0.4f, 0.5f)),
+            motion = MotionReadout(0.3f, false, 0f, 0f)), CaptureSettings(), ManualLocks())
+        val shake = rep.warnings.filter { it.shake }
+        assertTrue(shake.isNotEmpty())
+        assertTrue(shake.none { it.action == QuickFix.NIGHT_MODE })
+        // In the dark it still does.
+        val darkRep = director().analyze(obs(listOf("Person" to 0.9f), night, motion = MotionReadout(0.3f, false, 0f, 0f)), CaptureSettings(), ManualLocks())
+        assertTrue(darkRep.warnings.any { it.shake && it.action == QuickFix.NIGHT_MODE })
+    }
 }

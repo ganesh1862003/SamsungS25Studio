@@ -86,7 +86,8 @@ class CapturePipeline(
 
     /** [night]: a handheld low-light plan (see HandheldNight) to use instead of one slow frame for a single shot. */
     suspend fun capture(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit,
-                        night: com.s25studio.engine.exposure.HandheldNight.Plan? = null): CaptureOutcome {
+                        night: com.s25studio.engine.exposure.HandheldNight.Plan? = null,
+                        people: com.s25studio.engine.exposure.PeopleShutter.Plan? = null): CaptureOutcome {
         if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
             for (i in s.timerSeconds downTo 1) { progress(CaptureProgress.Countdown(i)); delay(1000) }
         }
@@ -95,6 +96,11 @@ class CapturePipeline(
                 stack(s.copy(stackFrames = night.frames), lens, meta.copy(summary = meta.summary + "\nLow light: ${night.note}"), progress,
                     Stacker.Mode.DENOISE, frameExposure = night.iso to night.shutterNs, gainEv = night.gainEv)
                     .let { it.copy(message = "Low light: merged ${night.frames} sharp frames instead of one blurry one") }
+            } else if (people != null) {
+                // One frame at a faster shutter and higher ISO, then back to auto.
+                camera.setExposureOverride(people.iso, people.shutterNs)
+                delay(300)
+                try { single(s, meta.copy(summary = meta.summary + "\nProcessing: ${people.note}")) } finally { camera.apply(s) }
             } else single(s, meta)
             DriveMode.BURST -> burst(s, meta, progress)
             DriveMode.BRACKET -> bracket(s, lens, meta, progress, fuse = false)

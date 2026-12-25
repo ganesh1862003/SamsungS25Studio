@@ -38,7 +38,7 @@ enum class QuickFix(val label: String) { NIGHT_MODE("Night mode"), ZOOM_1X("Use 
     /** Switch to the tip's [ExpertTip.mode]. */
     SWITCH_MODE("Switch mode") }
 
-data class Warning(val severity: Severity, val message: String, val fix: String?, val action: QuickFix? = null)
+data class Warning(val severity: Severity, val message: String, val fix: String?, val action: QuickFix? = null, val shake: Boolean = false)
 
 data class CompositionTip(val message: String, val confidence: Float)
 
@@ -211,11 +211,14 @@ class SmartDirector(
         if (lens != null && exposureNs != null && shake > 0f) {
             val blurPx = ExposureEngine.shakeBlurPixels(shake.toDouble(), exposureNs / 1e9, lens, obs.zoomRatio, 4000) /
                 (if (lens.opticalStabilization) 4.0 else 1.0)
+            // Night mode only helps when it is actually dark. In decent light the fix is a faster shutter
+            // at a higher ISO (S25 front camera, bright food court: ISO 47 at 1/33 s was offered Night mode).
+            val dark = ev != null && ev < 5.0
             if (blurPx > 3.0) warnings += Warning(Severity.WARNING, "Camera shake will blur this shot (~${blurPx.toInt()} px at ${ShutterFormat.format(exposureNs)}).",
-                if (ev != null && ev < 3.0) "Switch to Night mode (it stacks short frames), or put the phone on a tripod for Long Exposure."
-                else "Hold steady, brace against something, or use Night mode.",
-                QuickFix.NIGHT_MODE.takeIf { obs.motion?.onTripod != true })
-            else if (blurPx > 1.5) warnings += Warning(Severity.ADVICE, "Slight shake risk at ${ShutterFormat.format(exposureNs)}.", "Exhale and press gently, or use the 2 s timer.")
+                if (dark) "Switch to Night mode (it stacks short frames), or put the phone on a tripod for Long Exposure."
+                else "Hold steady, or raise ISO for a faster shutter (1/125 s).",
+                QuickFix.NIGHT_MODE.takeIf { dark && obs.motion?.onTripod != true }, shake = true)
+            else if (blurPx > 1.5) warnings += Warning(Severity.ADVICE, "Slight shake risk at ${ShutterFormat.format(exposureNs)}.", "Exhale and press gently, or use the 2 s timer.", shake = true)
         }
         if (subjectSpeed > 0.15f && exposureNs != null && exposureNs > 4_000_000L) warnings += Warning(Severity.WARNING,
             "Subject is moving; ${ShutterFormat.format(exposureNs)} may blur it.", "Use Sports mode or a shutter of 1/500 s or faster.")

@@ -759,7 +759,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         _ui.update { it.copy(busy = true, progress = null) }
         viewModelScope.launch {
             val outcome = runCatching {
-                g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens))
+                g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens))
             }
             outcome.onSuccess { o ->
                 val pending = o.pendingSave
@@ -790,6 +790,27 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
      */
     /** True when a shot right now would be taken as a handheld low-light merge (so "use Night mode" is moot). */
     fun autoMergesLowLight(): Boolean = activeLens()?.let { handheldNightPlan(_ui.value, it) != null } == true
+
+    /** True when a shot right now would use a faster shutter for faces (so the shake warning is moot). */
+    fun autoFreezesPeople(): Boolean = activeLens()?.let { peopleShutterPlan(_ui.value, it) != null } == true
+
+    /**
+     * Auto exposure picked a slow shutter with ISO to spare and people are in the frame: take the one
+     * frame at 1/125 s and a higher ISO instead (front or back camera). Only when the user left exposure
+     * on auto, and the scene isn't dim (that is the low-light merge's job).
+     */
+    private fun peopleShutterPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.PeopleShutter.Plan? {
+        val s = ui.settings
+        if (s.iso != null || s.shutterNs != null || ui.locks.iso || ui.locks.shutter) return null
+        if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER) return null
+        if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
+        if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.RAW_STUDIO || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.NIGHT || ui.mode == CameraMode.LONG_EXPOSURE) return null
+        if (handheldNightPlan(ui, lens) != null) return null
+        val people = lastMl?.faces?.isNotEmpty() == true || ui.report?.subject?.value in setOf(SubjectType.PERSON, SubjectType.GROUP)
+        val r = cameraState.value.readout
+        val focal = lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio
+        return com.s25studio.engine.exposure.PeopleShutter.plan(r.iso, r.exposureNs, lens, people, focal.takeIf { it > 0 })
+    }
 
     /**
      * How far the current zoom goes past the nearest optical lens. The S25's 2x is a crop of the 50 MP
