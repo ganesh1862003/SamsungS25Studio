@@ -66,6 +66,10 @@ class RealS25PhotosTest {
         // S25 at 10x through the windscreen, 25 Dec 10:21: the subject was a figure on the dashboard.
         subject("Motorcycle 88%, Vehicle 87%, Wheel 72%, Road 68%, Asphalt 67%, Windshield 63%, Tire 60%", 25, 1 / 212.0, 2.4f, 0.45f))
 
+    @Test fun carCloseUpInDaylightIsStillAVehicle() = assertEquals(SubjectType.VEHICLE,
+        // Parts only, no road in the labels, but bright daylight: real cars must keep their name.
+        subject("Wheel 90%, Vehicle 88%, Tire 82%, Car 80%, Bumper 70%", 50, 1 / 1000.0, 1.8f, 0.5f))
+
     @Test fun motorcycleInTheOpenIsStillAVehicle() = assertEquals(SubjectType.VEHICLE,
         subject("Motorcycle 88%, Vehicle 87%, Wheel 72%, Road 68%, Asphalt 67%, Tire 60%", 25, 1 / 500.0, 1.8f, 0.45f))
 

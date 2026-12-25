@@ -145,6 +145,13 @@ object SceneClassifier {
             add(SubjectType.SCREEN, 1.3f, "A bright picture in a dark room ('${l.text}' ${(l.confidence * 100).toInt()}%, EV100 ${"%.1f".format(ev)})")
             for (t in listOf(SubjectType.PERSON, SubjectType.GROUP)) scores[t]?.let { v -> scores[t] = v * 0.2f; evidence[t]?.add("discounted: the people are on a screen") }
         }
+        // Sky pixels in a very dark frame with a star, moon or space label are the night sky
+        // (10 of 28 openly licensed moon and star photos were named "Sky").
+        val nightSkyLabel = obs.labels.any { l -> l.confidence >= 0.4f && listOf("star", "moon", "space", "astronomy").any { w -> matches(l.text.lowercase(), w) } }
+        val fireworks = obs.labels.any { l -> l.confidence >= 0.4f && matches(l.text.lowercase(), "fireworks") }
+        if (ev != null && ev < 1.0 && nightSkyLabel && !fireworks) scores.remove(SubjectType.SKY)?.let { v ->
+            add(SubjectType.NIGHT_SKY, v, "Sky in a very dark frame with a star or moon label (EV100 %.1f)".format(ev))
+        }
         // A nearly black preview gives the labeler nothing to work with (it guesses "sky" or "night"),
         // so don't name a subject from labels alone. Faces are still trusted.
         val p95 = obs.stats?.p95
@@ -206,10 +213,16 @@ object SceneClassifier {
         scores[SubjectType.VEHICLE]?.let { v ->
             val context = obs.labels.any { l -> l.confidence >= 0.4f && vehicleContextWords.any { w -> matches(l.text.lowercase(), w) } }
             val bigObject = obs.objects.any { o -> o.area >= VEHICLE_MIN_AREA && o.labels.any { l -> l.confidence >= 0.5f && subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } } }
-            if (!context && !bigObject) { scores[SubjectType.VEHICLE] = v * 0.3f; evidence[SubjectType.VEHICLE]?.add("discounted: vehicle parts with no road, street or outdoors in view") }
+            // Only in dim light, and not when the ImageNet model agrees: in good light the parts rule cost
+            // real cars, bikes and wheels most of their correct names (1,015 openly licensed photos).
+            val netSaysVehicle = obs.labels.any { l -> l.source.startsWith("EfficientNet") && l.confidence >= 0.15f &&
+                subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } }
+            if (!context && !bigObject && ev != null && ev < 8.0 && !netSaysVehicle) { scores[SubjectType.VEHICLE] = v * 0.3f; evidence[SubjectType.VEHICLE]?.add("discounted: vehicle parts with no road, street or outdoors in view") }
         }
         // Seen through a car's windscreen (S25: a figure on the dashboard at 10x came out "Vehicle"):
         // the car and the traffic are the surroundings, not the subject.
+        // (ML Kit also says "Windshield" for a car's outside, but the S25 windscreen shot above had
+        // Motorcycle, Wheel and Tire labels too, from the road ahead, so parts can't tell them apart.)
         val throughWindscreen = obs.labels.any { it.confidence >= 0.5f && listOf("windshield", "windscreen", "dashboard").any { w -> matches(it.text.lowercase(), w) } }
         if (throughWindscreen) scores[SubjectType.VEHICLE]?.let { v -> scores[SubjectType.VEHICLE] = v * 0.25f; evidence[SubjectType.VEHICLE]?.add("discounted: shooting through a windscreen, so the car is the surroundings") }
         // A plate of food with a drink is a food scene.
