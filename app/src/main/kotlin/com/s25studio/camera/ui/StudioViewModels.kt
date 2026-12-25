@@ -545,7 +545,9 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
         val bmp = _ui.value.original ?: return
         _ui.update { it.copy(segmenting = true) }
         viewModelScope.launch {
-            subjectMask = segmenter.segment(bmp)
+            val found = segmenter.segment(bmp)
+            if (_ui.value.original !== bmp) return@launch // another photo was opened meanwhile
+            subjectMask = found
             _ui.update { it.copy(segmenting = false, subjectMaskReady = subjectMask != null,
                 message = if (subjectMask == null && !quiet) "No person found. Subject masks currently detect people only." else it.message) }
             render()
@@ -558,7 +560,9 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
         val bmp = _ui.value.original ?: return
         _ui.update { it.copy(depth = ModelState.RUNNING) }
         viewModelScope.launch {
-            depthMap = g.sceneModels.depth(bmp)
+            val found = g.sceneModels.depth(bmp)
+            if (_ui.value.original !== bmp) return@launch // another photo was opened meanwhile
+            depthMap = found
             _ui.update { it.copy(depth = if (depthMap != null) ModelState.READY else ModelState.NOT_FOUND,
                 message = if (depthMap == null) "Depth could not be estimated for this photo." else null) }
             render()
@@ -571,7 +575,9 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
         val bmp = _ui.value.original ?: return
         _ui.update { it.copy(sky = ModelState.RUNNING) }
         viewModelScope.launch {
-            skyMask = g.sceneModels.sky(bmp)
+            val found = g.sceneModels.sky(bmp)
+            if (_ui.value.original !== bmp) return@launch // another photo was opened meanwhile
+            skyMask = found
             _ui.update { it.copy(sky = if (skyMask != null) ModelState.READY else ModelState.NOT_FOUND) }
             render()
         }
