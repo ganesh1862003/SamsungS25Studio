@@ -35,7 +35,11 @@ object HandheldNight {
         // Zoomed in, hand shake is magnified: the classic 1/focal-length rule, with one stop of credit
         // for stabilisation (S25 at 3x, 69 mm: auto chose 1/8 s at ISO 800 and the moon doubled).
         val slowForLens = focalEq35 != null && focalEq35 > 0 && t > 2.0 / focalEq35
-        if (!slowForLens && (t < SLOW_SHUTTER_S || iso < MIN_ISO)) return null
+        // Judge by the total light auto exposure wants (ISO x time), not by how it happens to split it:
+        // on the S25 a night street was shot at ISO 2343, 1/33 s as one grainy frame, while the live
+        // view a moment earlier may have read just under ISO 1600 or just faster than 1/45 s.
+        val dim = iso * t >= MIN_ISO * SLOW_SHUTTER_S * 0.9 && t >= 1.0 / 60
+        if (!slowForLens && !dim) return null
         // People move: 1/60 s freezes a gesture; still scenes can use 1/50 s. Long lenses need faster.
         val base = if (people) 1.0 / 60 else 1.0 / 50
         val lensLimit = focalEq35?.takeIf { it > 0 }?.let { 1.0 / it } ?: base

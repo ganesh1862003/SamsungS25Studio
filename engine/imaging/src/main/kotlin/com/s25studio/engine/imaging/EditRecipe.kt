@@ -147,6 +147,12 @@ data class EditRecipe(
     val version: Int = 1,
     val look: LookId = LookId.NONE,
     val lookIntensity: Float = 1f,
+    /**
+     * How much of the photo is digital zoom beyond the optical lens (10x on the S25 = 3.3x crop of
+     * the 3x lens). The phone has already upscaled and sharpened such a crop; a look's own
+     * sharpening, texture and noise reduction on top turn its detail into a painted smear.
+     */
+    val digitalZoom: Float = 1f,
     val grade: GlobalGrade = GlobalGrade.NEUTRAL,
     val detail: Detail = Detail(),
     val effects: Effects = Effects(),

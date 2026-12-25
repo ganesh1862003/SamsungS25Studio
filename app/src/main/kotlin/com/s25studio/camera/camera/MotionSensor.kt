@@ -51,7 +51,8 @@ class MotionSensor(context: Context) : SensorEventListener {
                 val mag = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2])
                 smoothed = smoothed * 0.85f + mag * 0.15f
                 val now = System.currentTimeMillis()
-                if (smoothed < 0.012f) { if (stillSince == 0L) stillSince = now } else stillSince = 0L
+                // A steady hand reads about 0.01-0.03 rad/s; a phone on a support stays well under 0.006.
+                if (smoothed < 0.006f) { if (stillSince == 0L) stillSince = now } else stillSince = 0L
                 if (lastGyroTs != 0L) {
                     val dt = (e.timestamp - lastGyroTs) / 1e9f
                     // Panning axis: device Y in portrait, device X in landscape.
@@ -74,7 +75,7 @@ class MotionSensor(context: Context) : SensorEventListener {
     private fun normalize(d: Float): Float { var x = d; while (x > 180f) x -= 360f; while (x < -180f) x += 360f; return x }
 
     private fun publish() {
-        val tripod = stillSince != 0L && System.currentTimeMillis() - stillSince > 1500
+        val tripod = stillSince != 0L && System.currentTimeMillis() - stillSince > 2500
         _motion.value = MotionReadout(smoothed, tripod, roll, pitch)
     }
 

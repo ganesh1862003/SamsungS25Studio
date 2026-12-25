@@ -197,4 +197,10 @@ class ExpertAdvisorTest {
         val t = advise(obs(st(), motion = MotionReadout(0.01f, false, 0f, 40f)), SubjectType.TEXT_DOCUMENT, LightingProfile.MIXED, EnvironmentProfile.INDOOR, 7.0)
         assertTrue(t.any { "flat over the page" in it.message })
     }
+
+    @Test fun tenXSaysItIsACrop() {
+        val t = advise(obs(st(), zoom = 10f), SubjectType.GENERAL, LightingProfile.OVERCAST)
+        assertTrue(t.any { "crop of the 3x lens" in it.message && it.action == QuickFix.ZOOM_3X })
+        assertTrue(advise(obs(st(), zoom = 3f), SubjectType.GENERAL, LightingProfile.OVERCAST).none { "crop" in it.message })
+    }
 }

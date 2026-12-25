@@ -45,6 +45,8 @@ data class CaptureMeta(
     val png: Boolean = false,
     /** Scene brightness metered from the live view (EV100), the reference for built long exposures. */
     val meteredEv100: Double? = null,
+    /** Zoom beyond the nearest optical lens (1 = optical). */
+    val digitalZoom: Float = 1f,
 )
 
 sealed interface CaptureProgress {
@@ -391,7 +393,7 @@ class CapturePipeline(
     private suspend fun processAndSave(bytes: ByteArray, base: String, look: LookId, intensity: Float, meta: CaptureMeta, rawUri: Uri?, passthrough: Boolean = false): Long =
         withContext(Dispatchers.Default) {
             val original = if (meta.keepOriginal) media.storeOriginal(base, bytes) else null
-            val recipe = EditRecipe(look = look, lookIntensity = intensity)
+            val recipe = EditRecipe(look = look, lookIntensity = intensity, digitalZoom = meta.digitalZoom)
             val outBytes: ByteArray
             val w: Int; val h: Int
             if (passthrough || look == LookId.NONE) {

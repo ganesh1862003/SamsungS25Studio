@@ -61,4 +61,11 @@ class RealS25PhotosTest {
     @Test fun dimLivingRoomWithTvIsAnInteriorNotAProduct() = assertEquals(SubjectType.INTERIOR,
         // S25, preview.29, 10:58 pm: TV on the wall, trolley table, laptop, blanket on the floor.
         subject("Room 84%, Monochrome 76%, Metal 72%, Chair 71%, Television 63%, television 25%", 3200, 1 / 50.0, 1.8f, 0.35f))
+
+    @Test fun figureOnTheDashboardIsNotAVehicleScene() = assertNotEquals(SubjectType.VEHICLE,
+        // S25 at 10x through the windscreen, 25 Dec 10:21: the subject was a figure on the dashboard.
+        subject("Motorcycle 88%, Vehicle 87%, Wheel 72%, Road 68%, Asphalt 67%, Windshield 63%, Tire 60%", 25, 1 / 212.0, 2.4f, 0.45f))
+
+    @Test fun motorcycleInTheOpenIsStillAVehicle() = assertEquals(SubjectType.VEHICLE,
+        subject("Motorcycle 88%, Vehicle 87%, Wheel 72%, Road 68%, Asphalt 67%, Tire 60%", 25, 1 / 500.0, 1.8f, 0.45f))
 }

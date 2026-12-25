@@ -71,11 +71,14 @@ class EditRenderer(private val bandHeight: Int = 256) {
         Portrait.apply(img, recipe.portrait)
 
         val d = recipe.detail
+        // Digital zoom: the look's detail finishing fades out (gone by a 2x crop); the user's own edits stay.
+        val crop = ((recipe.digitalZoom - 1f) / 1f).coerceIn(0f, 1f)
+        val keep = 1f - crop
         val detail = d.copy(
-            clarity = (d.clarity + lookFinish.clarity).coerceIn(-1f, 1f),
-            texture = (d.texture + lookFinish.texture).coerceIn(-1f, 1f),
-            sharpening = (d.sharpening + lookFinish.sharpenAmount).coerceIn(0f, 1.5f),
-            noiseReduction = (d.noiseReduction + lookFinish.noiseReduction).coerceIn(0f, 1f),
+            clarity = (d.clarity + lookFinish.clarity * keep).coerceIn(-1f, 1f),
+            texture = (d.texture + lookFinish.texture * keep).coerceIn(-1f, 1f),
+            sharpening = (d.sharpening + lookFinish.sharpenAmount * keep).coerceIn(0f, 1.5f),
+            noiseReduction = (d.noiseReduction + lookFinish.noiseReduction * keep).coerceIn(0f, 1f),
         )
         val e = recipe.effects
         val effects = e.copy(

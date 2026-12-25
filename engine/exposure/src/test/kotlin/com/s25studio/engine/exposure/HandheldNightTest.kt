@@ -26,9 +26,15 @@ class HandheldNightTest {
         assertNull(HandheldNight.plan(400, 40_000_000L, lens, people = false))  // slow but low ISO: decent light
     }
 
+    @Test fun nightStreetIsMergedHoweverAutoSplitsTheLight() {
+        // S25, 25 Dec 01:05: a night street at ISO 2343, 1/33 s came out as one grainy frame.
+        assertNotNull(HandheldNight.plan(2343, 30_000_000L, lens, people = false))
+        // The live view a moment earlier may read just under ISO 1600 at 1/40 s: same light, still merged.
+        assertNotNull(HandheldNight.plan(1500, 25_000_000L, lens, people = false))
+    }
+
     @Test fun zoomedInSlowShotIsSplitEvenAtModestIso() {
         // S25 at 3x (69 mm eq): Auto took 1/8 s at ISO 800 of the moon; it came out doubled.
-        assertNull(HandheldNight.plan(800, 125_000_000L, lens, people = false)) // without the focal length: old rule
         val p = HandheldNight.plan(800, 125_000_000L, lens, people = false, focalEq35 = 69.0)!!
         assertTrue("frame shutter ${p.shutterNs}", p.shutterNs <= 1_000_000_000L / 69 + 1)
         // At 1x a 1/30 s, ISO 400 shot is still fine as one frame.

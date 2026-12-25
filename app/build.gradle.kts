@@ -27,7 +27,11 @@ android {
         minSdk = Versions.MIN_SDK
         targetSdk = Versions.TARGET_SDK
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
-        versionName = "0.9.0"
+        // Release builds run on the release tag (v0.9.0-preview.N); record it so each photo says which build took it.
+        val tag = System.getenv("GITHUB_REF_NAME")?.takeIf { it.startsWith("v") }?.removePrefix("v")
+        versionName = tag ?: "0.9.0"
+        buildConfigField("String", "BUILD_ID", "\"" + (tag ?: ("0.9.0 build " + (System.getenv("GITHUB_RUN_NUMBER") ?: "local") +
+            (System.getenv("GITHUB_SHA")?.take(7)?.let { " ($it)" } ?: ""))) + "\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
         // Phone-only app: ship just the 64-bit ARM code that phones like the Galaxy S25 run, which keeps

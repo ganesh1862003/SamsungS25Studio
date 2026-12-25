@@ -173,6 +173,12 @@ object ExpertAdvisor {
             tips += ExpertTip("Too close to focus: this lens focuses from about %.0f cm. Step back a little and use 2x.".format(100f / lens.minFocusDistanceDiopters),
                 "Focus is at its closest setting.", QuickFix.ZOOM_2X, 76)
 
+        // Past the 3x lens the picture is a crop; Samsung's own camera merges several frames there, which
+        // other apps can't use. Bracing the phone and getting closer beat more zoom.
+        if (obs.zoomRatio > 4f)
+            tips += ExpertTip("%.0fx is a crop of the 3x lens: brace the phone on something, or move closer and use 3x for the most detail.".format(obs.zoomRatio),
+                "Zoom %.1fx, beyond the longest lens.".format(obs.zoomRatio), QuickFix.ZOOM_3X, 40)
+
         // Documents: the phone parallel to the page keeps lines straight.
         if (subject == SubjectType.TEXT_DOCUMENT && tilt != null && tilt in 15f..70f)
             tips += ExpertTip("Hold the phone flat over the page (or square to it) so the text isn't skewed, and keep your shadow off it.",

@@ -177,6 +177,10 @@ object SceneClassifier {
                 subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } }
             if (!bigObject && !sureLabel) { scores[SubjectType.VEHICLE] = v * 0.35f; evidence[SubjectType.VEHICLE]?.add("discounted: no clear vehicle in view (only a weak or small match)") }
         }
+        // Seen through a car's windscreen (S25: a figure on the dashboard at 10x came out "Vehicle"):
+        // the car and the traffic are the surroundings, not the subject.
+        val throughWindscreen = obs.labels.any { it.confidence >= 0.5f && listOf("windshield", "windscreen", "dashboard").any { w -> matches(it.text.lowercase(), w) } }
+        if (throughWindscreen) scores[SubjectType.VEHICLE]?.let { v -> scores[SubjectType.VEHICLE] = v * 0.25f; evidence[SubjectType.VEHICLE]?.add("discounted: shooting through a windscreen, so the car is the surroundings") }
         // A plate of food with a drink is a food scene.
         val drink = scores[SubjectType.DRINK]
         val food = scores[SubjectType.FOOD]

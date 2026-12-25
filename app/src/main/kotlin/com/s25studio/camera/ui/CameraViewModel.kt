@@ -119,7 +119,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private val analyzer = SceneAnalyzer(
         config = { AssistConfig(appSettings.zebra, appSettings.zebraThreshold, appSettings.focusPeaking, appSettings.smartDirector) },
         onStats = { s, ov -> lastStats = s; _ui.update { it.copy(stats = s, overlay = ov ?: if (appSettings.zebra || appSettings.focusPeaking) it.overlay else null) } },
-        onMl = { r -> lastMl = r; _ui.update { it.copy(mlLatencyMs = r.latencyMs) }; trackSubject(r) },
+        onMl = { r -> lastMl = r; _ui.update { it.copy(mlLatencyMs = r.latencyMs) }; trackSubject(r); zoomCentreFocus(r) },
         onFrameForRegions = { bmp -> regionsFrom(bmp) },
     )
 
@@ -436,7 +436,28 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     fun setZoom(r: Float) { updateSettings { it.copy(zoomRatio = r) } }
 
-    fun tapFocus(x: Float, y: Float) = g.camera.focusAt(x, y, _ui.value.settings.metering)
+    fun tapFocus(x: Float, y: Float) { lastTapMs = System.currentTimeMillis(); g.camera.focusAt(x, y, _ui.value.settings.metering) }
+    @Volatile private var lastTapMs = 0L
+    private var lastZoomFocusMs = 0L
+    private var lastZoomFocus: Pair<Float, Float>? = null
+
+    /**
+     * Zoomed in (3x and beyond), continuous autofocus left to itself often picks the busy background
+     * over a darker, nearer subject in the middle (S25 at 10x: a dashboard figure soft, the road behind
+     * it sharp, where Samsung's camera focused on the figure). Point focus at the centre, or at the
+     * detected object nearest the centre, every few seconds until the user taps somewhere.
+     */
+    private fun zoomCentreFocus(r: MlResult) {
+        val s = _ui.value.settings
+        if (s.focus != FocusStrategy.Continuous || cameraState.value.zoomRatio < 2.5f) { lastZoomFocus = null; return }
+        val now = System.currentTimeMillis()
+        if (now - lastTapMs < 6000 || now - lastZoomFocusMs < 3000) return
+        val central = r.objects.filter { o -> kotlin.math.abs((o.left + o.right) / 2 - 0.5f) < 0.25f && kotlin.math.abs((o.top + o.bottom) / 2 - 0.5f) < 0.25f }
+            .maxByOrNull { (it.right - it.left) * (it.bottom - it.top) }
+        val c = central?.let { (it.left + it.right) / 2 to (it.top + it.bottom) / 2 } ?: (0.5f to 0.5f)
+        lastZoomFocus = c; lastZoomFocusMs = now
+        g.camera.focusAt(c.first, c.second, s.metering)
+    }
 
     fun setLook(look: LookId, intensity: Float = _ui.value.settings.lookIntensity) =
         updateSettings({ it.copy(look = true) }) { it.copy(look = look, lookIntensity = intensity) }
@@ -770,6 +791,34 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     /** True when a shot right now would be taken as a handheld low-light merge (so "use Night mode" is moot). */
     fun autoMergesLowLight(): Boolean = activeLens()?.let { handheldNightPlan(_ui.value, it) != null } == true
 
+    /**
+     * How far the current zoom goes past the nearest optical lens. The S25's 2x is a crop of the 50 MP
+     * main sensor that still fills a 12 MP photo, so it counts as optical here.
+     */
+    private fun digitalZoomNow(ui: CameraUiState): Float {
+        val z = cameraState.value.zoomRatio
+        val base = ui.lensOptions.filter { it.optical && it.zoomRatio <= z + 0.05f }.maxOfOrNull { it.zoomRatio } ?: 1f
+        val dz = z / base
+        return if (base < 1.5f && z <= 2.05f) 1f else dz.coerceAtLeast(1f)
+    }
+
+    /** Why a dim handheld shot is about to be taken as one frame, for the photo's record; null if not dim or merged. */
+    private fun lowLightSkipReason(ui: CameraUiState, lens: LensInfo): String? {
+        val r = cameraState.value.readout
+        val iso = r.iso ?: return null; val t = (r.exposureNs ?: return null) / 1e9
+        if (iso * t < com.s25studio.engine.exposure.HandheldNight.MIN_ISO * com.s25studio.engine.exposure.HandheldNight.SLOW_SHUTTER_S * 0.9) return null
+        if (handheldNightPlan(ui, lens) != null) return null
+        val s = ui.settings
+        return when {
+            !appSettings.lowLightMerge -> "Sharp low-light shots is off in Settings"
+            s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER -> "drive ${s.drive.name.lowercase()}"
+            s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR -> "format ${s.format.label}"
+            ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.RAW_STUDIO -> "${ui.mode.title} mode"
+            motion.value?.onTripod == true -> "phone was resting still"
+            else -> "live view read ISO $iso, ${ShutterFormat.format(r.exposureNs!!)}"
+        }
+    }
+
     private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
         val s = ui.settings
         if (!appSettings.lowLightMerge) return null
@@ -802,6 +851,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             else -> f::class.simpleName.orEmpty().replace(Regex("([a-z])([A-Z])"), "$1 $2").lowercase()
         }
         val lines = listOfNotNull(
+            "App: ${com.s25studio.camera.BuildConfig.BUILD_ID}",
+            lowLightSkipReason(ui, lens)?.let { "Low light: one frame ($it)" },
             "Preset: " + (ui.preset?.let { "${it.name} (${it.category.title})" } ?: "none"),
             "Mode: ${ui.mode.title}" + (scene?.let { " · Scene: $it" } ?: ""),
             lastSeen.ifBlank { null }?.let { "Labels seen: $it" },
@@ -815,7 +866,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 if (st.flash) "flash on" else null,
             ).joinToString(" · "),
         )
-        return CaptureMeta(ui.mode, ui.preset?.id, lines.joinToString("\n"), appSettings.stripLocation, appSettings.keepOriginals, st.jpegQuality, png = appSettings.capturePng, meteredEv100 = lastMeteredEv)
+        return CaptureMeta(ui.mode, ui.preset?.id, lines.joinToString("\n"), appSettings.stripLocation, appSettings.keepOriginals, st.jpegQuality, png = appSettings.capturePng, meteredEv100 = lastMeteredEv,
+            digitalZoom = digitalZoomNow(ui))
     }
 
     private fun panorama() {

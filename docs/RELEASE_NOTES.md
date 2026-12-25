@@ -1,3 +1,13 @@
+# S25 Camera Studio 0.9.0-preview.34
+
+After a 10x side-by-side with Samsung's camera (a figure on a car dashboard) and a night street photo:
+
+- Zoomed in (3x and beyond), focus now goes to the centre, or to the detected object nearest the centre, and is refreshed every 3 s until you tap elsewhere. At 10x, continuous autofocus had picked the road behind the figure.
+- Digital zoom (past the 3x lens) no longer gets the look's sharpening, texture or noise reduction on top of the phone's own upscaling, which gave a painted texture. Colour is still applied. Samsung's own camera also merges several frames at 10x, which other apps can't use; a new tip suggests bracing the phone, or 3x and moving closer.
+- Shooting through a windscreen, the car and traffic no longer make the scene "Vehicle".
+- The low-light merge is now judged by the total light auto exposure wants (ISO x time), so a night street at ISO 2343, 1/33 s is merged even if the live view read just under ISO 1600 a moment before. A steady hand no longer counts as "resting on a tripod" (which also turns the merge off).
+- Each photo's record now names the app build, and says why a dim shot was taken as one frame.
+
 # S25 Camera Studio 0.9.0-preview.33
 
 Built from an analysis of award-winning and pro photos with published settings (Audubon, Wildlife Photographer of the Year, Astronomy Photographer of the Year, Canon, Nikon), translated to the S25's lenses and limits. The photos and their settings are listed in docs/PRO_SETTINGS.md, and the app is now tested against them.
