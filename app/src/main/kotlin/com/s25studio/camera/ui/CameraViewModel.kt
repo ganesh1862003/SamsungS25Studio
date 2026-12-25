@@ -158,16 +158,24 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             }
         }
         val aiBacked = rep.subject.evidence.any { it.startsWith("On-phone AI") }
-        if (!sceneAi.shouldAsk(now, aiReady == true, rep.subject.value, rep.subject.confidence, motion.value?.angularVelocity, lastStats?.frameDifference, aiBacked)) return
+        // A face in view but a scene that isn't people: the models disagree, so ask even if they sound sure.
+        val faces = lastMl?.faces.orEmpty()
+        val conflict = faces.isNotEmpty() && rep.subject.value !in setOf(SubjectType.PERSON, SubjectType.GROUP)
+        if (!sceneAi.shouldAsk(now, aiReady == true, rep.subject.value, if (conflict) 0f else rep.subject.confidence, motion.value?.angularVelocity, lastStats?.frameDifference, aiBacked)) return
         sceneAi.started(now)
         val k = 384f / maxOf(bmp.width, bmp.height)
         val small = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(1), (bmp.height * k).toInt().coerceAtLeast(1), true) else bmp
         val ev = lastMeteredEv?.let { e -> "EV100 %.1f (%s)".format(e, when { e < 3 -> "very dark"; e < 7 -> "dim indoor or night"; e < 11 -> "indoor or overcast"; else -> "daylight" }) } ?: "unknown"
-        val prompt = com.s25studio.engine.director.SceneAiAdvisor.prompt(lastSeen, ev)
+        val big = faces.maxByOrNull { it.area }
+        val faceNote = big?.let { f -> "${faces.size} face(s); the largest covers ${(f.area * 100).toInt()}% of the view, " +
+            (if (kotlin.math.abs((f.left + f.right) / 2 - 0.5f) < 0.2f) "near the centre" else "off to the side") }
+        val prompt = com.s25studio.engine.director.SceneAiAdvisor.prompt(lastSeen, ev, faceNote)
         viewModelScope.launch(Dispatchers.Default) {
             try {
+                val t0 = System.currentTimeMillis()
                 val answer = g.photoAi.askQuick(prompt, small, 8_000)
-                sceneAi.finished(System.currentTimeMillis(), answer, aiModel ?: "Gemini Nano")?.let { lastAiHint = it }
+                val t1 = System.currentTimeMillis()
+                sceneAi.finished(t1, answer, aiModel ?: "Gemini Nano")?.let { lastAiHint = it.copy(latencyMs = t1 - t0) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 sceneAi.failed(System.currentTimeMillis(), com.s25studio.engine.director.SceneAiAdvisor.Failure.BACKGROUND); throw e
             } catch (e: com.s25studio.camera.processing.PhotoAiException) {
@@ -182,7 +190,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private fun aiLine(): String? {
         if (!appSettings.aiSceneCheck || _ui.value.mode != CameraMode.AUTO_SCENE) return null
         val h = lastAiHint?.takeIf { System.currentTimeMillis() - it.timestampMs < sceneAi.freshMs }
-        return if (h != null) "On-phone AI: ${h.subject.label} ${(h.confidence * 100).toInt()}% (${h.reason}) · ${h.model}"
+        return if (h != null) "On-phone AI: ${h.subject.label} ${(h.confidence * 100).toInt()}% (${h.reason}) · ${h.model}, answered in %.1f s".format(h.latencyMs / 1000.0)
         else "On-phone AI: not used (${sceneAi.lastSkip ?: if (aiReady != true) "model not available on this phone" else "no answer yet"})"
     }
 
@@ -637,7 +645,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
      * mode calibrated to the scene.
      */
     private suspend fun liveTick() {
-        if (_ui.value.selfTest.running) return
+        if (_ui.value.selfTest.running || _ui.value.busy) return
         val metered = meteredEvNow()
         if (appSettings.smartDirector) runDirector(metered)
         val ui = _ui.value
@@ -827,7 +835,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val ui = screenLook(ui0)
         viewModelScope.launch {
             val outcome = runCatching {
-                g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens))
+                g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens), autoHdrClip(ui, lens),
+                    lastMl?.faces.orEmpty().map { com.s25studio.engine.imaging.computational.FaceLift.Box(it.left, it.top, it.right, it.bottom) })
             }
             outcome.onSuccess { o ->
                 val pending = o.pendingSave
@@ -842,6 +851,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     }
                     return@onSuccess
                 }
+                // The bracket's darker frames must not linger in the live meter (S25: EV 8.8 shown after an HDR shot at EV ~7.4).
+                calibrator.reset()
                 _ui.update { it.copy(busy = false, progress = null, message = o.message, lastPhotoId = o.photoIds.lastOrNull() ?: it.lastPhotoId) }
                 o.photoIds.lastOrNull()?.let { loadThumb(it) }
             }.onFailure { e ->
@@ -909,6 +920,25 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             motion.value?.onTripod == true -> "phone was resting still"
             else -> "live view read ISO $iso, ${ShutterFormat.format(r.exposureNs!!)}"
         }
+    }
+
+    /** True when a shot right now would merge exposures for a bright background. */
+    fun autoHdrs(): Boolean = activeLens()?.let { autoHdrClip(_ui.value, it) != null } == true
+
+    /**
+     * Auto Scene with a bright window or sky in view (more than 8% washed out to white): merge the normal
+     * exposure with two darker ones, instead of only warning. Not when it's dim (the low-light merge),
+     * on a screen, or when the user set exposure, drive or format themselves.
+     */
+    private fun autoHdrClip(ui: CameraUiState, lens: LensInfo): Float? {
+        if (!appSettings.autoHdr || ui.mode != CameraMode.AUTO_SCENE || !lens.supportsManualSensor) return null
+        val s = ui.settings
+        if (s.iso != null || s.shutterNs != null || ui.locks.iso || ui.locks.shutter || ui.locks.ev) return null
+        if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER) return null
+        if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
+        if (onScreen(ui) || handheldNightPlan(ui, lens) != null) return null
+        val clip = lastStats?.highlightClipFraction ?: return null
+        return clip.takeIf { it > 0.08f }
     }
 
     /** The camera is pointed at a screen or projection: a moving picture that a merge would smear. */

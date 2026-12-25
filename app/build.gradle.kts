@@ -41,6 +41,15 @@ android {
     }
 
     signingConfigs {
+        // One fixed debug key for every CI build (a new runner otherwise makes a new one each time, so
+        // Android refused to update the app in place: the user had to uninstall, losing settings and
+        // edits). Debug keys are not secret; the standard "android" password is used on purpose.
+        getByName("debug") {
+            storeFile = rootProject.file("app/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = file(releaseStoreFile!!)

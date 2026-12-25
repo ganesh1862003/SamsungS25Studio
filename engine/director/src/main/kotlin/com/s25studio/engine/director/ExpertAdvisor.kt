@@ -58,7 +58,9 @@ object ExpertAdvisor {
         }
 
         // ---- Glare from a light source at the frame edge ----
-        if (st.edgeGlare > 0.03f && st.p50 < 0.5f && st.glareSide.isNotEmpty())
+        // A lamp or the sun just outside the frame, not a bright window that is part of the view (a large
+        // washed-out area; S25 restaurant by a window got this tip).
+        if (st.edgeGlare > 0.03f && st.p50 < 0.5f && st.glareSide.isNotEmpty() && st.highlightClipFraction < 0.05f && st.edgeGlare < 0.5f)
             tips += ExpertTip("Bright light at the ${st.glareSide} edge is throwing glare across the picture. Turn a little away from it, or shade the lens with your hand.",
                 "%.0f%% of the ${st.glareSide} border is near white while the scene is darker.".format(st.edgeGlare * 100), null, 75)
 

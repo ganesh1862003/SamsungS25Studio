@@ -1,3 +1,16 @@
+# S25 Camera Studio 0.9.0-preview.36
+
+After three restaurant scenes by a bright window (people eating came out "Food", with "22% of the frame is clipped white" and no button):
+
+- **Install note:** every build is now signed with the same key. Until now each build had a new one, so Android couldn't update the app in place, and reinstalling reset your settings and looks. This one more install needs the old app removed first; from then on, updates keep your settings.
+- A clear face near the middle is now the subject even with a plate in front, and "Eating" or "Drinking" labels count as people. Food wins only when the people are at the edges.
+- When a face is in view but the scene isn't people, the on-phone AI is asked even if the other models sound sure. It is now told what the face detector found and asked for the main subject, not everything visible. The photo's record shows how long it took to answer.
+- **Auto HDR for bright backgrounds** (Settings, on by default): in Auto Scene, when more than 8% of the view would wash out to white, the camera takes the normal exposure and two darker ones (same ISO, shorter shutters, so no extra blur) and merges them. The card says so beforehand.
+- After any HDR merge, faces are brought back to their brightness in the normal exposure, without undoing the recovered window.
+- The washed-out warning is in plain words, with a button: HDR when people are in view or a large area is white, otherwise -0.7 EV.
+- The glare tip no longer fires for a large bright window in the picture, only for a light just outside the frame. Tips can use up to three lines.
+- The EV readout no longer shows the darker HDR frames' value just after a shot (it showed 8.8 at about 7.4).
+
 # S25 Camera Studio 0.9.0-preview.35
 
 After a photo and screenshot in a cinema (an advert on the big screen came out "Person", and the card offered Night mode):

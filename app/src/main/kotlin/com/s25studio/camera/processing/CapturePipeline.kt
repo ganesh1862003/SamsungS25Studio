@@ -87,7 +87,11 @@ class CapturePipeline(
     /** [night]: a handheld low-light plan (see HandheldNight) to use instead of one slow frame for a single shot. */
     suspend fun capture(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit,
                         night: com.s25studio.engine.exposure.HandheldNight.Plan? = null,
-                        people: com.s25studio.engine.exposure.PeopleShutter.Plan? = null): CaptureOutcome {
+                        people: com.s25studio.engine.exposure.PeopleShutter.Plan? = null,
+                        /** Auto Scene: share of the view washed out to white; set when Auto should merge exposures for it. */
+                        autoHdrClip: Float? = null,
+                        /** Faces seen in the live view (normalised, upright), so an exposure merge can keep them bright. */
+                        faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList()): CaptureOutcome {
         if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
             for (i in s.timerSeconds downTo 1) { progress(CaptureProgress.Countdown(i)); delay(1000) }
         }
@@ -96,6 +100,12 @@ class CapturePipeline(
                 stack(s.copy(stackFrames = night.frames), lens, meta.copy(summary = meta.summary + "\nLow light: ${night.note}"), progress,
                     Stacker.Mode.DENOISE, frameExposure = night.iso to night.shutterNs, gainEv = night.gainEv)
                     .let { it.copy(message = "Low light: merged ${night.frames} sharp frames instead of one blurry one") }
+            } else if (autoHdrClip != null && lens.supportsManualSensor) {
+                // A bright window or sky behind the subject: the normal frame plus two darker ones (same ISO,
+                // shorter shutters, so nothing gets more blur than the normal frame), fused, with deghosting.
+                bracket(s.copy(bracketEvs = listOf(-2f, -1f, 0f)), lens,
+                    meta.copy(summary = meta.summary + "\nProcessing: auto HDR, ${(autoHdrClip * 100).toInt()}% of the view was washed out to white"), progress, fuse = true, faces = faces)
+                    .let { it.copy(message = "Bright background: merged 3 exposures to keep it") }
             } else if (people != null) {
                 // One frame at a faster shutter and higher ISO, then back to auto.
                 camera.setExposureOverride(people.iso, people.shutterNs)
@@ -104,7 +114,7 @@ class CapturePipeline(
             } else single(s, meta)
             DriveMode.BURST -> burst(s, meta, progress)
             DriveMode.BRACKET -> bracket(s, lens, meta, progress, fuse = false)
-            DriveMode.HDR_STACK -> bracket(s.copy(bracketEvs = listOf(-2f, 0f, 2f)), lens, meta, progress, fuse = true)
+            DriveMode.HDR_STACK -> bracket(s.copy(bracketEvs = listOf(-2f, 0f, 2f)), lens, meta, progress, fuse = true, faces = faces)
             DriveMode.NIGHT_STACK -> stack(s, lens, meta, progress, Stacker.Mode.DENOISE)
             DriveMode.LONG_EXPOSURE_STACK -> longExposure(s, lens, meta, progress)
             DriveMode.INTERVAL -> interval(s, meta, progress)
@@ -156,7 +166,8 @@ class CapturePipeline(
         return CaptureOutcome(ids, "Saved $n burst frames")
     }
 
-    private suspend fun bracket(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, fuse: Boolean): CaptureOutcome {
+    private suspend fun bracket(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, fuse: Boolean,
+                                faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList()): CaptureOutcome {
         val evs = s.bracketEvs.ifEmpty { listOf(-2f, 0f, 2f) }
         val readout = camera.state.value.readout
         val baseIso = s.iso ?: readout.iso
@@ -185,11 +196,18 @@ class CapturePipeline(
             return CaptureOutcome(ids, "Saved ${ids.size} bracketed frames" + if (!manual) " (exposure compensation bracketing)" else "")
         }
         progress(CaptureProgress.Processing("Fusing HDR"))
+        var faceNote = ""
         val fused = withContext(Dispatchers.Default) {
             val imgs = frames.map { BitmapIO.toArgb(BitmapIO.decodeUpright(it.second, 4096)) }
-            HdrFusion.fuse(imgs)
+            HdrFusion.fuse(imgs).also { out ->
+                // Keep faces as bright as in the normal exposure (the merge can pull them down next to a window).
+                val normal = imgs[evs.indexOfFirst { kotlin.math.abs(it) < 0.01f }.takeIf { it >= 0 } ?: (imgs.size / 2)]
+                val g = com.s25studio.engine.imaging.computational.FaceLift.apply(out, normal, faces)
+                if (g < 0.999) faceNote = ", faces lifted to their normal brightness"
+            }
         }
-        val id = saveProcessed(fused, frames[frames.size / 2].second, media.newBaseName("S25HDR"), s.look, s.lookIntensity, meta, Detail(), "HDR fusion of ${frames.size} frames")
+        val id = saveProcessed(fused, frames[frames.size / 2].second, media.newBaseName("S25HDR"), s.look, s.lookIntensity,
+            meta.copy(summary = meta.summary + faceNote.takeIf { it.isNotEmpty() }?.let { "\nProcessing: HDR$it" }.orEmpty()), Detail(), "HDR fusion of ${frames.size} frames")
         return CaptureOutcome(listOf(id), "HDR fused from ${frames.size} exposures")
     }
 

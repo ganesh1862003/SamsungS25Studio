@@ -48,7 +48,31 @@ class SmartDirectorTest {
         assertEquals(SubjectType.PERSON, r!!.subject.value)
         assertEquals(LightingProfile.BACKLIT, r!!.lighting.value)
         assertEquals(CameraMode.HDR, r!!.resolved!!.mode)
-        assertTrue(r!!.warnings.any { it.message.contains("clipped") })
+        assertTrue(r!!.warnings.any { it.message.contains("washed out") })
+    }
+
+    @Test fun centredFaceAtATableIsThePersonAndTheBrightWindowGetsAFix() {
+        // Synthetic stand-in for an S25 view (25 Dec): someone eating at a table by a bright window,
+        // face in the middle, plate in front; it came out "Food" with "22% clipped white" and no button.
+        val d = director()
+        val face = FaceBox(0.43f, 0.3f, 0.62f, 0.45f)
+        val day = SensorReadout(iso = 379, exposureNs = 10_000_000L, apertureF = 1.8f, awbCct = 4300)
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Food" to 0.93f, "Meal" to 0.87f, "Fast food" to 0.86f, "Cuisine" to 0.86f, "Eating" to 0.7f, "Pizza" to 0.68f, "Lunch" to 0.63f),
+            day, listOf(face), stats(hi = 0.22f, surround = 1.8f), ts = it * 100L).copy(regions = SceneRegions(0f, 0f, 0.14f)), CaptureSettings(), ManualLocks()) }
+        assertEquals(SubjectType.PERSON, r!!.subject.value)
+        val w = r!!.warnings.first { it.message.contains("washed out") }
+        assertEquals(QuickFix.HDR_MODE, w.action)
+        assertTrue(w.message, w.message.startsWith("Bright background"))
+    }
+
+    @Test fun plateAloneWithABrightSpotGetsLowerExposure() {
+        val d = director()
+        val day = SensorReadout(iso = 200, exposureNs = 10_000_000L, apertureF = 1.8f)
+        var r: DirectorReport? = null
+        repeat(4) { r = d.analyze(obs(listOf("Food" to 0.9f, "Pizza" to 0.8f), day, st = stats(hi = 0.06f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
+        assertEquals(SubjectType.FOOD, r!!.subject.value)
+        assertEquals(QuickFix.EV_DOWN, r!!.warnings.first { it.message.contains("washed out") }.action)
     }
 
     @Test fun nightSceneWarnsAboutNoiseAndShake() {

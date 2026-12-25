@@ -130,7 +130,7 @@ data class SceneRegions(val sky: Float, val water: Float, val person: Float, val
  * said the scene is, picked from the app's own scene list. One more piece of evidence, not the decision.
  */
 @Serializable
-data class SceneAiHint(val subject: SubjectType, val confidence: Float, val reason: String, val model: String, val timestampMs: Long = 0L)
+data class SceneAiHint(val subject: SubjectType, val confidence: Float, val reason: String, val model: String, val timestampMs: Long = 0L, val latencyMs: Long = 0L)
 
 /** Everything Smart Director knows about a moment in time. */
 @Serializable

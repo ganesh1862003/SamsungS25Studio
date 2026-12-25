@@ -41,6 +41,8 @@ data class AppSettings(
     val lowLightMerge: Boolean = true,
     /** Ask the on-phone language model (Gemini Nano) about the scene when the other models are unsure. */
     val aiSceneCheck: Boolean = true,
+    /** Auto Scene merges 3 exposures when a bright window or sky would wash out. */
+    val autoHdr: Boolean = true,
     /** Set when this phone was seen ignoring a direct telephoto stream (the S25 does): the Telephoto option is then unavailable. */
     val telephotoIgnored: Boolean = false,
     val defaultLook: LookId = LookId.NAT,
@@ -80,6 +82,7 @@ class SettingsRepository(private val context: Context) {
         val fastShutter = booleanPreferencesKey("fast_shutter")
         val lowLightMerge = booleanPreferencesKey("low_light_merge")
         val aiScene = booleanPreferencesKey("ai_scene_check")
+        val autoHdr = booleanPreferencesKey("auto_hdr")
         val telephotoIgnored = booleanPreferencesKey("telephoto_ignored")
         val look = stringPreferencesKey("look")
         val lookIntensity = floatPreferencesKey("look_intensity")
@@ -113,6 +116,7 @@ class SettingsRepository(private val context: Context) {
             fastShutter = p[K.fastShutter] ?: d.fastShutter,
             lowLightMerge = p[K.lowLightMerge] ?: d.lowLightMerge,
             aiSceneCheck = p[K.aiScene] ?: d.aiSceneCheck,
+            autoHdr = p[K.autoHdr] ?: d.autoHdr,
             telephotoIgnored = p[K.telephotoIgnored] ?: d.telephotoIgnored,
             defaultLook = p[K.look]?.let { runCatching { LookId.valueOf(it) }.getOrNull() } ?: d.defaultLook,
             defaultLookIntensity = p[K.lookIntensity] ?: d.defaultLookIntensity,
@@ -137,7 +141,7 @@ class SettingsRepository(private val context: Context) {
             p[K.uiStyle] = n.uiStyle.name; p[K.theme] = n.theme.name; p[K.grid] = n.grid.name
             p[K.histogram] = n.histogram; p[K.zebra] = n.zebra; p[K.zebraThreshold] = n.zebraThreshold
             p[K.peaking] = n.focusPeaking; p[K.level] = n.level; p[K.haptics] = n.haptics
-            p[K.director] = n.smartDirector; p[K.directorAuto] = n.directorAutoApply; p[K.liveCal] = n.liveCalibration; p[K.forceTele] = n.forceTelephoto; p[K.fastShutter] = n.fastShutter; p[K.lowLightMerge] = n.lowLightMerge; p[K.aiScene] = n.aiSceneCheck; p[K.telephotoIgnored] = n.telephotoIgnored
+            p[K.director] = n.smartDirector; p[K.directorAuto] = n.directorAutoApply; p[K.liveCal] = n.liveCalibration; p[K.forceTele] = n.forceTelephoto; p[K.fastShutter] = n.fastShutter; p[K.lowLightMerge] = n.lowLightMerge; p[K.aiScene] = n.aiSceneCheck; p[K.autoHdr] = n.autoHdr; p[K.telephotoIgnored] = n.telephotoIgnored
             p[K.look] = n.defaultLook.name; p[K.lookIntensity] = n.defaultLookIntensity; p[K.jpegQuality] = n.jpegQuality
             p[K.keepOriginals] = n.keepOriginals; p[K.stripLocation] = n.stripLocation; p[K.onboarding] = n.onboardingDone
             p[K.processing] = n.processing.name; p[K.ois] = n.opticalStabilization; p[K.png] = n.capturePng

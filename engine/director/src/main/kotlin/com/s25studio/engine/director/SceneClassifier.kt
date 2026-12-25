@@ -26,7 +26,7 @@ object SceneClassifier {
             "tableware", "plate", "bowl", "cutlery", "saucer", "snack", "biscuit", "baking", "fast food", "dishware", "kitchenware", "recipe", "produce"),
         SubjectType.DRINK to listOf("drink", "cocktail", "coffee", "tea", "wine", "beer", "juice", "cup", "glass", "mug", "drinkware", "teacup", "coffee cup"),
         SubjectType.PERSON to listOf("person", "selfie", "smile", "face", "skin", "hair", "beard", "eyelash", "portrait", "child", "baby",
-            "jeans", "denim", "clothing", "shirt", "t-shirt", "sleeve", "jacket", "trousers", "pants", "standing", "arm", "leg", "hand", "gesture", "human"),
+            "jeans", "denim", "clothing", "shirt", "t-shirt", "sleeve", "jacket", "trousers", "pants", "standing", "arm", "leg", "hand", "gesture", "human", "eating", "drinking"),
         SubjectType.GROUP to listOf("team", "crowd", "group", "family", "friends", "audience"),
         SubjectType.EVENT to listOf("wedding", "bride", "party", "celebration", "concert", "stage", "festival", "ceremony", "dance", "event"),
         SubjectType.SPORT to listOf("sport", "sports", "football", "soccer", "basketball", "tennis", "running", "cycling", "skateboard", "surfing", "athlete", "racing", "gym"),
@@ -122,6 +122,12 @@ object SceneClassifier {
             val s = (0.6f + biggest * 6f).coerceAtMost(1.6f)
             if (obs.faces.size >= 3) add(SubjectType.GROUP, s, "Face detector: ${obs.faces.size} faces")
             else add(SubjectType.PERSON, s, "Face detector: ${obs.faces.size} face(s), largest ${(biggest * 100).toInt()}% of frame")
+            // A clear face near the middle is what the photo is of, even with a plate in front (S25, 25 Dec:
+            // a child eating pizza by a window, face centred, came out "Food").
+            val f = obs.faces.maxBy { it.area }
+            val cx = (f.left + f.right) / 2f; val cy = (f.top + f.bottom) / 2f
+            if (f.area >= 0.015f && kotlin.math.abs(cx - 0.5f) < 0.2f && kotlin.math.abs(cy - 0.45f) < 0.25f)
+                add(if (obs.faces.size >= 3) SubjectType.GROUP else SubjectType.PERSON, (0.6f + f.area * 12f).coerceAtMost(1.2f), "Face detector: a face near the centre of the frame")
         }
         // The on-phone language model's answer, when there is a fresh one: strong evidence, still weighed.
         obs.aiHint?.takeIf { it.confidence >= 0.4f && it.subject != SubjectType.GENERAL }?.let { h -> add(h.subject, 0.4f + h.confidence * 0.8f, "On-phone AI (${h.model}): ${h.reason}") }

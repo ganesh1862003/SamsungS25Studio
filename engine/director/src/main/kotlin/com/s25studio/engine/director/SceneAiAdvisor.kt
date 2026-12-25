@@ -93,12 +93,15 @@ class SceneAiAdvisor(
          * The question. [seen] is what the real-time models found (labels, faces), so the model can
          * correct them rather than start from nothing.
          */
-        fun prompt(seen: String, evDescription: String): String = buildString {
-            append("You help a camera app pick settings. Look at this camera view and say what the photo is of.\n")
+        fun prompt(seen: String, evDescription: String, faces: String? = null): String = buildString {
+            append("You help a camera app pick settings. Look at this camera view and decide what the main subject of the photo is: ")
+            append("the thing the photographer is pointing the camera at, not everything that is visible.\n")
             append("Choose exactly one scene from this list: ")
             append(choices.joinToString(", ") { it.name })
             append(".\nNotes: SCREEN means a cinema screen, TV, monitor or projection showing a picture; people shown on a screen or poster are SCREEN, not PERSON. ")
-            append("GENERAL means none of the others fits.\n")
+            append("If a person is clearly in view near the middle, the photo is of them (PERSON, or GROUP for three or more), even while they eat, drink or hold something; ")
+            append("FOOD or DRINK only when the dish or glass fills the view and people are absent or at the edges. GENERAL means none of the others fits.\n")
+            if (faces != null) append("The face detector found: ").append(faces).append(".\n")
             append("The camera's own detectors saw: ").append(seen.ifBlank { "nothing confident" }).append(". Light: ").append(evDescription).append(".\n")
             append("Answer in exactly three lines and nothing else:\nSCENE: <one name from the list>\nCONFIDENCE: <0 to 100>\nWHY: <at most 12 words>")
         }

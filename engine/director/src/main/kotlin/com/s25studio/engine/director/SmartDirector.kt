@@ -165,9 +165,20 @@ class SmartDirector(
         val st = obs.stats
         val lens = obs.activeLens
         if (st != null) {
-            if (st.highlightClipFraction > 0.04f) warnings += Warning(Severity.WARNING,
-                "%.0f%% of the frame is clipped white.".format(st.highlightClipFraction * 100),
-                if (st.shadowClipFraction > 0.08f) "Use HDR mode to keep both highlights and shadows." else "Lower exposure by ${"%.1f".format(clipFixEv(st.highlightClipFraction))} EV.")
+            // Plain words, and always a way out (S25, 25 Dec: a child by a bright window got
+            // "22% of the frame is clipped white." with no button).
+            if (st.highlightClipFraction > 0.04f) {
+                val pct = (st.highlightClipFraction * 100).toInt()
+                val people = obs.faces.isNotEmpty() || subject.value in setOf(SubjectType.PERSON, SubjectType.GROUP)
+                warnings += if (people || st.highlightClipFraction > 0.1f)
+                    Warning(Severity.WARNING,
+                        if (people) "Bright background: $pct% of the picture is washed out to white behind your subject."
+                        else "$pct% of the picture is washed out to white.",
+                        "Auto takes 3 exposures and merges them to keep the bright parts (or tap HDR). Darker exposure would make faces too dark.",
+                        QuickFix.HDR_MODE)
+                else Warning(Severity.WARNING, "$pct% of the picture is washed out to white.",
+                    "Tap to lower exposure by 0.7 EV and keep detail in the bright parts.", QuickFix.EV_DOWN)
+            }
             else if (st.highlightClipFraction > 0.01f) warnings += Warning(Severity.ADVICE, "Small highlight areas are clipping.", "Try -0.3 EV or enable zebra to see them.")
             if (st.shadowClipFraction > 0.15f && st.highlightClipFraction < 0.01f) warnings += Warning(Severity.ADVICE,
                 "Shadows are crushed (%.0f%% pure black).".format(st.shadowClipFraction * 100), "Raise exposure +0.3 to +0.7 EV.")
