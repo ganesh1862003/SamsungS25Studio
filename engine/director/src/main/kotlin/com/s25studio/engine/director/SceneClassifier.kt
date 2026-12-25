@@ -242,7 +242,7 @@ object SceneClassifier {
             // real cars, bikes and wheels most of their correct names (1,015 openly licensed photos).
             val netSaysVehicle = obs.labels.any { l -> l.source.startsWith("EfficientNet") && l.confidence >= 0.15f &&
                 subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } }
-            if (!context && !bigObject && ev != null && ev < 8.0 && !netSaysVehicle) { scores[SubjectType.VEHICLE] = v * 0.3f; doubt(SubjectType.VEHICLE, 0.1f); evidence[SubjectType.VEHICLE]?.add("discounted: vehicle parts with no road, street or outdoors in view") }
+            if (!context && !bigObject && ev != null && ev < 8.0 && !netSaysVehicle) { scores[SubjectType.VEHICLE] = v * 0.3f; doubt(SubjectType.VEHICLE, 0.1f); if (SubjectType.FOOD in scores) doubt(SubjectType.PRODUCT, 0.3f); evidence[SubjectType.VEHICLE]?.add("discounted: vehicle parts with no road, street or outdoors in view") }
         }
         // Seen through a car's windscreen (S25: a figure on the dashboard at 10x came out "Vehicle"):
         // the car and the traffic are the surroundings, not the subject.

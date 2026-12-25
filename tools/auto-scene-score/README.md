@@ -37,7 +37,47 @@ compares settings by cross-validation inside the learning photos. Don't tune aga
 
 After changing `subjectKeywords` or `features()`, run `learn.py write` again.
 
-SCORE_HERE
+## Score on the test photos (2026-12-25)
+
+| | photos | right | unclear | broad name | wrong |
+|---|---|---|---|---|---|
+| Rules at a5d72b0 | 757 | 54.6% | 26.9% | 5.2% | 13.3% |
+| Learned weights | 757 | 75.4% | 15.1% | 2.4% | 7.1% |
+| Rules at a5d72b0, simulated dim | 331 | 63.7% | 19.9% | 11.5% | 4.8% |
+| Learned weights, simulated dim | 331 | 79.5% | 11.2% | 5.1% | 4.2% |
+
+| Scene | Photos | Rules, right | Learned, right | Learned, broad | Learned, wrong |
+|---|---|---|---|---|---|
+| Sky | 26 | 88% | 100% | 0% | 0% |
+| Food | 90 | 97% | 99% | 0% | 0% |
+| Bird | 31 | 77% | 94% | 0% | 0% |
+| Sport | 34 | 24% | 94% | 0% | 0% |
+| Night sky | 13 | 92% | 92% | 0% | 0% |
+| Document | 20 | 75% | 90% | 0% | 0% |
+| Pet | 54 | 83% | 89% | 6% | 2% |
+| Fireworks | 18 | 72% | 89% | 0% | 6% |
+| Interior | 30 | 67% | 87% | 0% | 3% |
+| Landscape | 11 | 36% | 82% | 0% | 9% |
+| Animal | 17 | 35% | 76% | 12% | 0% |
+| Plant or flower | 24 | 71% | 75% | 0% | 21% |
+| Screen | 4 | 50% | 75% | 0% | 25% |
+| Water | 26 | 62% | 73% | 0% | 15% |
+| Person | 49 | 84% | 73% | 4% | 6% |
+| Street | 51 | 0% | 69% | 4% | 4% |
+| Event | 31 | 32% | 68% | 0% | 6% |
+| Snow | 20 | 20% | 65% | 0% | 25% |
+| Vehicle | 25 | 80% | 60% | 0% | 16% |
+| Building | 81 | 49% | 58% | 0% | 7% |
+| Group of people | 47 | 9% | 57% | 6% | 4% |
+| Cityscape | 18 | 6% | 50% | 0% | 28% |
+| Drink | 20 | 0% | 30% | 30% | 20% |
+| Product | 17 | 6% | 24% | 0% | 41% |
+
+Worse than the rules: Person (some become Group), Vehicle (some become Street) and Plant (more wrong names). Still weak:
+Product, Drink and Cityscape. No test photo is only "General".
+
+An interim table, learned from fewer recordings, was scored on 690 of these photos (75.5% right). Nothing was changed because
+of that score or this one.
 
 Limits: the light level is an estimate, the emulator is not an S25, motion is not simulated, Gemini Nano is not scored, and
 some scenes have few test photos.
