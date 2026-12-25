@@ -181,7 +181,7 @@ fun paramsFor(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             Param("Sky strength", 0f..1f, pct, { it.sky.amount }, { x, v -> x.copy(sky = x.sky.copy(amount = v)) }),
             Param("Relight scene", 0f..1f, pct, { it.sky.relightScene }, { x, v -> x.copy(sky = x.sky.copy(relightScene = v)) }),
         )
-        EditorTool.HSL, EditorTool.GRADING, EditorTool.HEAL, EditorTool.ERASE, EditorTool.MASKS -> emptyList()
+        EditorTool.COACH, EditorTool.HSL, EditorTool.GRADING, EditorTool.HEAL, EditorTool.ERASE, EditorTool.MASKS -> emptyList()
     }
 }
 
@@ -207,6 +207,7 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
     val r = ui.recipe
     when (tool) {
         EditorTool.LOOK -> LookPanel(r, vm, onSaveLook, params)
+        EditorTool.COACH -> CoachPanel(ui, vm)
         EditorTool.CURVE -> {
             Label("Shape")
             ChipRow {

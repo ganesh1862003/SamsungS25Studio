@@ -26,6 +26,7 @@ object Versions {
     const val MLKIT_OBJECTS = "17.0.2"
     const val MLKIT_FACE = "16.1.7"
     const val MLKIT_SELFIE_SEG = "16.0.0-beta6"
+    const val MLKIT_GENAI_PROMPT = "1.0.0"
     const val ONNXRUNTIME = "1.23.0"
     const val ZXING = "3.5.3"
     const val ANDROIDX_TEST_EXT = "1.2.1"

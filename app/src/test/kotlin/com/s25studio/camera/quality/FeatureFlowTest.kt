@@ -28,6 +28,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.s25studio.camera.S25App
 import com.s25studio.camera.data.AppSettings
+import com.s25studio.camera.processing.AiStatus
+import com.s25studio.camera.processing.PhotoAi
+import com.s25studio.camera.processing.PhotoAiException
 import com.s25studio.camera.ui.EditorViewModel
 import com.s25studio.camera.ui.LibraryViewModel
 import com.s25studio.camera.ui.SettingsViewModel
@@ -118,13 +121,13 @@ class FeatureFlowTest(private val fontScale: Float) {
         }
     }
 
-    private fun openPhoto(): EditorViewModel {
+    private fun openPhoto(ai: PhotoAi = app.graph.photoAi): EditorViewModel {
         val dir = File(app.cacheDir, "fixtures").apply { mkdirs() }
         kotlin.concurrent.thread { app.graph.db.clearAllTables() }.join()
         // Settings outlive a test in this process: start each one with no fave history.
         runBlocking { app.graph.settings.update { it.copy(editorUsage = "", editorPinned = "") } }
         val id = runBlocking { app.graph.db.photos().insert(Fixtures.photo(dir, 3)) }
-        val vm = EditorViewModel(app.graph)
+        val vm = EditorViewModel(app.graph, ai)
         vm.open(id)
         pump("photo to open") { vm.ui.value.photo != null && vm.ui.value.preview != null }
         return vm
@@ -151,6 +154,62 @@ class FeatureFlowTest(private val fontScale: Float) {
         for (t in EditorTool.entries) {
             selectTool(t)
             audit("editor_${t.name.lowercase()}")
+        }
+    }
+
+    /** Stands in for Gemini Nano, which only runs on supported phones. */
+    private class FakeAi(var state: AiStatus = AiStatus.Ready, var answer: () -> String = { "" }) : PhotoAi {
+        var prompt = ""
+        override suspend fun status() = state
+        override fun download() = kotlinx.coroutines.flow.flow { emit(120_000_000L); state = AiStatus.Ready }
+        override suspend fun modelName(): String? = "nano-test"
+        override suspend fun warmUp() = Unit
+        override suspend fun ask(prompt: String, photo: android.graphics.Bitmap): String { this.prompt = prompt; return answer() }
+    }
+
+    @Test fun coachDownloadsThenAdvisesAndItsEditsCanBeUndone() {
+        val ai = FakeAi(AiStatus.NeedsDownload) { "GOOD: Strong diagonal colour.\nTIP: Keep the horizon level.\nEDIT: contrast | whole | +20 | more punch\nEDIT: vibrance | whole | +15 | livelier colours" }
+        val vm = openPhoto(ai)
+        show { EditorScreen(vm) {} }
+        selectTool(EditorTool.COACH)
+        pump("status") { vm.ui.value.coach.status == AiStatus.NeedsDownload }
+        audit("editor_coach_download")
+        vm.downloadCoach()
+        pump("model ready") { vm.ui.value.coach.status == AiStatus.Ready }
+        vm.coachPhoto()
+        pump("advice") { vm.ui.value.coach.advice != null }
+        assertTrue("ISO 100" in ai.prompt)
+        compose.waitForIdle()
+        compose.onNodeWithText("Keep the horizon level.").assertExists()
+        audit("editor_coach_advice")
+        compose.onNodeWithContentDescription("Apply Contrast +20").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        pump("contrast") { vm.ui.value.recipe.grade.contrast == 0.2f }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Contrast +20, applied").assertExists()
+        audit("editor_coach_applied")
+        vm.undo()
+        assertEquals(0f, vm.ui.value.recipe.grade.contrast, 0f)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Apply Contrast +20").assertExists()
+    }
+
+    @Test fun coachTurnsPlainWordsIntoOneUndoableEdit() {
+        val ai = FakeAi { "EDIT: warmth | sky | +30\nEDIT: contrast | whole | +10" }
+        val vm = openPhoto(ai)
+        val before = vm.ui.value.recipe
+        vm.askForEdit("make the sky warmer")
+        pump("edit") { vm.ui.value.recipe != before }
+        assertTrue(ai.prompt.endsWith("make the sky warmer"))
+        assertEquals(12f, ApplyTarget.gradeOf(vm.ui.value.recipe, ApplyTarget.SKY).temperature, 1e-3f)
+        vm.undo()
+        assertEquals(before, vm.ui.value.recipe)
+        // Refusals, nonsense and failures change nothing and say why.
+        for ((reply, shown) in listOf<Pair<() -> String, String>>({ "NO: I can't remove people." } to "remove people", { "Sure!" } to "other words",
+            { throw PhotoAiException("The model is busy.") } to "busy")) {
+            ai.answer = reply
+            vm.askForEdit("remove the man")
+            pump(shown) { vm.ui.value.coach.busy == null && vm.ui.value.coach.error?.contains(shown) == true }
+            assertEquals(before, vm.ui.value.recipe)
         }
     }
 

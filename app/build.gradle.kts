@@ -143,6 +143,8 @@ dependencies {
     implementation("com.google.mlkit:object-detection:${Versions.MLKIT_OBJECTS}")
     implementation("com.google.mlkit:face-detection:${Versions.MLKIT_FACE}")
     implementation("com.google.mlkit:segmentation-selfie:${Versions.MLKIT_SELFIE_SEG}")
+    // Gemini Nano through Android's AICore: the model lives in the system, not in this APK.
+    implementation("com.google.mlkit:genai-prompt:${Versions.MLKIT_GENAI_PROMPT}")
     // On-device depth and sky models (ONNX, bundled in assets/models).
     implementation("com.microsoft.onnxruntime:onnxruntime-android:${Versions.ONNXRUNTIME}")
 

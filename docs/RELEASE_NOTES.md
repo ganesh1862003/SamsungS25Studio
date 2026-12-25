@@ -1,3 +1,10 @@
+# S25 Camera Studio 0.9.0-preview.35
+
+- New: **AI coach** in the editor (Adjust > AI coach). It looks at the open photo and says what works, what to do differently next time, and which edits to try. Each suggestion is one tap, and Undo takes it back.
+- New: **Ask for an edit** in your own words, such as "make the sky warmer" or "blur the background a bit". The app shows what it changed. It uses the editor's existing tools, so it can't add or remove objects.
+- Both run on Gemini Nano, the language model built into Android on supported phones. Photos stay on the phone and the app still has no Internet permission. If Android has not installed the model yet, the coach offers the download, which Android does itself.
+- The coach's suggestions are checked against the photo's measured brightness (it can't suggest brightening a photo that is already blown out). It is still AI and can be wrong. Android limits how much each app may use the model.
+
 # S25 Camera Studio 0.9.0-preview.34
 
 After a 10x side-by-side with Samsung's camera (a figure on a car dashboard) and a night street photo:
