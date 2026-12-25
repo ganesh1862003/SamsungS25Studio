@@ -1,0 +1,67 @@
+name: Auto Scene score
+
+# Records what the app's scene models see in openly licensed test photos (tools/auto-scene-score).
+# Slow and only needed when the models or the photo list change, so it is not part of Android CI.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ claude/project-thread-xjlv7j ]
+    paths:
+      - .github/workflows/auto-scene-score.yml
+      - tools/auto-scene-score/manifest.csv
+      - tools/auto-scene-score/*.sh
+      - tools/auto-scene-score/fetch.py
+      - app/src/androidTest/kotlin/com/s25studio/camera/SceneScoreRecorder.kt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-scene-score-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [ 0, 1, 2, 3 ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Download this shard's photos (never committed)
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow
+          python3 tools/auto-scene-score/fetch.py tools/auto-scene-score/manifest.csv "$RUNNER_TEMP/photos" ${{ matrix.shard }} 4
+      - name: Build the app and its test
+        env:
+          S25_ALL_ABIS: "1" # the x86_64 emulator needs x86_64 native code
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Record on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disk-size: 6G
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash tools/auto-scene-score/record.sh "$RUNNER_TEMP/photos" "observations-${{ matrix.shard }}.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: observations-${{ matrix.shard }}
+          path: |
+            observations-*.jsonl
+            instrument.txt
