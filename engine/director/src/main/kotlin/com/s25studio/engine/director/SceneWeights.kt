@@ -10,7 +10,8 @@ import kotlin.math.ln
  * Names the scene by weighing everything the on-device models saw with weights learned from labelled
  * photos (tools/auto-scene-score), instead of hand-set ones. It is one small table: a row per label or
  * measurement, a column per scene. The confidence is a probability over all scenes, so "0.5" means the
- * scene is as likely as all the others together.
+ * scene is as likely as all the others together. There is no starting preference for any scene, and faces and
+ * people pixels can only speak for a person or a group.
  *
  * Exposure, light level and the picture's brightness are deliberately not used.
  */
@@ -20,7 +21,6 @@ internal object SceneWeights {
         val (name, w) = l.split('|')
         name to w.split(' ').map { it.toInt() / 10f }.toFloatArray()
     }
-    private val bias = rows.getValue("bias")
 
     private data class Feature(var value: Float, var why: String)
 
@@ -44,6 +44,7 @@ internal object SceneWeights {
             val biggest = obs.faces.maxOf { it.area }
             val why = "Face detector: ${obs.faces.size} face(s), largest ${(biggest * 100).toInt()}% of frame"
             top("face", 1f, why)
+            top("facesFew", if (obs.faces.size < 3) 1f else 0f, why)
             top("faces3", if (obs.faces.size >= 3) 1f else 0f, why)
             top("faceArea", (biggest * 5f).coerceAtMost(1f), why)
             val f = obs.faces.maxBy { it.area }
@@ -70,7 +71,7 @@ internal object SceneWeights {
     fun subject(obs: SceneObservation, rules: Scored<SubjectType>, doubts: Map<SubjectType, Float>): Scored<SubjectType>? {
         val seen = features(obs).filter { (name, f) -> name in rows && f.value > 0f }
         if (seen.isEmpty()) return null
-        val s = bias.copyOf()
+        val s = FloatArray(classes.size)
         for ((name, f) in seen) { val w = rows.getValue(name); for (i in s.indices) s[i] += w[i] * f.value }
         // The on-phone language model's answer, when there is a fresh one: strong evidence, still weighed.
         val hint = obs.aiHint?.takeIf { it.confidence >= 0.4f && it.subject != SubjectType.GENERAL }

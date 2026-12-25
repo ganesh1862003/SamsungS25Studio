@@ -242,20 +242,20 @@ object SceneClassifier {
             // real cars, bikes and wheels most of their correct names (1,015 openly licensed photos).
             val netSaysVehicle = obs.labels.any { l -> l.source.startsWith("EfficientNet") && l.confidence >= 0.15f &&
                 subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } }
-            if (!context && !bigObject && ev != null && ev < 8.0 && !netSaysVehicle) { scores[SubjectType.VEHICLE] = v * 0.3f; doubt(SubjectType.VEHICLE, 0.3f); evidence[SubjectType.VEHICLE]?.add("discounted: vehicle parts with no road, street or outdoors in view") }
+            if (!context && !bigObject && ev != null && ev < 8.0 && !netSaysVehicle) { scores[SubjectType.VEHICLE] = v * 0.3f; doubt(SubjectType.VEHICLE, 0.1f); evidence[SubjectType.VEHICLE]?.add("discounted: vehicle parts with no road, street or outdoors in view") }
         }
         // Seen through a car's windscreen (S25: a figure on the dashboard at 10x came out "Vehicle"):
         // the car and the traffic are the surroundings, not the subject.
         // (ML Kit also says "Windshield" for a car's outside, but the S25 windscreen shot above had
         // Motorcycle, Wheel and Tire labels too, from the road ahead, so parts can't tell them apart.)
         val throughWindscreen = obs.labels.any { it.confidence >= 0.5f && listOf("windshield", "windscreen", "dashboard").any { w -> matches(it.text.lowercase(), w) } }
-        if (throughWindscreen) scores[SubjectType.VEHICLE]?.let { v -> scores[SubjectType.VEHICLE] = v * 0.25f; doubt(SubjectType.VEHICLE, 0.25f); evidence[SubjectType.VEHICLE]?.add("discounted: shooting through a windscreen, so the car is the surroundings") }
+        if (throughWindscreen) scores[SubjectType.VEHICLE]?.let { v -> scores[SubjectType.VEHICLE] = v * 0.25f; doubt(SubjectType.VEHICLE, 0.1f); evidence[SubjectType.VEHICLE]?.add("discounted: shooting through a windscreen, so the car is the surroundings") }
         // Two or more pieces of clothing are being worn (S25: a person in a lift, seen from behind).
         if (obs.labels.count { it.confidence >= 0.5f && it.text.lowercase() in clothes } >= 2) doubt(SubjectType.PRODUCT, 0.5f)
         // A plate of food with a drink is a food scene.
         val drink = scores[SubjectType.DRINK]
         val food = scores[SubjectType.FOOD]
-        if (drink != null && food != null) { scores[SubjectType.FOOD] = food + drink * 0.5f; evidence[SubjectType.FOOD]?.add("food served with a drink") }
+        if (drink != null && food != null) { doubt(SubjectType.DRINK, 0.3f); scores[SubjectType.FOOD] = food + drink * 0.5f; evidence[SubjectType.FOOD]?.add("food served with a drink") }
         // A TV, computer or chair seen together with "Room" is the room's furniture, not a product shot
         // (S25: a living room with a TV came out "Product / object"). The room is the scene then.
         val roomSeen = obs.labels.any { it.confidence >= 0.6f && matches(it.text.lowercase(), "room") } && indoorThings.size >= 2
