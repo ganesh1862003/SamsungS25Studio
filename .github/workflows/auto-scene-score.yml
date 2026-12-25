@@ -81,3 +81,26 @@ jobs:
           path: |
             observations-*.jsonl
             instrument.txt
+
+  # Keep the recordings (labels and numbers, no photos) on the branch, so the rules can be scored without an emulator.
+  save:
+    needs: record
+    if: always() && github.ref_name != 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: observations-*
+          path: /tmp/recordings
+      - name: Commit the recordings
+        run: |
+          cat /tmp/recordings/*/*.jsonl | sort | gzip -n9 > tools/auto-scene-score/observations.jsonl.gz
+          zcat tools/auto-scene-score/observations.jsonl.gz | wc -l
+          git add tools/auto-scene-score/observations.jsonl.gz
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Auto Scene score: new recordings"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
