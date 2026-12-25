@@ -39,6 +39,10 @@ data class ExposureSolution(
  */
 object ExposureEngine {
     const val NS_PER_S = 1_000_000_000.0
+    /** Ordinary hand shake when holding a phone still (rad/s); walking and vehicles are far higher. */
+    const val TYPICAL_HAND_SHAKE_RAD_S = 0.03
+    /** Shake blur a handheld shutter may leave, in pixels across a 4000 px wide photo. */
+    const val MAX_HANDHELD_BLUR_PX = 2.5
 
     /** EV at ISO 100 for aperture N and time t. EV100 = log2(N^2/t) - log2(ISO/100). */
     fun ev100(aperture: Double, shutterS: Double, iso: Int): Double =
@@ -54,7 +58,11 @@ object ExposureEngine {
     /** Classic handheld limit: 1/(equivalent focal length), extended by stabilisation. */
     fun handheldLimitS(lens: LensInfo, zoomRatio: Float, stabilizationFactor: Double): Double {
         val eq = max(lens.equivalentFocalLength35mm * zoomRatio, 10f).toDouble()
-        return stabilizationFactor / eq
+        // The classic rule, capped by the blur model for ordinary hand shake, which is stricter at long
+        // focal lengths (at 10x the rule allowed 1/60 s, which smears ~3 px at 0.03 rad/s).
+        val perSecond = shakeBlurPixels(TYPICAL_HAND_SHAKE_RAD_S, 1.0, lens, zoomRatio, 4000) / stabilizationFactor
+        val byModel = if (perSecond > 0) MAX_HANDHELD_BLUR_PX / perSecond else Double.MAX_VALUE
+        return min(stabilizationFactor / eq, byModel)
     }
 
     /**

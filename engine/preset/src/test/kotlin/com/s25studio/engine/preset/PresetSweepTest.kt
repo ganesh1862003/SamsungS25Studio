@@ -89,7 +89,7 @@ class PresetSweepTest {
             // A preset with a minimum shutter (panning, silky water) blurs on purpose.
             val handheld = !s.tripod && !p.capture.tripod && p.capture.minShutterS == null
             if (handheld && !stacked && s.shake > 0f) {
-                val blur = ExposureEngine.shakeBlurPixels(s.shake.toDouble(), t / 1e9, lens, c.zoomRatio, 4000) / (if (lens.opticalStabilization) 4.0 else 1.0)
+                val blur = ExposureEngine.shakeBlurPixels(s.shake.toDouble(), t / 1e9, lens, engine.zoomOnLens(r.lens!!), 4000) / (if (lens.opticalStabilization) 4.0 else 1.0)
                 if (blur > 2.6 && !excused(r.notes)) problems += "$where: ${ShutterFormat.format(t)} blurs ~%.0f px from shake".format(blur)
             }
         }

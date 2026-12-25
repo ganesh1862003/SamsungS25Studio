@@ -5,6 +5,7 @@ import com.s25studio.core.model.CaptureSettings
 import com.s25studio.core.model.EnvironmentProfile
 import com.s25studio.core.model.FocusStrategy
 import com.s25studio.core.model.ImageFormat
+import com.s25studio.core.model.LensFacing
 import com.s25studio.core.model.LightingProfile
 import com.s25studio.core.model.ManualLocks
 import com.s25studio.core.model.MeteringMode
@@ -81,6 +82,8 @@ class SmartDirector(
     companion object {
         /** Minimum overall confidence before a mode or preset is suggested. */
         const val MIN_SUGGEST_CONFIDENCE = 0.55f
+        /** Beyond this zoom the back camera is cropping its longest (3x) lens. */
+        const val CROP_ZOOM = 3.5f
     }
 
     private var stableSubject: SubjectType? = null
@@ -230,7 +233,15 @@ class SmartDirector(
             // A screen is a moving picture: merging frames would smear it.
             val dark = ev != null && ev < 5.0 && subject.value != SubjectType.SCREEN
             // The card shows only the message, so the remedy is in it, in plain words.
-            if (blurPx > 3.0) warnings += Warning(Severity.WARNING,
+            // Past the longest lens the picture is a crop: every tremor is magnified and the noise with it
+            // (S25, 25 Dec: 10x of a person in a dim room, ISO 3193, offered Night mode). The lens itself
+            // is the first fix: at 3x the same shake blurs about three times less, with no crop.
+            val crop = obs.zoomRatio > CROP_ZOOM && lens.facing == LensFacing.BACK
+            if (blurPx > 3.0 && crop) warnings += Warning(Severity.WARNING,
+                "At %.0fx the picture is a crop, so every shake shows: tap Use 3x and step closer for a sharp photo.".format(obs.zoomRatio),
+                "At ${ShutterFormat.format(exposureNs)} the shake would smear the picture by about ${blurPx.toInt()} pixels; at 3x it is about %.0f.".format(blurPx * 3.0 / obs.zoomRatio),
+                QuickFix.ZOOM_3X, shake = true)
+            else if (blurPx > 3.0) warnings += Warning(Severity.WARNING,
                 if (dark && obs.motion?.onTripod != true) "The phone is moving too much for this light: tap Night mode for a sharp photo."
                 else "The phone is moving enough to blur this photo: hold it steady, or brace your arms.",
                 "At ${ShutterFormat.format(exposureNs)} the shake would smear the picture by about ${blurPx.toInt()} pixels. " +

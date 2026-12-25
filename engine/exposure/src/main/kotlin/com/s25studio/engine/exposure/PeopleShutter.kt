@@ -45,9 +45,10 @@ object PeopleShutter {
     }
 
     /** Fast enough for a hand-held portrait. */
-    const val TARGET_S = 1.0 / 125
+    /** 1/100 s: a whole 50 Hz flicker cycle (as the stock camera uses), and it freezes hand shake and small movements. */
+    const val TARGET_S = 1.0 / 100
     /** Slower than this is worth speeding up when people are in the frame. */
-    const val SLOW_S = 1.0 / 90
+    const val SLOW_S = 1.0 / 70
     /** Highest ISO this trade may use; past it, noise costs more than the blur it saves. */
     const val MAX_ISO = 800
 
