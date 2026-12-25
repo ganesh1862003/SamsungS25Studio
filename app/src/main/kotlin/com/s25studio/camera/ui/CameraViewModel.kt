@@ -808,12 +808,23 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     // ---------------- Capture ----------------
 
+    /**
+     * A screen or projection already carries its maker's colour grade, so the look is applied at most at
+     * 40% (S25 in a cinema: Vibrant at 100% took the dark tones of a warm advert from about RGB 46/27/16
+     * to 46/22/6, a muddy brown).
+     */
+    private val SCREEN_LOOK_MAX = 0.4f
+
+    private fun screenLook(ui: CameraUiState): CameraUiState =
+        if (onScreen(ui) && ui.settings.lookIntensity > SCREEN_LOOK_MAX) ui.copy(settings = ui.settings.copy(lookIntensity = SCREEN_LOOK_MAX)) else ui
+
     fun shutter() {
-        val ui = _ui.value
-        if (ui.busy && !ui.panoramaRunning) return
-        if (ui.mode == CameraMode.PANORAMA) { panorama(); return }
+        val ui0 = _ui.value
+        if (ui0.busy && !ui0.panoramaRunning) return
+        if (ui0.mode == CameraMode.PANORAMA) { panorama(); return }
         val lens = activeLens() ?: return
         _ui.update { it.copy(busy = true, progress = null) }
+        val ui = screenLook(ui0)
         viewModelScope.launch {
             val outcome = runCatching {
                 g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens))
