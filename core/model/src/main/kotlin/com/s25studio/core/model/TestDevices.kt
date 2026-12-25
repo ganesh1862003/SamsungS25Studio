@@ -43,4 +43,36 @@ object TestDevices {
         exposureCompensationRange = IntRangeS(-6, 6), jpegSizes = listOf(Size(4000, 3000)),
     )
     val basic = DeviceCapabilities("TestOEM", "Basic", 34, listOf(basicLens), "0")
+
+    /**
+     * The Galaxy S25 (SM-S931B) cameras as its own report gave them on 2026-12-07: logical back camera 0
+     * over the ultra-wide 2 (fixed focus), main 5 (focuses from 10 cm) and 3x telephoto 6 (from 40 cm),
+     * and front camera 1 (no flash). Mode lists and metering regions were not in the report: these are
+     * the usual Samsung values, and the control sweep also runs without them.
+     */
+    object GalaxyS25 {
+        private val caps = setOf(CameraCapability.BACKWARD_COMPATIBLE, CameraCapability.RAW, CameraCapability.MANUAL_SENSOR,
+            CameraCapability.MANUAL_POST_PROCESSING, CameraCapability.BURST_CAPTURE, CameraCapability.READ_SENSOR_SETTINGS)
+        private fun lens(id: String, facing: LensFacing, f: Float, eq: Float, n: Float, iso: Int, fastDen: Long, slowDen: Long,
+                         px: Size, focusD: Float, ois: Boolean, zoom: FloatRangeS = FloatRangeS(1f, 8f)): LensInfo {
+            val diag = 43.2666f * f / eq
+            return LensInfo(cameraId = id, facing = facing, focalLengthsMm = listOf(f), apertures = listOf(n),
+                sensorWidthMm = diag * 0.8f, sensorHeightMm = diag * 0.6f, pixelArray = px, hardwareLevel = HardwareLevel.FULL,
+                capabilities = caps, isoRange = IntRangeS(iso, 3200), exposureTimeRangeNs = LongRange(1_000_000_000L / fastDen, 1_000_000_000L / slowDen),
+                exposureCompensationRange = IntRangeS(-20, 20), exposureCompensationStep = 0.1f,
+                minFocusDistanceDiopters = focusD, hyperfocalDistanceDiopters = if (focusD > 0f) 0.5f else 0f, zoomRatioRange = zoom,
+                afModes = if (focusD > 0f) setOf(AfMode.OFF, AfMode.AUTO, AfMode.CONTINUOUS_PICTURE) else setOf(AfMode.OFF),
+                awbModes = AwbMode.entries.toSet() - AwbMode.TWILIGHT,
+                aeModes = if (facing == LensFacing.BACK) setOf(AeMode.OFF, AeMode.ON, AeMode.ON_AUTO_FLASH, AeMode.ON_ALWAYS_FLASH) else setOf(AeMode.OFF, AeMode.ON),
+                maxMeteringRegionsAe = 1, maxMeteringRegionsAf = 1, maxMeteringRegionsAwb = 1,
+                jpegSizes = listOf(px), rawSizes = listOf(px), opticalStabilization = ois, flashAvailable = facing == LensFacing.BACK)
+        }
+        val logical = lens("0", LensFacing.BACK, 5.4f, 22.5f, 1.8f, 25, 20059, 7, Size(4080, 3060), 10f, true, FloatRangeS(0.6f, 10f))
+            .let { it.copy(isLogicalMultiCamera = true, physicalCameraIds = listOf("2", "5", "6"), capabilities = it.capabilities + CameraCapability.LOGICAL_MULTI_CAMERA) }
+        val ultraWide = lens("2", LensFacing.BACK, 2.2f, 13.2f, 2.2f, 48, 20059, 7, Size(4000, 3000), 0f, false)
+        val wide = lens("5", LensFacing.BACK, 5.4f, 22.5f, 1.8f, 25, 43858, 4, Size(4080, 3060), 10f, true)
+        val tele = lens("6", LensFacing.BACK, 7.0f, 66.5f, 2.4f, 25, 30740, 5, Size(3648, 2736), 2.5f, true)
+        val front = lens("1", LensFacing.FRONT, 3.3f, 25.5f, 2.2f, 43, 12400, 5, Size(4000, 3000), 5f, false)
+        val device = DeviceCapabilities("samsung", "SM-S931B", 37, listOf(logical, ultraWide, wide, tele, front), "0")
+    }
 }

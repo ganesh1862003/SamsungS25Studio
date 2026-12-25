@@ -51,13 +51,16 @@ object SettingsVerifier {
             }
         }
 
+        // The focus range of the physical lens in use (fixed focus on the ultra-wide, ~40 cm on the 3x).
+        val focusRange = FocusRange.at(device, lens, s.zoomRatio, r)
         val wantFocus: Float? = when (val f = s.focus) {
-            is FocusStrategy.Manual -> f.diopters.coerceIn(0f, lens.minFocusDistanceDiopters)
+            is FocusStrategy.Manual -> f.diopters.coerceIn(0f, focusRange.maxDiopters)
             FocusStrategy.Infinity -> 0f
-            FocusStrategy.Hyperfocal -> lens.hyperfocalDistanceDiopters
+            FocusStrategy.Hyperfocal -> focusRange.hyperfocalDiopters
             else -> null
         }
-        if (wantFocus != null && lens.supportsManualFocus) {
+        if (wantFocus != null && !focusRange.manual) add(Check("Focus distance", "-", "-", Status.NOT_APPLICABLE, focusRange.reason))
+        else if (wantFocus != null) {
             val got = r.focusDistanceDiopters
             add(when {
                 got == null -> Check("Focus distance", fmtD(wantFocus), "not reported", Status.NOT_REPORTED)

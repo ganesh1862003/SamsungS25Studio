@@ -1,3 +1,14 @@
+# S25 Camera Studio 0.9.0-preview.38
+
+Manual focus on every lens, a check of every control before each build, and Auto Scene's learned scene weights.
+
+- **Manual focus follows the lens taking the picture.** The S25's back camera switches between three lenses with different focus. At 0.6x the ultra-wide has fixed focus: the Focus tab now says so instead of showing a slider that did nothing. At 3x and beyond the 3x lens focuses from about 40 cm, so the slider covers that range instead of the main lens's 10 cm, of which most did nothing there. When the phone crops the main lens at 3x (close up or in dim light) and says so, the main lens's range applies. If the phone switches lens while manual focus is on, the distance is sent again for the new lens. Dragging the slider no longer restarts metering on every step.
+- **Flash only where it can fire.** The front camera has no flash, and flash doesn't work with manual ISO and shutter or with multi-frame shots: the flash button is dimmed and says why. The app's own camera settings replaced the flash exposure mode, which could stop the flash from firing; it is now asked for directly. With flash on, the low-light merge, auto HDR and the faster people shutter step aside, so one flash frame is taken.
+- **Metering** shows as unavailable on a camera that can't meter a spot.
+- **Self-test** (Settings > Device compatibility > Run self-test) now also checks manual focus on each lens and lists every control shown as unavailable, with the reason.
+- **New check before every build**: 504,000 combinations of every control (ISO, shutter, EV, white balance, focus, metering, flash, drive, format, timer) on every S25 camera and lens, 0.6x to 10x, with and without the phone reporting its lens. Each control must reach the camera request or show why not, and the app's settings check must pass a camera that obeys and catch one that ignores the request. Plus every preset on every zoom and light (5,760 combinations).
+- **Auto Scene** uses scene weights learned from about 1,000 photos (merged from the accuracy work): on fresh test photos it names the exact scene 75.8% of the time, against 53.7% for the old rules.
+
 # S25 Camera Studio 0.9.0-preview.37
 
 Auto Scene: a wrong scene label can no longer spoil a photo, and every preset is checked in every combination. After a 10x shot of a person in a dim room and a cake saved as "Vehicle":

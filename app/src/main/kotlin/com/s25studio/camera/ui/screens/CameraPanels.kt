@@ -118,24 +118,30 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
                     modifier = Modifier.semantics { contentDescription = "White balance $k Kelvin" })
             }
             ManualTab.FOCUS -> {
+                // The range of the lens taking the picture now: fixed focus on the ultra-wide, about
+                // 40 cm and beyond on the 3x telephoto, 10 cm on the main lens.
+                val fr = vm.focusRange(cam)
+                val manualOk = fr?.manual == true
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     Pill("AF-C", s.focus == FocusStrategy.Continuous, { vm.updateSettings({ it.copy(focus = true) }) { it.copy(focus = FocusStrategy.Continuous) } }, Modifier.padding(end = 6.dp))
                     Pill("AF-S", s.focus == FocusStrategy.Single, { vm.updateSettings({ it.copy(focus = true) }) { it.copy(focus = FocusStrategy.Single) } }, Modifier.padding(end = 6.dp))
                     Pill("Track", s.focus == FocusStrategy.SubjectTracking, { vm.updateSettings({ it.copy(focus = true) }) { it.copy(focus = FocusStrategy.SubjectTracking) } }, Modifier.padding(end = 6.dp))
-                    if (lens.supportsManualFocus) {
+                    if (manualOk) {
                         Pill("∞", s.focus == FocusStrategy.Infinity, { vm.updateSettings({ it.copy(focus = true) }) { it.copy(focus = FocusStrategy.Infinity) } }, Modifier.padding(end = 6.dp), sub = "Infinity")
                         Pill("Hyperfocal", s.focus == FocusStrategy.Hyperfocal, { vm.updateSettings({ it.copy(focus = true) }) { it.copy(focus = FocusStrategy.Hyperfocal) } }, Modifier.padding(end = 6.dp))
                     }
                 }
-                if (lens.supportsManualFocus) {
-                    val d = (s.focus as? FocusStrategy.Manual)?.diopters ?: cam.readout.focusDistanceDiopters ?: 0f
+                if (fr != null && manualOk) {
+                    val maxD = fr.maxDiopters
+                    val d = ((s.focus as? FocusStrategy.Manual)?.diopters ?: cam.readout.focusDistanceDiopters ?: 0f).coerceIn(0f, maxD)
                     val dist = if (d <= 0.01f) "∞" else "%.2f m".format(1f / d)
-                    Text("Manual focus: $dist" + if (!lens.focusCalibrated) " (uncalibrated scale)" else "", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text("Manual focus: $dist · ${fr.lens.role.label} lens focuses from %.0f cm".format(100f / maxD) + if (!fr.calibrated) " (uncalibrated scale)" else "",
+                        color = Color.White, style = MaterialTheme.typography.labelMedium)
                     Slider(value = d, onValueChange = { v -> vm.updateSettings({ it.copy(focus = true) }) { it.copy(focus = FocusStrategy.Manual(v)) } },
-                        valueRange = 0f..lens.minFocusDistanceDiopters, modifier = Modifier.semantics { contentDescription = "Manual focus distance $dist" })
-                } else Unsupported("Manual focus distance is not available on this lens.")
+                        valueRange = 0f..maxD, modifier = Modifier.semantics { contentDescription = "Manual focus distance $dist" })
+                } else Unsupported(fr?.reason ?: "Manual focus distance is not available on this lens.")
             }
-            ManualTab.METER -> Row {
+            ManualTab.METER -> vm.availability(cam)[com.s25studio.core.model.Control.METERING]?.let { Unsupported(it) } ?: Row {
                 MeteringMode.entries.forEach { m -> Pill(m.label, s.metering == m, { vm.updateSettings({ it.copy(metering = true) }) { it.copy(metering = m) } }, Modifier.padding(end = 6.dp)) }
             }
             ManualTab.DRIVE -> Column {

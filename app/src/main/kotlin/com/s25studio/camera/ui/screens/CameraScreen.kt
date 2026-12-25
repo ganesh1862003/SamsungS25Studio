@@ -176,8 +176,13 @@ fun CameraScreen(
                     }
                 }
                 if (screens.isEmpty()) IconButton(onClick = onOpenSettings, modifier = Modifier.size(iconTarget)) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White, modifier = Modifier.rotate(iconAngle)) }
-                IconButton(onClick = { vm.updateSettings { it.copy(flash = !it.flash) } }, modifier = Modifier.size(iconTarget)) {
-                    Icon(if (ui.settings.flash) Icons.Filled.FlashOn else Icons.Filled.FlashOff, if (ui.settings.flash) "Flash on" else "Flash off", tint = Color.White, modifier = Modifier.rotate(iconAngle))
+                // No flash on the front camera, and none with manual exposure or multi-frame drives: the
+                // button says why instead of switching on a flash that would never fire.
+                val flashWhyNot = vm.availability(cam)[com.s25studio.core.model.Control.FLASH]
+                IconButton(onClick = { if (flashWhyNot != null) vm.showMessage(flashWhyNot) else vm.updateSettings { it.copy(flash = !it.flash) } }, modifier = Modifier.size(iconTarget)) {
+                    val on = ui.settings.flash && flashWhyNot == null
+                    Icon(if (on) Icons.Filled.FlashOn else Icons.Filled.FlashOff, if (flashWhyNot != null) "Flash unavailable" else if (on) "Flash on" else "Flash off",
+                        tint = if (flashWhyNot != null) Color.White.copy(alpha = 0.4f) else Color.White, modifier = Modifier.rotate(iconAngle))
                 }
                 // The three chips share the space equally, so all three are always fully on screen
                 // (a scrolling row hid "Format" behind the Tune button on the S25).

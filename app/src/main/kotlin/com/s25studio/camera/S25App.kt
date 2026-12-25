@@ -30,7 +30,7 @@ class AppGraph(val context: Context) {
     val motion: MotionSensor by lazy { MotionSensor(context) }
     val compatibility: ModeCompatibility by lazy { ModeCompatibility(device, motion.hasGyroscope) }
     val presetEngine: PresetEngine by lazy { PresetEngine(device, compatibility) }
-    val camera: CameraController by lazy { CameraController(context) }
+    val camera: CameraController by lazy { CameraController(context) { device } }
     val pipeline: CapturePipeline by lazy { CapturePipeline(camera, media, db.photos(), motion) }
     val exporter: Exporter by lazy { Exporter(context, media) }
     val looks: LookStore by lazy { LookStore(context) }

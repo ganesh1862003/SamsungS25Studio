@@ -7,6 +7,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.s25studio.camera.AppGraph
+import com.s25studio.camera.camera.CameraState
 import com.s25studio.camera.camera.AssistConfig
 import com.s25studio.camera.camera.LutPreviewEffect
 import com.s25studio.camera.camera.MlResult
@@ -101,6 +102,18 @@ data class SelfTestState(
 )
 
 class CameraViewModel(private val g: AppGraph) : ViewModel() {
+    /** Which controls the camera can use right now (lens in use, zoom, settings), for the controls on screen. */
+    fun availability(cam: CameraState): Map<com.s25studio.core.model.Control, String> = cam.activeLens?.let {
+        com.s25studio.core.model.ControlAvailability.of(_ui.value.settings.copy(zoomRatio = cam.zoomRatio), it, g.device, cam.readout)
+    } ?: emptyMap()
+
+    /** Shows [text] in the camera's message line. */
+    fun showMessage(text: String) = _ui.update { it.copy(message = text) }
+
+    fun focusRange(cam: CameraState): com.s25studio.core.model.FocusRange.Range? = cam.activeLens?.let {
+        com.s25studio.core.model.FocusRange.at(g.device, it, cam.zoomRatio, cam.readout)
+    }
+
     private val _ui = MutableStateFlow(CameraUiState())
     val ui: StateFlow<CameraUiState> = _ui.asStateFlow()
     val cameraState = g.camera.state
@@ -464,6 +477,16 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     val phoneChoice = check.failed && g.camera.boundPhysicalId == null && (appSettings.telephotoIgnored || physicalUnsupported)
                     val shown = if (phoneChoice) check.copy(status = SettingsVerifier.Status.NOT_APPLICABLE) else check
                     results += if (why != null) shown.copy(note = listOfNotNull(check.note, why).joinToString("; ")) else shown
+                    // Manual focus on this lens: each physical lens has its own range (fixed focus on the
+                    // ultra-wide, about 40 cm and beyond on the 3x), so the slider is checked per lens.
+                    val fr = com.s25studio.core.model.FocusRange.at(g.device, lens, opt.zoomRatio, cameraState.value.readout)
+                    if (fr.manual) {
+                        val near = minOf(2f, fr.maxDiopters)
+                        val before = results.size
+                        step("Focus ${opt.label} %.2f m".format(1f / near), s.copy(focus = FocusStrategy.Manual(near)), only("Focus distance"))
+                        for (i in before until results.size) results[i] = results[i].let { it.copy(note = listOfNotNull(it.note, "${fr.lens.role.label} lens, camera ${fr.lens.cameraId}").joinToString("; ")) }
+                    } else results += SettingsVerifier.Check("Focus ${opt.label}", "manual distance", "-", SettingsVerifier.Status.NOT_APPLICABLE,
+                        (fr.reason ?: "") + " The focus slider says so on this lens.")
                 }
             } finally {
                 rebindIfNeeded(_ui.value.settings)
@@ -480,9 +503,12 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 "INFO  On-device scene model: $ms ms per frame on ${g.sceneModels.engine}" +
                     g.sceneModels.lastMs.filterKeys { it != "regions" }.entries.joinToString("") { (k, v) -> "; last $k run $v ms" }
             }.getOrElse { "INFO  On-device scene model failed to run: ${it.message}" }
+            // Controls this camera can't use, as the screen shows them (instead of controls that do nothing).
+            val unavailable = com.s25studio.core.model.ControlAvailability.of(start.settings.copy(zoomRatio = 1f, iso = null, shutterNs = null, drive = DriveMode.SINGLE), lens, g.device, null)
             val text = buildString {
                 appendLine("Settings self-test on camera ${lens.cameraId}: $passed passed, $failed failed, $nr not reported by the camera")
                 results.forEach { appendLine(it.line()) }
+                unavailable.forEach { (c, why) -> appendLine("INFO  ${c.label} shown as unavailable: $why") }
                 appendLine(aiLine)
             }
             _ui.update { it.copy(selfTest = SelfTestState(pending = false, running = false, results = results, report = text)) }
@@ -889,6 +915,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private fun peopleShutterPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.PeopleShutter.Plan? {
         val s = ui.settings
         if (s.iso != null || s.shutterNs != null || ui.locks.iso || ui.locks.shutter) return null
+        if (s.flash && lens.flashAvailable) return null // the flash lights the faces; a fixed fast shutter would fight it
         if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER) return null
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
         if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.RAW_STUDIO || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.NIGHT || ui.mode == CameraMode.LONG_EXPOSURE) return null
@@ -921,6 +948,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val s = ui.settings
         return when {
             !appSettings.lowLightMerge -> "Sharp low-light shots is off in Settings"
+            s.flash && lens.flashAvailable -> "flash on"
             onScreen(ui) -> "a screen or projection: merging would smear the moving picture"
             s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER -> "drive ${s.drive.name.lowercase()}"
             s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR -> "format ${s.format.label}"
@@ -941,6 +969,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private fun autoHdrClip(ui: CameraUiState, lens: LensInfo): Float? {
         if (!appSettings.autoHdr || ui.mode != CameraMode.AUTO_SCENE || !lens.supportsManualSensor) return null
         val s = ui.settings
+        if (s.flash && lens.flashAvailable) return null // one flash frame, not three
         if (s.iso != null || s.shutterNs != null || ui.locks.iso || ui.locks.shutter || ui.locks.ev) return null
         if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER) return null
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
@@ -958,6 +987,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
         val s = ui.settings
         if (!appSettings.lowLightMerge) return null
+        // The user chose the flash for the dark: one flash frame, not a merge of unlit ones.
+        if (s.flash && lens.flashAvailable) return null
         if (onScreen(ui) && ui.mode != CameraMode.NIGHT) return null
         if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER) return null
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
@@ -1059,5 +1090,21 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         lutEffect.processor.release()
         g.camera.unbind()
         g.motion.stop()
+    }
+
+    // The S25 switches between its main lens and the 3x lens at 3x and beyond by itself (close up or
+    // in dim light it crops the main lens). Each has its own focus range, so a manual focus distance
+    // is sent again, clamped to the new lens, whenever the phone reports a different lens.
+    init {
+        viewModelScope.launch {
+            var lastPhys: String? = cameraState.value.readout.activePhysicalCameraId
+            cameraState.collect { st ->
+                val id = st.readout.activePhysicalCameraId
+                if (id == lastPhys) return@collect
+                lastPhys = id
+                val f = _ui.value.settings.focus
+                if (f is FocusStrategy.Manual || f == FocusStrategy.Infinity || f == FocusStrategy.Hyperfocal) scheduleApply()
+            }
+        }
     }
 }

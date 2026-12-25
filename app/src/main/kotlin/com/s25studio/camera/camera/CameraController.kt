@@ -33,6 +33,11 @@ import androidx.camera.lifecycle.awaitInstance
 import androidx.concurrent.futures.await
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.s25studio.core.model.AeMode
+import com.s25studio.core.model.AfMode
+import com.s25studio.core.model.Control
+import com.s25studio.core.model.ControlPlan
+import com.s25studio.core.model.DeviceCapabilities
 import com.s25studio.core.model.AwbMode
 import com.s25studio.core.model.CaptureSettings
 import com.s25studio.core.model.FocusStrategy
@@ -77,7 +82,11 @@ data class CameraState(
  * Every control is gated on the capabilities reported for the bound camera.
  */
 @OptIn(ExperimentalCamera2Interop::class)
-class CameraController(private val context: Context) {
+class CameraController(private val context: Context, private val device: () -> DeviceCapabilities? = { null }) {
+    /** What the last [apply] asked the camera for, for the self-test and the photo's record. */
+    @Volatile var lastPlan: ControlPlan? = null
+        private set
+
     private val TAG = "S25Camera"
     private val mainExecutor = ContextCompat.getMainExecutor(context)
     val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -336,34 +345,36 @@ class CameraController(private val context: Context) {
         val b = CaptureRequestOptions.Builder()
         var manual = false
 
+        // What each control asks of the camera, decided in one tested place (core ControlPlan): the
+        // focus range follows the physical lens in use, flash asks for the flash AE mode, and anything
+        // the lens can't do falls back to auto instead of a request the camera ignores.
+        val plan = ControlPlan.of(s, l, device(), _state.value.readout, kelvinCalibrated = lastGains != null && lastTransform != null && sensorWb != null)
+        lastPlan = plan
+
         // ---- Exposure ----
-        if (s.iso != null && s.shutterNs != null && l.supportsManualSensor) {
+        if (plan.aeMode == AeMode.OFF) {
             manual = true
             b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
-            b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, l.isoRange!!.clamp(s.iso!!))
-            val t = l.exposureTimeRangeNs!!.clamp(s.shutterNs!!)
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, plan.iso!!)
+            val t = plan.exposureNs!!
             b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, t)
             // Frame duration must be at least the exposure time.
             b.setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(t, 33_333_333L))
         } else {
-            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE,
+                if (plan.aeMode == AeMode.ON_ALWAYS_FLASH) CameraMetadata.CONTROL_AE_MODE_ON_ALWAYS_FLASH else CameraMetadata.CONTROL_AE_MODE_ON)
         }
 
         // ---- White balance ----
-        when (val wb = s.whiteBalance) {
-            WhiteBalance.Auto -> b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
-            is WhiteBalance.Preset -> b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, awbConst(if (wb.mode in l.awbModes) wb.mode else AwbMode.AUTO))
-            is WhiteBalance.Kelvin -> applyKelvin(b, wb, l)
-        }
+        val wb = s.whiteBalance
+        if (plan.kelvin != null && wb is WhiteBalance.Kelvin) applyKelvin(b, wb, l)
+        else b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, awbConst(plan.awbMode))
 
         // ---- Focus ----
-        when (val f = s.focus) {
-            is FocusStrategy.Manual -> if (l.supportsManualFocus) manualFocus(b, f.diopters.coerceIn(0f, l.minFocusDistanceDiopters))
-            FocusStrategy.Infinity -> if (l.supportsManualFocus) manualFocus(b, 0f)
-            FocusStrategy.Hyperfocal -> if (l.supportsManualFocus) manualFocus(b, l.hyperfocalDistanceDiopters)
-            FocusStrategy.Continuous, FocusStrategy.SubjectTracking ->
-                b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-            FocusStrategy.Single -> b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
+        when (plan.afMode) {
+            AfMode.OFF -> manualFocus(b, plan.focusDiopters ?: 0f)
+            AfMode.AUTO -> b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
+            else -> b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
         }
 
         // ---- Processing quality ----
@@ -388,21 +399,18 @@ class CameraController(private val context: Context) {
         }
         runCatching { c2.setCaptureRequestOptions(b.build()).await() }.onFailure { Log.w(TAG, "apply options failed", it) }
 
-        if (!manual) {
-            val idx = ExposureEngine.evToCompensationIndex(s.exposureCompensationEv, l)
-            if (l.exposureCompensationRange.upper > l.exposureCompensationRange.lower) {
-                runCatching { cam.cameraControl.setExposureCompensationIndex(idx).await() }
-            }
-        }
-        setFlash(s.flash)
+        plan.evIndex?.let { idx -> runCatching { cam.cameraControl.setExposureCompensationIndex(idx).await() } }
+        setFlash(plan.flash)
         val prev = lastSettings
         lastSettings = s
         // Only touch metering regions when the metering choice (or what is automatic) changed, so a
         // tap-to-focus survives unrelated updates such as zoom or live calibration.
-        val meteringChanged = prev == null || prev.metering != s.metering || prev.focus != s.focus ||
+        // Moving the manual focus slider changes only the distance: that must not restart metering.
+        fun focusKind(f: FocusStrategy) = if (f is FocusStrategy.Manual) "manual" else f.toString()
+        val meteringChanged = prev == null || prev.metering != s.metering || focusKind(prev.focus) != focusKind(s.focus) ||
             prev.isManualExposure != s.isManualExposure || prev.whiteBalance != s.whiteBalance
         if (meteringChanged) {
-            if (s.metering == MeteringMode.MATRIX) cam.cameraControl.cancelFocusAndMetering()
+            if (s.metering == MeteringMode.MATRIX || Control.METERING in plan.unavailable) cam.cameraControl.cancelFocusAndMetering()
             else focusAt(0.5f, 0.5f, s.metering, persistent = true)
         }
         // Re-send zoom when it changed, after a rebind, or when the camera reports a different ratio
@@ -472,11 +480,7 @@ class CameraController(private val context: Context) {
         }
     }
 
-    private fun nearestAwbPreset(k: Int, l: LensInfo): AwbMode {
-        val table = listOf(AwbMode.INCANDESCENT to 2850, AwbMode.WARM_FLUORESCENT to 3000, AwbMode.FLUORESCENT to 4200,
-            AwbMode.DAYLIGHT to 5500, AwbMode.CLOUDY_DAYLIGHT to 6500, AwbMode.SHADE to 7500, AwbMode.TWILIGHT to 9000)
-        return table.filter { it.first in l.awbModes }.minByOrNull { kotlin.math.abs(it.second - k) }?.first ?: AwbMode.AUTO
-    }
+    private fun nearestAwbPreset(k: Int, l: LensInfo): AwbMode = ControlPlan.nearestAwbPreset(k, l)
 
     private fun awbConst(m: AwbMode) = when (m) {
         AwbMode.OFF -> CameraMetadata.CONTROL_AWB_MODE_OFF; AwbMode.AUTO -> CameraMetadata.CONTROL_AWB_MODE_AUTO
