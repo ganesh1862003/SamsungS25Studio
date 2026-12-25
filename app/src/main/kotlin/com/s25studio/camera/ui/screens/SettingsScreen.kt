@@ -138,7 +138,8 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
             Section("Privacy")
             Text("Everything runs on this phone. No account, no analytics, no network access: the app does not request the Internet permission. " +
                 "Permissions: Camera (required). Photos are saved through the system media store, so no storage permission is needed on Android 10 and later. " +
-                "Location is never requested.", style = MaterialTheme.typography.bodySmall)
+                "Location is never requested. The AI coach uses Gemini Nano, which Android runs on the phone; if Android still has to download that model, " +
+                "Android does it, not this app.", style = MaterialTheme.typography.bodySmall)
 
             Section("Device compatibility")
             Text("${device.manufacturer} ${device.model} · ${device.lenses.size} camera(s) reported", style = MaterialTheme.typography.bodyMedium)

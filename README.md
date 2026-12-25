@@ -22,6 +22,7 @@ An independent, local-first camera and photo-editing app for Android, tuned for 
   - undo/redo and before/after
   
   Export as JPEG, PNG or the original DNG, with social-media sizes and metadata/location control.
+- **AI coach**: advice on a photo and edits asked for in plain words, using Gemini Nano on the phone (supported phones only). The model can only pick from a fixed list of editor controls; the app checks and applies them.
 - **Two interface styles**, Galaxy Native and Studio Pro, each with dark and light themes.
 - **Privacy**: no account, no analytics, no network permission. CI fails the build if the INTERNET permission appears in the APK. The only runtime permission is Camera.
 

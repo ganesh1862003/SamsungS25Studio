@@ -16,6 +16,7 @@ enum class ToolGroup(val label: String) { LOOKS("Looks"), ADJUST("Adjust"), FIX(
 enum class EditorTool(val label: String, val group: ToolGroup, val description: String) {
     LOOK("Looks", ToolGroup.LOOKS, "Signature and film looks, your saved looks and imported LUTs"),
     ENHANCE("Enhance", ToolGroup.ADJUST, "One-tap Enhance, Golden Hour, Foliage and face-safe Structure"),
+    COACH("AI coach", ToolGroup.ADJUST, "Advice on this photo, and edits you ask for in your own words (Gemini Nano, on this phone)"),
     PORTRAIT("Portrait", ToolGroup.ADJUST, "Skin smoothing, shine removal and face light (finds skin by colour)"),
     LIGHT("Light", ToolGroup.ADJUST, "Exposure, contrast, highlights and shadows"),
     RELIGHT("Relight", ToolGroup.ADJUST, "Brighten what is near and darken what is far, using on-phone depth"),

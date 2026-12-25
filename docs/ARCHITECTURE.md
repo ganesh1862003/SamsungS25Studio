@@ -21,7 +21,7 @@ app ──► engine/director ──► engine/preset ──► engine/imaging �
 | UI (Compose, Material 3) | `S25Root` (nav), `CameraScreen` + `CameraPanels`, `PresetsScreen`, `LooksScreen`, `EditorScreen`, `LibraryScreen`, `SettingsScreen`, `S25Theme` (Galaxy Native / Studio Pro × dark/light) |
 | ViewModels | `CameraViewModel`, `PresetsViewModel`, `EditorViewModel`, `LibraryViewModel`, `SettingsViewModel` (activity-scoped through `GraphViewModelFactory`) |
 | Camera | `CameraController` (CameraX use cases + Camera2Interop for manual sensor, Kelvin WB, focus distance, NR/edge, OIS), `SceneAnalyzer` (frame stats every frame, ML Kit every 400 ms), `MotionSensor`, `LutPreviewEffect` (GLES3 `SurfaceProcessor`) |
-| Processing | `CapturePipeline` (drive modes, stacking, HDR, panorama, save), `Exporter`, `SubjectSegmenter`, `BitmapIO` |
+| Processing | `CapturePipeline` (drive modes, stacking, HDR, panorama, save), `Exporter`, `SubjectSegmenter`, `BitmapIO`, `PhotoAi` (Gemini Nano through ML Kit GenAI) |
 | Data | Room (`photos`, `user_presets`, `preset_favourites`), DataStore settings, `MediaRepository` (MediaStore writes, private originals) |
 | DI | `AppGraph`: a manual, lazily built graph. The app is small enough that a DI framework adds nothing. |
 
@@ -35,6 +35,7 @@ app ──► engine/director ──► engine/preset ──► engine/imaging �
 - **Long exposure** (`LongExposurePlanner`): if the requested time exceeds the sensor limit, frames are taken at the longest shutter the bound camera allows. ISO is scaled to keep the metered exposure, and the frame count is the requested time divided by the per-frame time (4–32). If the scene is too bright even at base ISO, the user is told how many stops of ND are needed.
 - **Settings verification** (`SettingsVerifier`): every manual setting is compared with what Camera2 reports it actually used for the frame: SENSOR_SENSITIVITY, SENSOR_EXPOSURE_TIME, LENS_FOCUS_DISTANCE, colour gains (as CCT), CONTROL_ZOOM_RATIO, CONTROL_AE_EXPOSURE_COMPENSATION, the AE/AF/AWB modes, and LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID for lens switches. Requests are clamped to the lens's limits first, so a camera doing its best is not counted as a failure. The viewfinder shows a warning only when a mismatch persists after the settings have had 1.5 s to settle. The same checks drive the one-tap self-test.
 - **Smart Director**: maps ML Kit labels, objects and faces to subject types. It infers lighting from AE/AWB metadata and frame statistics, and environment from labels. Hysteresis and EMA smoothing stop the advice from flickering. Every recommendation carries a reason, and locked settings are excluded.
+- **AI coach** (`PhotoCoach`): builds a short prompt from the photo, its capture settings and measured clipping, and parses the answer strictly. Only controls in `CoachControl` are accepted, amounts are clamped, unknown lines are dropped, and coach suggestions that contradict the measurements are removed. `PhotoAi` is an interface, so another on-phone model can replace Gemini Nano.
 
 ## Deliberate choices
 

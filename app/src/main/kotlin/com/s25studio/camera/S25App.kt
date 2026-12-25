@@ -12,6 +12,8 @@ import com.s25studio.camera.data.RoomPresetStore
 import com.s25studio.camera.data.SettingsRepository
 import com.s25studio.camera.processing.CapturePipeline
 import com.s25studio.camera.processing.Exporter
+import com.s25studio.camera.processing.NanoPhotoAi
+import com.s25studio.camera.processing.PhotoAi
 import com.s25studio.camera.processing.SceneModels
 import com.s25studio.core.model.DeviceCapabilities
 import com.s25studio.core.model.ModeCompatibility
@@ -33,6 +35,7 @@ class AppGraph(val context: Context) {
     val exporter: Exporter by lazy { Exporter(context, media) }
     val looks: LookStore by lazy { LookStore(context) }
     val sceneModels: SceneModels by lazy { SceneModels(context) }
+    val photoAi: PhotoAi by lazy { NanoPhotoAi() }
 }
 
 class S25App : Application() {

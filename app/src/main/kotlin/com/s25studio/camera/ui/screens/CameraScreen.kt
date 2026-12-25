@@ -157,10 +157,12 @@ fun CameraScreen(
 
         // ---- Top bar ----
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            // Very narrow screens: icon buttons at the 48 dp minimum, so each chip also keeps a 48 dp touch target.
+            val iconTarget = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360) 48.dp else t.touchTarget
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (screens.isNotEmpty()) Box {
                     var menu by remember { mutableStateOf(false) }
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(t.touchTarget)) {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(iconTarget)) {
                         Icon(Icons.Filled.Apps, "Presets, looks, editor, library and settings", tint = Color.White, modifier = Modifier.rotate(iconAngle))
                     }
                     androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -173,8 +175,8 @@ fun CameraScreen(
                             onClick = { menu = false; onOpenSettings() })
                     }
                 }
-                if (screens.isEmpty()) IconButton(onClick = onOpenSettings, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White, modifier = Modifier.rotate(iconAngle)) }
-                IconButton(onClick = { vm.updateSettings { it.copy(flash = !it.flash) } }, modifier = Modifier.size(t.touchTarget)) {
+                if (screens.isEmpty()) IconButton(onClick = onOpenSettings, modifier = Modifier.size(iconTarget)) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White, modifier = Modifier.rotate(iconAngle)) }
+                IconButton(onClick = { vm.updateSettings { it.copy(flash = !it.flash) } }, modifier = Modifier.size(iconTarget)) {
                     Icon(if (ui.settings.flash) Icons.Filled.FlashOn else Icons.Filled.FlashOff, if (ui.settings.flash) "Flash on" else "Flash off", tint = Color.White, modifier = Modifier.rotate(iconAngle))
                 }
                 // The three chips share the space equally, so all three are always fully on screen
@@ -189,7 +191,7 @@ fun CameraScreen(
                     LabeledChip("Format", shortFormat(ui.settings.format), { vm.updateSettings({ l -> l.copy(format = true) }) { it.copy(format = nextFormat(it.format, cam.supportsRawJpeg, cam.supportsUltraHdr)) } },
                         "Image format: ${ui.settings.format.label}; tap to change", Modifier.weight(1f))
                 } }
-                IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(t.touchTarget)) { Icon(Icons.Filled.Tune, "Manual controls", tint = if (showManual) t.accent else Color.White, modifier = Modifier.rotate(iconAngle)) }
+                IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(iconTarget)) { Icon(Icons.Filled.Tune, "Manual controls", tint = if (showManual) t.accent else Color.White, modifier = Modifier.rotate(iconAngle)) }
             }
             Row(verticalAlignment = Alignment.Top) {
                 if (settings.histogram) Histogram(ui.stats)

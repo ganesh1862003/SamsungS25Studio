@@ -7,17 +7,23 @@ import androidx.lifecycle.viewModelScope
 import com.s25studio.camera.AppGraph
 import com.s25studio.camera.data.AppSettings
 import com.s25studio.camera.data.PhotoEntity
+import com.s25studio.camera.processing.AiStatus
 import com.s25studio.camera.processing.BitmapIO
+import com.s25studio.camera.processing.PhotoAi
+import com.s25studio.camera.processing.PhotoAiException
 import com.s25studio.camera.processing.SubjectSegmenter
 import com.s25studio.core.model.LookId
 import com.s25studio.engine.color.Lut3D
 import com.s25studio.engine.color.SignatureLooks
 import com.s25studio.engine.imaging.ArgbImage
+import com.s25studio.engine.imaging.CoachAdvice
+import com.s25studio.engine.imaging.CoachEdit
 import com.s25studio.engine.imaging.EditRecipe
 import com.s25studio.engine.imaging.EditRenderer
 import com.s25studio.engine.imaging.ExportOptions
 import com.s25studio.engine.imaging.FloatPlane
 import com.s25studio.engine.imaging.GeometryOps
+import com.s25studio.engine.imaging.PhotoCoach
 import com.s25studio.engine.preset.Preset
 import com.s25studio.engine.preset.PresetCategory
 import com.s25studio.engine.preset.PresetDiff
@@ -313,6 +319,21 @@ class LibraryViewModel(private val g: AppGraph) : ViewModel() {
 
 // ---------------------------------------------------------------- Editor
 
+/** The AI coach for the open photo. */
+data class CoachUi(
+    /** Null until the first check. */
+    val status: AiStatus? = null,
+    val downloadedMb: Long? = null,
+    val model: String? = null,
+    /** What the model is doing now, or null when idle. */
+    val busy: String? = null,
+    val advice: CoachAdvice? = null,
+    /** For each suggestion used, the recipe just before it: it counts as applied while that is in the undo list. */
+    val appliedFrom: Map<Int, EditRecipe> = emptyMap(),
+    val error: String? = null,
+    val seconds: Float? = null,
+)
+
 /** State of an on-device model run for the open photo. */
 enum class ModelState { NOT_RUN, RUNNING, READY, NOT_FOUND }
 
@@ -338,11 +359,14 @@ data class EditorUiState(
     val faves: List<com.s25studio.engine.imaging.EditorTool> = com.s25studio.engine.imaging.EditorTool.DEFAULT_FAVES,
     val pinned: List<com.s25studio.engine.imaging.EditorTool> = emptyList(),
     val hasClipboard: Boolean = false,
+    val coach: CoachUi = CoachUi(),
 ) {
     val dirty get() = recipe != saved
+    /** True while suggestion [i] is part of the current edit (undo makes it available again). */
+    fun coachApplied(i: Int) = recipe != EditRecipe.NONE && coach.appliedFrom[i]?.let { b -> undo.any { it === b } } == true
 }
 
-class EditorViewModel(private val g: AppGraph) : ViewModel() {
+class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photoAi) : ViewModel() {
     private val _ui = MutableStateFlow(EditorUiState())
     val ui: StateFlow<EditorUiState> = _ui.asStateFlow()
     private val renderer = EditRenderer()
@@ -453,8 +477,11 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
         subjectMask = null
         segmentTried = false
         depthMap = null; skyMask = null
+        coachJob?.cancel()
+        val coach = _ui.value.coach
         _ui.value = EditorUiState(photo = p, recipe = recipe, saved = recipe, rendering = true,
-            faves = _ui.value.faves, pinned = _ui.value.pinned, hasClipboard = g.looks.clipboard != null)
+            faves = _ui.value.faves, pinned = _ui.value.pinned, hasClipboard = g.looks.clipboard != null,
+            coach = CoachUi(status = coach.status, downloadedMb = coach.downloadedMb, model = coach.model))
         val bmp = withContext(Dispatchers.IO) {
             runCatching { BitmapIO.decodeUpright(g.exporter.sourceBytes(p), PROXY_DIM) }.getOrNull()
         } ?: run { _ui.update { it.copy(rendering = false, message = "Cannot open image") }; return@launch }
@@ -511,16 +538,18 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
     /** Erase tool brush radius (fraction of the photo's short side), chosen in the Erase panel. */
     @Volatile var eraseRadius: Float = 0.03f
 
-    fun segmentSubject() {
+    fun segmentSubject(quiet: Boolean = false) {
         // Once per photo: a photo without a person must not re-run the model on every slider move.
         if (subjectMask != null || _ui.value.segmenting || segmentTried) return
         segmentTried = true
         val bmp = _ui.value.original ?: return
         _ui.update { it.copy(segmenting = true) }
         viewModelScope.launch {
-            subjectMask = segmenter.segment(bmp)
+            val found = segmenter.segment(bmp)
+            if (_ui.value.original !== bmp) return@launch // another photo was opened meanwhile
+            subjectMask = found
             _ui.update { it.copy(segmenting = false, subjectMaskReady = subjectMask != null,
-                message = if (subjectMask == null) "No person found. Subject masks currently detect people only." else null) }
+                message = if (subjectMask == null && !quiet) "No person found. Subject masks currently detect people only." else it.message) }
             render()
         }
     }
@@ -531,7 +560,9 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
         val bmp = _ui.value.original ?: return
         _ui.update { it.copy(depth = ModelState.RUNNING) }
         viewModelScope.launch {
-            depthMap = g.sceneModels.depth(bmp)
+            val found = g.sceneModels.depth(bmp)
+            if (_ui.value.original !== bmp) return@launch // another photo was opened meanwhile
+            depthMap = found
             _ui.update { it.copy(depth = if (depthMap != null) ModelState.READY else ModelState.NOT_FOUND,
                 message = if (depthMap == null) "Depth could not be estimated for this photo." else null) }
             render()
@@ -544,10 +575,114 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
         val bmp = _ui.value.original ?: return
         _ui.update { it.copy(sky = ModelState.RUNNING) }
         viewModelScope.launch {
-            skyMask = g.sceneModels.sky(bmp)
+            val found = g.sceneModels.sky(bmp)
+            if (_ui.value.original !== bmp) return@launch // another photo was opened meanwhile
+            skyMask = found
             _ui.update { it.copy(sky = if (skyMask != null) ModelState.READY else ModelState.NOT_FOUND) }
             render()
         }
+    }
+
+    // ---- AI coach (Gemini Nano on the phone) ----
+
+    private var coachJob: Job? = null
+    private var coachDownload: Job? = null
+
+    private fun coach(change: (CoachUi) -> CoachUi) = _ui.update { it.copy(coach = change(it.coach)) }
+
+    /** Asks Android whether the model can be used on this phone, and loads it if it can. */
+    fun checkCoach() {
+        if (coachDownload?.isActive == true) return
+        viewModelScope.launch {
+            val st = ai.status()
+            val name = if (st == AiStatus.Ready) ai.modelName() else null
+            coach { it.copy(status = st, model = name) }
+            if (st == AiStatus.Ready) ai.warmUp()
+            // Android is already fetching it: follow along until it is done.
+            if (st == AiStatus.Downloading) downloadCoach()
+        }
+    }
+
+    fun downloadCoach() {
+        if (coachDownload?.isActive == true) return
+        coach { it.copy(status = AiStatus.Downloading, downloadedMb = null, error = null) }
+        coachDownload = viewModelScope.launch {
+            val failed = try {
+                ai.download().collect { bytes -> coach { it.copy(downloadedMb = bytes / 1_000_000) } }
+                null
+            } catch (e: PhotoAiException) { e.message }
+            val st = ai.status()
+            val name = if (st == AiStatus.Ready) ai.modelName() else null
+            // Still "downloading" after a failure would leave the panel waiting for nothing.
+            coach { it.copy(status = if (failed != null && st == AiStatus.Downloading) AiStatus.NeedsDownload else st, error = failed, model = name) }
+        }
+    }
+
+    /** Runs one question about the photo as it looks now; a new question or photo replaces it. */
+    private fun askModel(what: String, prompt: (com.s25studio.core.model.FrameStats) -> String, onAnswer: suspend (String, com.s25studio.core.model.FrameStats) -> Unit) {
+        val s = _ui.value
+        val bmp = s.preview ?: s.original ?: return
+        if (s.coach.busy != null) return
+        coach { it.copy(busy = what, error = null) }
+        coachJob = viewModelScope.launch {
+            val t0 = System.nanoTime()
+            try {
+                val (small, stats) = withContext(Dispatchers.Default) {
+                    val b = BitmapIO.scaleToLongEdge(bmp, COACH_DIM)
+                    b to com.s25studio.engine.imaging.FrameStatistics().analyzeArgb(BitmapIO.toArgb(b))
+                }
+                val answer = ai.ask(prompt(stats), small)
+                coach { it.copy(seconds = (System.nanoTime() - t0) / 1e9f) }
+                onAnswer(answer, stats)
+                coach { it.copy(busy = null) }
+            } catch (e: PhotoAiException) {
+                coach { it.copy(busy = null, error = e.message) }
+            }
+        }
+    }
+
+    fun coachPhoto() = askModel("Looking at your photo…",
+        { PhotoCoach.coachPrompt(PhotoCoach.facts(it, _ui.value.photo?.summary.orEmpty())) }) { answer, stats ->
+        // Only offer edits that can do something here: no sky edits without a sky, no subject edits without a person.
+        val a = PhotoCoach.parseAdvice(answer, stats).let { x -> x.copy(edits = x.edits.filter { hasArea(it.area) }) }
+        coach { if (a.isEmpty) it.copy(error = "The model gave no usable advice for this photo. Try again.") else it.copy(advice = a, appliedFrom = emptyMap()) }
+    }
+
+    fun applyCoachEdit(i: Int) {
+        val e = _ui.value.coach.advice?.edits?.getOrNull(i) ?: return
+        if (_ui.value.coachApplied(i)) return
+        val before = _ui.value.recipe
+        applyCoachEdits(listOf(e))
+        coach { it.copy(appliedFrom = it.appliedFrom + (i to before)) }
+    }
+
+    /** An edit asked for in the person's own words, applied as one undo step. */
+    fun askForEdit(request: String) {
+        if (PhotoCoach.cleanRequest(request).isEmpty()) return
+        askModel("Working out the edit…", { PhotoCoach.editPrompt(request) }) { answer, _ ->
+            val r = PhotoCoach.parseEdits(answer)
+            if (r.edits.isEmpty()) coach { it.copy(error = r.refusal?.let { why -> "Not possible with these tools: $why" } ?: "I couldn't turn that into an edit. Try other words, such as “brighter” or “warmer sky”.") }
+            else {
+                val (usable, missing) = r.edits.partition { hasArea(it.area) }
+                if (usable.isNotEmpty()) {
+                    applyCoachEdits(usable)
+                    _ui.update { it.copy(message = "Applied " + usable.joinToString(", ") { e -> e.label } + ". Undo takes it back.") }
+                }
+                if (missing.isNotEmpty()) coach { it.copy(error = (if (missing.any { e -> e.area == com.s25studio.engine.imaging.ApplyTarget.SKY }) "No sky was found in this photo"
+                    else "No person was found in this photo") + ", so this was not applied: " + missing.joinToString(", ") { e -> e.label } + ".") }
+            }
+        }
+    }
+
+    private fun applyCoachEdits(edits: List<CoachEdit>) {
+        edit { r -> edits.fold(r) { x, e -> e.applyTo(x) } }
+    }
+
+    /** Waits for the person or sky model, and says whether [t] exists in this photo. */
+    private suspend fun hasArea(t: com.s25studio.engine.imaging.ApplyTarget): Boolean = when {
+        t.needsPersonMask -> { segmentSubject(quiet = true); _ui.first { !it.segmenting }; subjectMask != null }
+        t == com.s25studio.engine.imaging.ApplyTarget.SKY -> { runSky(); _ui.first { it.sky == ModelState.READY || it.sky == ModelState.NOT_FOUND }.sky == ModelState.READY }
+        else -> true
     }
 
     private fun render() {
@@ -583,7 +718,11 @@ class EditorViewModel(private val g: AppGraph) : ViewModel() {
         r.onSuccess { onDone(it.uri) }
     }
 
-    override fun onCleared() { runCatching { segmenter.close() } }
+    override fun onCleared() { runCatching { segmenter.close() }; ai.close() }
 
-    companion object { const val PROXY_DIM = 1600 }
+    companion object {
+        const val PROXY_DIM = 1600
+        /** Long edge of the picture shown to the language model: enough to judge a photo, quick to read. */
+        const val COACH_DIM = 768
+    }
 }
