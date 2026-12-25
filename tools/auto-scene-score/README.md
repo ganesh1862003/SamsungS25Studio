@@ -17,3 +17,19 @@ simulated dim, zoomed-in versions of the food, table, object and vehicle photos.
        python3 tools/auto-scene-score/report.py /tmp/scenes.csv
 
 Limits: the light level is an estimate, the emulator is not an S25, motion is not simulated, and Gemini Nano is not scored.
+
+## Learned weights
+
+`learn.py write OBS.jsonl` learns the label weights in `SceneWeightsTable.kt` from about 70% of the photos. The rest
+(`held-out.txt`, split by photographer, each photo together with its dim version) are never learned from. Quote only their
+score, and don't tune against them. `learn.py choose` compares settings by cross-validation inside the learning photos.
+The hand-written rules stay as one more voice, and their vehicle and indoor discounts still apply.
+
+| Held-out photos | right | unclear | wrong |
+|---|---|---|---|
+| 323 photos, rules only (a5d72b0) | 67.5% | 24.1% | 8.4% |
+| 323 photos, learned weights | 86.1% | 8.0% | 5.9% |
+| 120 dim versions, rules only | 56.7% | 36.7% | 6.7% |
+| 120 dim versions, learned weights | 83.3% | 10.8% | 5.8% |
+
+After changing `subjectKeywords` or `features()`, run `learn.py write` again.

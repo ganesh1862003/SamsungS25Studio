@@ -7,8 +7,11 @@ import com.s25studio.core.model.SubjectType
 import com.s25studio.engine.color.ColorMath
 import com.s25studio.engine.exposure.ExposureEngine
 
-/** A classification with its confidence and the evidence behind it. */
-data class Scored<T>(val value: T, val confidence: Float, val evidence: List<String>)
+/**
+ * A classification with its confidence and the evidence behind it. [calibrated] marks a confidence that
+ * is a learned probability ([SceneWeights]) rather than a rule's score.
+ */
+data class Scored<T>(val value: T, val confidence: Float, val evidence: List<String>, val calibrated: Boolean = false)
 
 /**
  * Maps real on-device ML outputs (ML Kit image labels, object detector categories, face boxes) and
@@ -74,7 +77,29 @@ object SceneClassifier {
     private val backgroundTypes = setOf(SubjectType.SNOW, SubjectType.SKY, SubjectType.LANDSCAPE, SubjectType.WATER, SubjectType.INTERIOR, SubjectType.CITYSCAPE)
     private val outdoorOnly = setOf(SubjectType.SNOW, SubjectType.SKY, SubjectType.LANDSCAPE, SubjectType.WATER, SubjectType.CITYSCAPE)
 
+    /** The scenes whose keywords appear in a label. */
+    internal fun typesNamedBy(text: String): List<SubjectType> = subjectKeywords.filter { (_, words) -> words.any { matches(text, it) } }.map { it.first }
+
+    /**
+     * What the photo is of. Special cases the photos taught us stay as rules (a frame too dark to read, a
+     * bright picture in a dark room, the night sky); everything else is weighed by [SceneWeights].
+     */
     fun subject(obs: SceneObservation): Scored<SubjectType> {
+        val doubts = HashMap<SubjectType, Float>()
+        val rules = subjectByRules(obs, doubts)
+        if (rules.value == SubjectType.SCREEN || rules.value == SubjectType.NIGHT_SKY) return rules
+        val p95 = obs.stats?.p95
+        if (p95 != null && p95 < 0.15f && obs.faces.isEmpty()) return rules
+        // Hardly any scene stands out: the weights have not learned anything like it, so the rules decide.
+        return SceneWeights.subject(obs, rules, doubts)?.takeIf { it.confidence >= UNFAMILIAR } ?: rules
+    }
+
+    /**
+     * The hand-written rules: the special cases, and the fallback when the learned weights know nothing in
+     * view. [doubts] collects how far each scene was discounted as a likely misread.
+     */
+    internal fun subjectByRules(obs: SceneObservation, doubts: MutableMap<SubjectType, Float> = HashMap()): Scored<SubjectType> {
+        fun doubt(t: SubjectType, k: Float) { doubts[t] = (doubts[t] ?: 1f) * k }
         val scores = HashMap<SubjectType, Float>()
         val evidence = HashMap<SubjectType, MutableList<String>>()
         fun add(t: SubjectType, s: Float, why: String) {
@@ -175,7 +200,7 @@ object SceneClassifier {
         // window), so outdoor subjects are not discounted for being dim.
         val sunInView = hasSunLabel(obs) || (obs.regions?.sky ?: 0f) >= 0.1f
         if (ev != null && ev < 10.0 && !sunInView) for (t in outdoorOnly) scores[t]?.let { v ->
-            scores[t] = v * 0.25f; evidence[t]?.add("discounted: indoor brightness (EV100 %.1f)".format(ev))
+            scores[t] = v * 0.25f; if (t != SubjectType.CITYSCAPE) doubt(t, 0.25f); evidence[t]?.add("discounted: indoor brightness (EV100 %.1f)".format(ev))
         }
         // Sky, snow, water and landscape seen indoors (discounted above) need strong evidence: on the
         // S25 a tiled floor at EV 2.7 came out as "Sky" because the labeler's weak guess was the only
@@ -195,7 +220,7 @@ object SceneClassifier {
             val why = if (indoorThings.isNotEmpty()) "indoor objects in view (${indoorThings.joinToString { it.text }})"
                 else "low light (EV100 %.1f), when the labeler often misreads dark shapes".format(ev)
             for (t in listOf(SubjectType.VEHICLE, SubjectType.BUILDING)) scores[t]?.let { v ->
-                scores[t] = v * k; evidence[t]?.add("discounted: $why")
+                scores[t] = v * k; if (indoorThings.isNotEmpty() || t == SubjectType.VEHICLE) doubt(t, k); evidence[t]?.add("discounted: $why")
             }
         }
         // "Car"/"Vehicle" is ML Kit's habitual guess for dark, glossy or blurry frames (S25: a dim
@@ -205,7 +230,7 @@ object SceneClassifier {
             val bigObject = obs.objects.any { o -> o.area >= VEHICLE_MIN_AREA && o.labels.any { l -> l.confidence >= 0.5f && subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } } }
             val sureLabel = obs.labels.any { l -> l.confidence >= (if (l.source.startsWith("EfficientNet")) 0.45f else 0.8f) &&
                 subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } }
-            if (!bigObject && !sureLabel) { scores[SubjectType.VEHICLE] = v * 0.35f; evidence[SubjectType.VEHICLE]?.add("discounted: no clear vehicle in view (only a weak or small match)") }
+            if (!bigObject && !sureLabel) { scores[SubjectType.VEHICLE] = v * 0.35f; doubt(SubjectType.VEHICLE, 0.35f); evidence[SubjectType.VEHICLE]?.add("discounted: no clear vehicle in view (only a weak or small match)") }
         }
         // A vehicle needs a vehicle's surroundings: a road, a street, a car park, the outdoors, or a big
         // vehicle object. Parts alone ("Wheel", "Tire", "Bumper", "Car") are what the labeler says for
@@ -217,14 +242,16 @@ object SceneClassifier {
             // real cars, bikes and wheels most of their correct names (1,015 openly licensed photos).
             val netSaysVehicle = obs.labels.any { l -> l.source.startsWith("EfficientNet") && l.confidence >= 0.15f &&
                 subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } }
-            if (!context && !bigObject && ev != null && ev < 8.0 && !netSaysVehicle) { scores[SubjectType.VEHICLE] = v * 0.3f; evidence[SubjectType.VEHICLE]?.add("discounted: vehicle parts with no road, street or outdoors in view") }
+            if (!context && !bigObject && ev != null && ev < 8.0 && !netSaysVehicle) { scores[SubjectType.VEHICLE] = v * 0.3f; doubt(SubjectType.VEHICLE, 0.3f); evidence[SubjectType.VEHICLE]?.add("discounted: vehicle parts with no road, street or outdoors in view") }
         }
         // Seen through a car's windscreen (S25: a figure on the dashboard at 10x came out "Vehicle"):
         // the car and the traffic are the surroundings, not the subject.
         // (ML Kit also says "Windshield" for a car's outside, but the S25 windscreen shot above had
         // Motorcycle, Wheel and Tire labels too, from the road ahead, so parts can't tell them apart.)
         val throughWindscreen = obs.labels.any { it.confidence >= 0.5f && listOf("windshield", "windscreen", "dashboard").any { w -> matches(it.text.lowercase(), w) } }
-        if (throughWindscreen) scores[SubjectType.VEHICLE]?.let { v -> scores[SubjectType.VEHICLE] = v * 0.25f; evidence[SubjectType.VEHICLE]?.add("discounted: shooting through a windscreen, so the car is the surroundings") }
+        if (throughWindscreen) scores[SubjectType.VEHICLE]?.let { v -> scores[SubjectType.VEHICLE] = v * 0.25f; doubt(SubjectType.VEHICLE, 0.25f); evidence[SubjectType.VEHICLE]?.add("discounted: shooting through a windscreen, so the car is the surroundings") }
+        // Two or more pieces of clothing are being worn (S25: a person in a lift, seen from behind).
+        if (obs.labels.count { it.confidence >= 0.5f && it.text.lowercase() in clothes } >= 2) doubt(SubjectType.PRODUCT, 0.5f)
         // A plate of food with a drink is a food scene.
         val drink = scores[SubjectType.DRINK]
         val food = scores[SubjectType.FOOD]
@@ -241,6 +268,10 @@ object SceneClassifier {
         val conf = (best.value / total.coerceAtLeast(1f)).coerceIn(0f, 1f) * (best.value.coerceAtMost(1f))
         return Scored(best.key, conf.coerceIn(0.05f, 0.99f), evidence[best.key].orEmpty().take(3))
     }
+
+    private val clothes = setOf("jeans", "denim", "shirt", "t-shirt", "sleeve", "jacket", "trousers", "pants")
+
+    private const val UNFAMILIAR = 0.35f
 
     /** Objects smaller than this share of the frame barely count towards the scene. */
     const val SMALL_OBJECT = 0.03f

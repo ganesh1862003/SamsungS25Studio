@@ -82,6 +82,8 @@ class SmartDirector(
     companion object {
         /** Minimum overall confidence before a mode or preset is suggested. */
         const val MIN_SUGGEST_CONFIDENCE = 0.55f
+        /** A learned scene must be more likely than all other scenes together. */
+        const val MIN_SCENE_PROBABILITY = 0.55f
         /** Beyond this zoom the back camera is cropping its longest (3x) lens. */
         const val CROP_ZOOM = 3.5f
     }
@@ -124,7 +126,7 @@ class SmartDirector(
         val shownSubject = stableSubject ?: rawSubject.value
         val subject = if (shownSubject == rawSubject.value) rawSubject
             else Scored(shownSubject, rawSubject.confidence * 0.6f,
-                listOf("Still showing ${shownSubject.label.lowercase()} from recent frames; this frame: ${rawSubject.value.label.lowercase()}") + rawSubject.evidence)
+                listOf("Still showing ${shownSubject.label.lowercase()} from recent frames; this frame: ${rawSubject.value.label.lowercase()}") + rawSubject.evidence, rawSubject.calibrated)
         val lighting = Scored(stableLighting ?: rawLighting.value, rawLighting.confidence, rawLighting.evidence)
 
         // ---- Motion ----
@@ -132,7 +134,10 @@ class SmartDirector(
         val subjectSpeed = objectSpeed(obs)
         val sceneMotion = (obs.stats?.frameDifference ?: 0f) - shake * 0.02f
 
-        val conf = (subject.confidence * 0.5f + lighting.confidence * 0.5f).coerceIn(0f, 1f)
+        // A learned confidence already says how likely the scene is; being sure of the light doesn't make
+        // the scene any surer. It is put on this card's scale, where MIN_SUGGEST_CONFIDENCE is the limit.
+        val conf = (if (subject.calibrated) subject.confidence + (MIN_SUGGEST_CONFIDENCE - MIN_SCENE_PROBABILITY)
+            else subject.confidence * 0.5f + lighting.confidence * 0.5f).coerceIn(0f, 1f)
         // Below this the scene is a guess: show what was seen, but don't push a mode or preset.
         val preset = if (conf >= MIN_SUGGEST_CONFIDENCE) pickPreset(subject.value, lighting.value, env.value, subjectSpeed) else null
         val resolved = preset?.let {
