@@ -1,3 +1,16 @@
+# S25 Camera Studio 0.9.0-preview.37
+
+Auto Scene: a wrong scene label can no longer spoil a photo, and every preset is checked in every combination. After a 10x shot of a person in a dim room and a cake saved as "Vehicle":
+
+- **A label alone doesn't change the exposure.** The faster people shutter and the merge's people timing need faces or people pixels; "screen" handling needs a confident screen, a dark room and a lit picture. A new check feeds wrong labels on purpose (a cake as a vehicle, a room as a TV, a plate as a person) and fails if anything changes.
+- **"Vehicle" needs a vehicle's surroundings**: a road, a street, the outdoors or a big vehicle in view. Wheel, tyre and bumper labels alone don't count. When the scene is unclear, the photo's notes now say "unclear" with the guess, as the screen does.
+- **Low-light merge follows the stock S25** (612 measured stock photos): frames of 1/50 or 1/100 s (whole 10 ms, so 50 Hz lights don't band), two stops of credit for stabilisation, so 3x no longer uses 1/69 s at ISO 3200 and 10x isn't merged at 1/100 s and low ISO. The frames together gather at least the light of the frame they replace. No brightening when part of the picture is already washed out (a white plate had +0.5 EV while the tip asked for -0.7).
+- **Zoom is counted right.** The live re-tune solved shutters as if at 1x even at 10x; presets on the 3x lens counted its zoom twice (shutters ~3x faster and darker than needed).
+- **Action presets in dim light**: sports, pets and birds could come out 3-6 stops too dark. ISO now goes up to the camera's top (3200, as the stock camera), then the shutter gives way with a note, and past that auto exposure takes over.
+- **10x**: shake now suggests "Use 3x" (the same shake blurs about 3x less, with no crop), not Night mode. A careful second face check runs when the quick one misses a dim, noisy or cut-off face, and faces are held for 1.5 s.
+- The faster people shutter is 1/100 s (was 1/125) and the "Bright light: one short frame" message, which was the merge saving a bright spot's detail, now says so.
+- **New checks on every build**: every preset in 27,720 combinations (back and front camera, 0.6x-10x, EV -2 to 15, tripod to moving vehicle), the low-light merge in 2,160 combinations against the stock values, and the wrong-label sweep.
+
 # S25 Camera Studio 0.9.0-preview.36
 
 After three restaurant scenes by a bright window (people eating came out "Food", with "22% of the frame is clipped white" and no button):

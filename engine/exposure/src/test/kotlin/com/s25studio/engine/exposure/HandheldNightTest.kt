@@ -11,7 +11,7 @@ class HandheldNightTest {
     @Test fun restaurantShotBecomesShortFrames() {
         // S25, 2026-12-23: Auto Scene used ISO 7227 at 1/25 s with two faces in view; the photo was soft.
         val p = HandheldNight.plan(7227, 40_000_000L, lens, people = true)!!
-        assertEquals(1e9 / 60, p.shutterNs.toDouble(), 1e6)
+        assertEquals(1e9 / 50, p.shutterNs.toDouble(), 1e6) // whole 10 ms: no 50 Hz banding
         assertTrue(p.frames >= 4)
         // Total light (frame ISO x time x gain) matches what auto exposure wanted, within a third of a stop
         // unless the gain cap kicks in.
@@ -36,8 +36,14 @@ class HandheldNightTest {
     @Test fun zoomedInSlowShotIsSplitEvenAtModestIso() {
         // S25 at 3x (69 mm eq): Auto took 1/8 s at ISO 800 of the moon; it came out doubled.
         val p = HandheldNight.plan(800, 125_000_000L, lens, people = false, focalEq35 = 69.0)!!
-        assertTrue("frame shutter ${p.shutterNs}", p.shutterNs <= 1_000_000_000L / 69 + 1)
+        assertTrue("frame shutter ${p.shutterNs}", p.shutterNs <= 1_000_000_000L / 50 + 1)
         // At 1x a 1/30 s, ISO 400 shot is still fine as one frame.
         assertNull(HandheldNight.plan(400, 33_000_000L, lens, people = false, focalEq35 = 23.0))
+    }
+
+    @Test fun washedOutHighlightsGetNoLift() {
+        // S25, 25 Dec: a cake on a white plate, 5% washed out, was merged with +0.5 EV.
+        val p = HandheldNight.plan(3200, 40_000_000L, lens, people = false, focalEq35 = 69.0, highlightClip = 0.05f)!!
+        assertEquals(0.0, p.gainEv, 1e-9)
     }
 }

@@ -283,7 +283,7 @@ class CapturePipeline(
                         iso = frameIso
                         t = (frameT / Math.pow(2.0, HighlightRecovery.BRIGHT_AREA_STOPS.toDouble())).toLong()
                     }
-                    progress(CaptureProgress.Processing("Bright light: one short frame"))
+                    progress(CaptureProgress.Processing("Keeping a bright spot's detail: one shorter frame"))
                     camera.setExposureOverride(iso, t)
                     delay(400)
                     val f = File(media.tempDir(), "stack_short.jpg")

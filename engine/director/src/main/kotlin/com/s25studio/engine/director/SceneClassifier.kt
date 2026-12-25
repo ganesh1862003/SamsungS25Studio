@@ -200,6 +200,14 @@ object SceneClassifier {
                 subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } }
             if (!bigObject && !sureLabel) { scores[SubjectType.VEHICLE] = v * 0.35f; evidence[SubjectType.VEHICLE]?.add("discounted: no clear vehicle in view (only a weak or small match)") }
         }
+        // A vehicle needs a vehicle's surroundings: a road, a street, a car park, the outdoors, or a big
+        // vehicle object. Parts alone ("Wheel", "Tire", "Bumper", "Car") are what the labeler says for
+        // round, dark, glossy things (S25, 25 Dec: a chocolate cake on a plate at 3x, Vehicle 88%).
+        scores[SubjectType.VEHICLE]?.let { v ->
+            val context = obs.labels.any { l -> l.confidence >= 0.4f && vehicleContextWords.any { w -> matches(l.text.lowercase(), w) } }
+            val bigObject = obs.objects.any { o -> o.area >= VEHICLE_MIN_AREA && o.labels.any { l -> l.confidence >= 0.5f && subjectKeywords.first { it.first == SubjectType.VEHICLE }.second.any { w -> matches(l.text.lowercase(), w) } } }
+            if (!context && !bigObject) { scores[SubjectType.VEHICLE] = v * 0.3f; evidence[SubjectType.VEHICLE]?.add("discounted: vehicle parts with no road, street or outdoors in view") }
+        }
         // Seen through a car's windscreen (S25: a figure on the dashboard at 10x came out "Vehicle"):
         // the car and the traffic are the surroundings, not the subject.
         val throughWindscreen = obs.labels.any { it.confidence >= 0.5f && listOf("windshield", "windscreen", "dashboard").any { w -> matches(it.text.lowercase(), w) } }
@@ -223,6 +231,9 @@ object SceneClassifier {
 
     /** Objects smaller than this share of the frame barely count towards the scene. */
     const val SMALL_OBJECT = 0.03f
+    private val vehicleContextWords = listOf("road", "street", "highway", "parking", "parking lot", "traffic", "lane", "asphalt", "sky", "tree",
+        "building", "city", "town", "race", "racing", "motorsport", "garage", "showroom", "driving", "dashboard", "windshield", "steering wheel", "sidewalk", "crosswalk")
+
     /** A vehicle object must cover at least this share of the frame to make the scene a vehicle scene. */
     const val VEHICLE_MIN_AREA = 0.06f
 

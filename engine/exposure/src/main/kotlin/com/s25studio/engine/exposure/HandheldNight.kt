@@ -22,34 +22,53 @@ object HandheldNight {
     const val MIN_ISO = 1600
     /** Most gain added after the merge; past this the deep shadows turn to mush even when merged. */
     const val MAX_GAIN_EV = 2.0
+    const val MAX_FRAMES = 8
+    /** With more of the view than this washed out, the merge adds no brightness. */
+    const val CLIP_NO_GAIN = 0.02f
+
+    /** Rounds down to a whole number of 10 ms (one cycle of 50 Hz light flicker) when 10 ms or longer. */
+    fun flickerSafe(t: Double): Double = if (t >= 0.01) kotlin.math.floor(t / 0.01 + 1e-6) * 0.01 else t
 
     /**
      * [autoIso]/[autoExposureNs] are what auto exposure is using right now. Returns null when one
      * normal frame is fine (bright enough, or already fast).
      */
-    fun plan(autoIso: Int?, autoExposureNs: Long?, lens: LensInfo, people: Boolean, focalEq35: Double? = null): Plan? {
+    /**
+     * [highlightClip] is the share of the view already washed out to white: then no gain is added after
+     * the merge (S25, 25 Dec: a cake on a white plate got +0.5 EV while the app's own tip asked for
+     * -0.7 EV, and the plate and white chocolate lost their detail).
+     */
+    fun plan(autoIso: Int?, autoExposureNs: Long?, lens: LensInfo, people: Boolean, focalEq35: Double? = null, highlightClip: Float = 0f): Plan? {
         val iso = autoIso ?: return null
         val t = (autoExposureNs ?: return null) / 1e9
         val isoR = lens.isoRange ?: return null
         val tR = lens.exposureTimeRangeNs ?: return null
         // Zoomed in, hand shake is magnified: the classic 1/focal-length rule, with one stop of credit
         // for stabilisation (S25 at 3x, 69 mm: auto chose 1/8 s at ISO 800 and the moon doubled).
-        val slowForLens = focalEq35 != null && focalEq35 > 0 && t > 2.0 / focalEq35
+        // Stabilised lenses get two stops of credit (the S25's wide and 3x lenses have OIS). With one
+        // stop, 10x merged even at 1/100 s and ISO 200, and 3x took 1/69 s frames at ISO 3200 where the
+        // stock camera shoots 1/33 s at ISO 500-1000.
+        val credit = if (lens.opticalStabilization) 4.0 else 2.0
+        val slowForLens = focalEq35 != null && focalEq35 > 0 && t > credit / focalEq35
         // Judge by the total light auto exposure wants (ISO x time), not by how it happens to split it:
         // on the S25 a night street was shot at ISO 2343, 1/33 s as one grainy frame, while the live
         // view a moment earlier may have read just under ISO 1600 or just faster than 1/45 s.
         val dim = iso * t >= MIN_ISO * SLOW_SHUTTER_S * 0.9 && t >= 1.0 / 60
         if (!slowForLens && !dim) return null
         // People move: 1/60 s freezes a gesture; still scenes can use 1/50 s. Long lenses need faster.
-        val base = if (people) 1.0 / 60 else 1.0 / 50
-        val lensLimit = focalEq35?.takeIf { it > 0 }?.let { 1.0 / it } ?: base
-        val frameT = minOf(base, lensLimit).coerceIn(tR.lower / 1e9, tR.upper / 1e9)
+        // Frames are whole multiples of 10 ms (1/50, 1/100 s), as the stock camera's are, so lights on
+        // 50 Hz mains don't band. People: 1/50 s is within a hair of the classic 1/60 s.
+        val base = 1.0 / 50
+        // Stock S25 keeps 1/33 s from 3x to 5x in dim light (612 measured photos): two stops of OIS credit.
+        val lensLimit = focalEq35?.takeIf { it > 0 }?.let { credit / it } ?: base
+        val frameT = flickerSafe(minOf(base, lensLimit)).coerceIn(tR.lower / 1e9, tR.upper / 1e9)
         val light = iso * t // ISO-seconds auto exposure wanted
         val isoCap = min(isoR.upper, 6400)
         val frameIso = (light / frameT).coerceIn(isoR.lower.toDouble(), isoCap.toDouble())
-        val gain = log2(light / (frameIso * frameT)).coerceIn(0.0, MAX_GAIN_EV)
+        val gain = if (highlightClip > CLIP_NO_GAIN) 0.0 else log2(light / (frameIso * frameT)).coerceIn(0.0, MAX_GAIN_EV)
         // Each stop of gain doubles the noise; more frames pay it back (noise falls with sqrt(frames)).
-        val frames = when { gain < 0.5 -> 4; gain < 1.25 -> 6; else -> 8 }
+        // The frames together also gather at least the light of the one frame they replace.
+        val frames = maxOf(when { gain < 0.5 -> 4; gain < 1.25 -> 6; else -> 8 }, kotlin.math.ceil(t / frameT).toInt()).coerceAtMost(MAX_FRAMES)
         return Plan(frames, ExposureEngine.snapIso(frameIso.toInt()).coerceIn(isoR.lower, isoCap), (frameT * 1e9).toLong(), gain)
     }
 }

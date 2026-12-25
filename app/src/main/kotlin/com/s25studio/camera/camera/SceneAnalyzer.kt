@@ -58,6 +58,17 @@ class SceneAnalyzer(
     private val faces = FaceDetection.getClient(
         FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
             .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL).setMinFaceSize(0.08f).build())
+    /**
+     * Second look when the fast detector finds no face. The fast mode misses noisy, dim or partly
+     * cut-off faces (S25, 25 Dec: a face filling the top of a 10x frame at ISO 3193 was not found and
+     * the scene came out "Interior"). Accurate mode is slower, so it runs only then.
+     */
+    private val facesAccurate = FaceDetection.getClient(
+        FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL).setMinFaceSize(0.08f).build())
+    /** The last faces seen, held briefly so one missed frame doesn't drop the person from the scene. */
+    private var heldFaces: List<FaceBox> = emptyList()
+    private var heldFacesAt = 0L
 
     private var lastMl = 0L
     private var lastOverlay = 0L
@@ -126,13 +137,26 @@ class SceneAnalyzer(
                             trackingId = o.trackingId,
                         )
                     }
-                    val fcs = (if (tf.isSuccessful) tf.result else emptyList()).map { f ->
+                    fun boxes(list: List<com.google.mlkit.vision.face.Face>) = list.map { f ->
                         val b = f.boundingBox
                         val eyes = listOfNotNull(f.leftEyeOpenProbability, f.rightEyeOpenProbability).minOrNull()
                         FaceBox(b.left / rw.toFloat(), b.top / rh.toFloat(), b.right / rw.toFloat(), b.bottom / rh.toFloat(), f.smilingProbability, eyes)
                     }
-                    onMl(MlResult(labels, objs, fcs, now, System.currentTimeMillis() - t0))
-                } finally {
+                    fun finish(found: List<FaceBox>) {
+                        val fcs = when {
+                            found.isNotEmpty() -> found.also { heldFaces = it; heldFacesAt = now }
+                            now - heldFacesAt <= FACE_HOLD_MS -> heldFaces
+                            else -> emptyList()
+                        }
+                        onMl(MlResult(labels, objs, fcs, now, System.currentTimeMillis() - t0))
+                    }
+                    val fast = boxes(if (tf.isSuccessful) tf.result else emptyList())
+                    if (fast.isNotEmpty()) { finish(fast); mlBusy = false; image.close() }
+                    else facesAccurate.process(input).addOnCompleteListener { ta ->
+                        try { finish(boxes(if (ta.isSuccessful) ta.result else emptyList())) }
+                        finally { mlBusy = false; image.close() }
+                    }
+                } catch (e: Exception) {
                     mlBusy = false
                     image.close()
                 }
@@ -161,6 +185,10 @@ class SceneAnalyzer(
     }
 
     fun close() {
-        labeler.close(); objects.close(); faces.close()
+        labeler.close(); objects.close(); faces.close(); facesAccurate.close()
+    }
+
+    private companion object {
+        const val FACE_HOLD_MS = 1500L
     }
 }

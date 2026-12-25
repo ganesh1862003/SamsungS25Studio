@@ -110,6 +110,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private val director = SmartDirector({ PresetLibrary.all }, g.presetEngine)
     private var lastMl: MlResult? = null
     private var lastStats: FrameStats? = null
+    /** The last scene observation, for evidence checks at the shutter press. */
+    @Volatile private var lastObs: com.s25studio.core.model.SceneObservation? = null
     private val calibrator = LiveCalibrator(minIntervalMs = 2500)
     private var directorJob: Job? = null
     private var applyJob: Job? = null
@@ -703,7 +705,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val ui = _ui.value
         val env = ui.report?.environment?.value ?: com.s25studio.core.model.EnvironmentProfile.UNKNOWN
         val lighting = d.lighting ?: ui.report?.lighting?.value ?: LightingProfile.OVERCAST
-        val r = g.presetEngine.resolve(p, Conditions(lighting, env, d.sceneEv100, onTripod = motion.value.onTripod, shakeRadS = motion.value.angularVelocity, facing = ui.facing))
+        val r = g.presetEngine.resolve(p, Conditions(lighting, env, d.sceneEv100, onTripod = motion.value.onTripod, shakeRadS = motion.value.angularVelocity, facing = ui.facing,
+            shootingZoom = cameraState.value.zoomRatio.takeIf { ui.facing == com.s25studio.core.model.LensFacing.BACK }))
         val cur = ui.settings
         val tuned = cur.copy(
             iso = r.capture.iso, shutterNs = r.capture.shutterNs, exposureCompensationEv = r.capture.exposureCompensationEv,
@@ -793,6 +796,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             // The AI's answer is about the view it saw: drop it once the phone swings to a new one.
             aiHint = lastAiHint?.takeIf { System.currentTimeMillis() - it.timestampMs < sceneAi.freshMs && (motion.value?.angularVelocity ?: 0f) < 0.4f && _ui.value.mode == CameraMode.AUTO_SCENE },
         )
+        lastObs = obs
         if ((motion.value?.angularVelocity ?: 0f) >= 0.4f) lastAiHint = null
         val report = runCatching { director.analyze(obs, _ui.value.settings, _ui.value.locks, _ui.value.mode) }.getOrNull() ?: return
         // What the on-device models actually saw, recorded with each photo so a wrong scene can be traced.
@@ -891,7 +895,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         if (handheldNightPlan(ui, lens) != null) return null
         val r0 = cameraState.value.readout
         if (onScreen(ui)) return com.s25studio.engine.exposure.PeopleShutter.screen(r0.iso, r0.exposureNs, lens)
-        val people = lastMl?.faces?.isNotEmpty() == true || ui.report?.subject?.value in setOf(SubjectType.PERSON, SubjectType.GROUP)
+        val people = com.s25studio.engine.director.AutoSceneGuard.people(lastObs, ui.report?.subject?.value)
         val r = cameraState.value.readout
         val focal = lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio
         return com.s25studio.engine.exposure.PeopleShutter.plan(r.iso, r.exposureNs, lens, people, focal.takeIf { it > 0 })
@@ -949,7 +953,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     }
 
     /** The camera is pointed at a screen or projection: a moving picture that a merge would smear. */
-    private fun onScreen(ui: CameraUiState): Boolean = ui.report?.subject?.value == SubjectType.SCREEN
+    private fun onScreen(ui: CameraUiState): Boolean = ui.report?.let { com.s25studio.engine.director.AutoSceneGuard.screen(lastObs, it.subject.value, it.subject.confidence, it.sceneEv100) } == true
 
     private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
         val s = ui.settings
@@ -960,9 +964,9 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.RAW_STUDIO) return null
         if (motion.value?.onTripod == true) return null
         val r = cameraState.value.readout
-        val people = lastMl?.faces?.isNotEmpty() == true || ui.report?.subject?.value in setOf(SubjectType.PERSON, SubjectType.GROUP, SubjectType.EVENT)
+        val people = com.s25studio.engine.director.AutoSceneGuard.people(lastObs, ui.report?.subject?.value)
         val focal = lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio
-        return com.s25studio.engine.exposure.HandheldNight.plan(r.iso, r.exposureNs, lens, people, focal.takeIf { it > 0 })
+        return com.s25studio.engine.exposure.HandheldNight.plan(r.iso, r.exposureNs, lens, people, focal.takeIf { it > 0 }, lastStats?.highlightClipFraction ?: 0f)
     }
 
     /**
@@ -973,7 +977,11 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private fun meta(ui: CameraUiState, lens: LensInfo): CaptureMeta {
         val st = ui.settings
         val eq = (lens.equivalentFocalLength35mm * cameraState.value.zoomRatio).toInt()
-        val scene = ui.report?.let { "${it.subject.value.label} · ${it.lighting.value.label}" }
+        // The record says what the screen said: when the scene was unclear, it says so, with the guess.
+        val scene = ui.report?.let { r ->
+            val unsure = r.preset == null && r.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE
+            (if (unsure) "unclear (best guess ${r.subject.value.label})" else r.subject.value.label) + " · ${r.lighting.value.label}"
+        }
         val wb = when (val w = st.whiteBalance) {
             WhiteBalance.Auto -> "auto"
             is WhiteBalance.Kelvin -> "${w.kelvin} K"

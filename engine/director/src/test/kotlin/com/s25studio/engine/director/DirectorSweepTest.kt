@@ -35,6 +35,7 @@ class DirectorSweepTest {
         Case("moving child", listOf("Child" to 0.8f), 1, 400, 60, stats(0.45f, diff = 0.1f), objectsMoving = true),
         Case("close-up flower", listOf("Flower" to 0.9f, "Petal" to 0.8f), 0, 100, 250, stats(0.45f)),
         Case("group of four", listOf("Team" to 0.8f, "Smile" to 0.8f), 4, 300, 125, stats(0.45f)),
+        Case("person in a dim room, handheld", listOf("Room" to 0.8f), 1, 3200, 60, stats(0.15f, lo = 0.2f), shake = 0.05f),
         Case("tripod at night, sky", listOf("Sky" to 0.5f), 0, 3200, 4, stats(0.05f, lo = 0.6f), shake = 0.002f, tripod = true),
     )
 
@@ -44,7 +45,8 @@ class DirectorSweepTest {
     @Test fun everyWarningSaysWhatToDoInPlainWords() {
         val problems = mutableListOf<String>()
         var reports = 0
-        for (c in cases) for (lens in listOf(TestDevices.flagshipWide, front)) for (mode in listOf(CameraMode.AUTO_SCENE, CameraMode.PORTRAIT, CameraMode.FOOD)) {
+        for (c in cases) for (lens in listOf(TestDevices.flagshipWide, front)) for (zoom in if (lens === front) listOf(1f) else listOf(1f, 3f, 10f))
+        for (mode in listOf(CameraMode.AUTO_SCENE, CameraMode.PORTRAIT, CameraMode.FOOD)) {
             val d = SmartDirector({ PresetLibrary.all }, PresetEngine(dev, ModeCompatibility(dev, true)), stabilityFrames = 2)
             val faces = List(c.faces) { i -> FaceBox(0.42f + i * 0.12f - (c.faces - 1) * 0.06f, 0.3f, 0.52f + i * 0.12f - (c.faces - 1) * 0.06f, 0.42f) }
             val motion = MotionReadout(c.shake, c.tripod, 0f, if (c.name.contains("sky")) -60f else 0f)
@@ -53,12 +55,16 @@ class DirectorSweepTest {
                 val objs = if (c.objectsMoving) listOf(DetectedObject(listOf(SceneLabel("Person", 0.8f, "ML Kit object detection")),
                     0.2f + i * 0.08f, 0.3f, 0.4f + i * 0.08f, 0.7f, trackingId = 7)) else emptyList()
                 val o = SceneObservation(i * 500L, c.labels.map { SceneLabel(it.first, it.second, "ML Kit labeling") }, objs, faces, c.st,
-                    SensorReadout(iso = c.iso, exposureNs = 1_000_000_000L / c.shutterDen, apertureF = lens.apertures.first()), motion, lens)
+                    SensorReadout(iso = c.iso, exposureNs = 1_000_000_000L / c.shutterDen, apertureF = lens.apertures.first()), motion, lens, zoomRatio = zoom)
                 r = d.analyze(o, CaptureSettings(), ManualLocks(), mode)
             }
             reports++
+            if (c.faces in 1..2 && mode == CameraMode.AUTO_SCENE && r!!.subject.value !in setOf(SubjectType.PERSON, SubjectType.GROUP, SubjectType.FOOD, SubjectType.VEHICLE))
+                problems += "${c.name} / %.0fx: a clear face, but the scene is ${r.subject.value}".format(zoom)
             for (w in r!!.warnings) {
-                val where = "${c.name} / ${lens.facing.name.lowercase()} / ${mode.title}"
+                val where = "${c.name} / ${lens.facing.name.lowercase()} %.0fx / ${mode.title}".format(zoom)
+                // Past the 3x lens the crop is the problem: the first fix is the lens, not Night mode.
+                if (zoom > 3.5f && w.shake && w.action == QuickFix.NIGHT_MODE) problems += "$where: offers Night mode for shake at a crop zoom"
                 val m = w.message.lowercase()
                 jargon.firstOrNull { m.contains(it) }?.let { problems += "$where: jargon '$it' in \"${w.message}\"" }
                 if (w.severity == Severity.WARNING && w.action == null && remedyWords.none { m.contains(it) })
