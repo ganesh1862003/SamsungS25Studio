@@ -8,7 +8,7 @@ on:
     branches: [ claude/project-thread-xjlv7j ]
     paths:
       - .github/workflows/auto-scene-score.yml
-      - tools/auto-scene-score/manifest.csv
+      - tools/auto-scene-score/manifest*.csv
       - tools/auto-scene-score/*.sh
       - tools/auto-scene-score/fetch.py
       - app/src/androidTest/kotlin/com/s25studio/camera/SceneScoreRecorder.kt
@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [ 0, 1, 2, 3, 4, 5, 6, 7 ]
+        shard: [ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 ]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -58,7 +58,7 @@ jobs:
       - name: Download this shard's photos (never committed)
         run: |
           python3 -m pip install --quiet --break-system-packages pillow numpy
-          python3 tools/auto-scene-score/fetch.py tools/auto-scene-score/manifest.csv "$RUNNER_TEMP/photos" ${{ matrix.shard }} 8
+          python3 tools/auto-scene-score/fetch.py tools/auto-scene-score/manifest-2.csv "$RUNNER_TEMP/photos" ${{ matrix.shard }} 12
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -97,9 +97,9 @@ jobs:
           path: /tmp/recordings
       - name: Commit the recordings
         run: |
-          cat /tmp/recordings/*/*.jsonl | sort | gzip -n9 > tools/auto-scene-score/observations.jsonl.gz
-          zcat tools/auto-scene-score/observations.jsonl.gz | wc -l
-          git add tools/auto-scene-score/observations.jsonl.gz
+          cat /tmp/recordings/*/*.jsonl | sort | gzip -n9 > tools/auto-scene-score/observations-2.jsonl.gz
+          zcat tools/auto-scene-score/observations-2.jsonl.gz | wc -l
+          git add tools/auto-scene-score/observations-2.jsonl.gz
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Auto Scene score: new recordings"
           git pull --rebase origin "$GITHUB_REF_NAME"
