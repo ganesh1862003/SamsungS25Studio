@@ -101,7 +101,7 @@ object PhotoCoach {
 
     /** Measurements the model can't make reliably itself, in plain words. */
     fun facts(stats: FrameStats, summary: String): List<String> = buildList {
-        val line = summary.lineSequence().firstOrNull()?.trim().orEmpty()
+        val line = summary.lineSequence().firstOrNull()?.removePrefix("Camera used: ")?.trim().orEmpty()
         if (line.isNotEmpty() && line != "Imported") add("Camera settings: ${line.take(120)}")
         add("Average brightness: ${(stats.meanLuma * 100).roundToInt()} out of 100")
         add("Pure white with no detail: ${percent(stats.highlightClipFraction)} of the photo")

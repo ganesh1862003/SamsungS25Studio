@@ -164,6 +164,7 @@ class FeatureFlowTest(private val fontScale: Float) {
         override fun download() = kotlinx.coroutines.flow.flow { emit(120_000_000L); state = AiStatus.Ready }
         override suspend fun modelName(): String? = "nano-test"
         override suspend fun warmUp() = Unit
+        override fun close() = Unit
         override suspend fun ask(prompt: String, photo: android.graphics.Bitmap): String { this.prompt = prompt; return answer() }
     }
 
@@ -194,14 +195,20 @@ class FeatureFlowTest(private val fontScale: Float) {
     }
 
     @Test fun coachTurnsPlainWordsIntoOneUndoableEdit() {
-        val ai = FakeAi { "EDIT: warmth | sky | +30\nEDIT: contrast | whole | +10" }
+        val ai = FakeAi { "EDIT: warmth | whole | +30\nEDIT: contrast | whole | +10" }
         val vm = openPhoto(ai)
         val before = vm.ui.value.recipe
-        vm.askForEdit("make the sky warmer")
+        vm.askForEdit("make it warmer")
         pump("edit") { vm.ui.value.recipe != before }
-        assertTrue(ai.prompt.endsWith("make the sky warmer"))
-        assertEquals(12f, ApplyTarget.gradeOf(vm.ui.value.recipe, ApplyTarget.SKY).temperature, 1e-3f)
+        assertTrue(ai.prompt.endsWith("make it warmer"))
+        assertEquals(12f, vm.ui.value.recipe.grade.temperature, 1e-3f)
+        pump("idle") { vm.ui.value.coach.busy == null }
         vm.undo()
+        assertEquals(before, vm.ui.value.recipe)
+        // The test photo has no sky: say so instead of claiming an edit that does nothing.
+        ai.answer = { "EDIT: warmth | sky | +30" }
+        vm.askForEdit("make the sky warmer")
+        pump("no sky") { vm.ui.value.coach.busy == null && vm.ui.value.coach.error?.contains("No sky") == true }
         assertEquals(before, vm.ui.value.recipe)
         // Refusals, nonsense and failures change nothing and say why.
         for ((reply, shown) in listOf<Pair<() -> String, String>>({ "NO: I can't remove people." } to "remove people", { "Sure!" } to "other words",

@@ -8,8 +8,11 @@ import com.google.mlkit.genai.common.GenAiException
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
 import com.google.mlkit.genai.prompt.ImagePart
+import com.google.mlkit.genai.prompt.ModelReleaseStage
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
+import com.google.mlkit.genai.prompt.generationConfig
+import com.google.mlkit.genai.prompt.modelConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +41,8 @@ interface PhotoAi {
     suspend fun warmUp()
     /** Fails with [PhotoAiException]. */
     suspend fun ask(prompt: String, photo: Bitmap): String
+    /** Frees the model. The next call opens it again. */
+    fun close()
 }
 
 /**
@@ -46,10 +51,18 @@ interface PhotoAi {
  */
 class NanoPhotoAi : PhotoAi {
     private var client: GenerativeModel? = null
+    private var preview = false
     private fun model(): GenerativeModel = client ?: Generation.getClient().also { client = it }
 
     override suspend fun status(): AiStatus = try {
-        when (model().checkStatus()) {
+        var s = model().checkStatus()
+        // Some phones get their Gemini Nano as a preview release first: use that if there is no stable one.
+        if (s == FeatureStatus.UNAVAILABLE && !preview) {
+            val p = Generation.getClient(generationConfig { modelConfig = modelConfig { releaseStage = ModelReleaseStage.PREVIEW } })
+            val ps = try { p.checkStatus() } catch (e: CancellationException) { throw e } catch (e: Throwable) { FeatureStatus.UNAVAILABLE }
+            if (ps != FeatureStatus.UNAVAILABLE) { close(); client = p; preview = true; s = ps } else p.close()
+        }
+        when (s) {
             FeatureStatus.AVAILABLE -> AiStatus.Ready
             FeatureStatus.DOWNLOADABLE -> AiStatus.NeedsDownload
             FeatureStatus.DOWNLOADING -> AiStatus.Downloading
@@ -95,6 +108,8 @@ class NanoPhotoAi : PhotoAi {
         throw PhotoAiException(explain(e), e)
     }
 
+    override fun close() { runCatching { client?.close() }; client = null; preview = false }
+
     private fun explain(e: Throwable): String {
         val code = (e as? GenAiException)?.errorCode
         return when (code) {
@@ -106,6 +121,9 @@ class NanoPhotoAi : PhotoAi {
             GenAiException.ErrorCode.AICORE_INCOMPATIBLE -> "Android's AI service (AICore) is missing or too old. Update “Android AICore” in the Play Store."
             GenAiException.ErrorCode.REQUEST_PROCESSING_ERROR, GenAiException.ErrorCode.RESPONSE_PROCESSING_ERROR,
             GenAiException.ErrorCode.RESPONSE_GENERATION_ERROR -> "The model's safety filter declined this photo or request."
+            // Listed in Google's setup guide by number only.
+            606 -> "Android is still setting up Gemini Nano. Stay on Wi-Fi, restart the phone, and try again later; it can take a few hours."
+            601 -> "Android's AI service (AICore) didn't respond. Update “Android AICore” in the Play Store and restart the phone."
             // The code makes a report from the phone useful.
             else -> "The model didn't work" + (code?.let { " (error $it)" } ?: " (${e.javaClass.simpleName})") + ". Try again."
         }

@@ -538,7 +538,7 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
     /** Erase tool brush radius (fraction of the photo's short side), chosen in the Erase panel. */
     @Volatile var eraseRadius: Float = 0.03f
 
-    fun segmentSubject() {
+    fun segmentSubject(quiet: Boolean = false) {
         // Once per photo: a photo without a person must not re-run the model on every slider move.
         if (subjectMask != null || _ui.value.segmenting || segmentTried) return
         segmentTried = true
@@ -547,7 +547,7 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
         viewModelScope.launch {
             subjectMask = segmenter.segment(bmp)
             _ui.update { it.copy(segmenting = false, subjectMaskReady = subjectMask != null,
-                message = if (subjectMask == null) "No person found. Subject masks currently detect people only." else null) }
+                message = if (subjectMask == null && !quiet) "No person found. Subject masks currently detect people only." else it.message) }
             render()
         }
     }
@@ -606,14 +606,14 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
                 null
             } catch (e: PhotoAiException) { e.message }
             val st = ai.status()
+            val name = if (st == AiStatus.Ready) ai.modelName() else null
             // Still "downloading" after a failure would leave the panel waiting for nothing.
-            coach { it.copy(status = if (failed != null && st == AiStatus.Downloading) AiStatus.NeedsDownload else st, error = failed,
-                model = if (st == AiStatus.Ready) ai.modelName() else null) }
+            coach { it.copy(status = if (failed != null && st == AiStatus.Downloading) AiStatus.NeedsDownload else st, error = failed, model = name) }
         }
     }
 
     /** Runs one question about the photo as it looks now; a new question or photo replaces it. */
-    private fun askModel(what: String, prompt: (com.s25studio.core.model.FrameStats) -> String, onAnswer: (String, com.s25studio.core.model.FrameStats) -> Unit) {
+    private fun askModel(what: String, prompt: (com.s25studio.core.model.FrameStats) -> String, onAnswer: suspend (String, com.s25studio.core.model.FrameStats) -> Unit) {
         val s = _ui.value
         val bmp = s.preview ?: s.original ?: return
         if (s.coach.busy != null) return
@@ -626,8 +626,9 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
                     b to com.s25studio.engine.imaging.FrameStatistics().analyzeArgb(BitmapIO.toArgb(b))
                 }
                 val answer = ai.ask(prompt(stats), small)
-                coach { it.copy(busy = null, seconds = (System.nanoTime() - t0) / 1e9f) }
+                coach { it.copy(seconds = (System.nanoTime() - t0) / 1e9f) }
                 onAnswer(answer, stats)
+                coach { it.copy(busy = null) }
             } catch (e: PhotoAiException) {
                 coach { it.copy(busy = null, error = e.message) }
             }
@@ -636,7 +637,8 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
 
     fun coachPhoto() = askModel("Looking at your photo…",
         { PhotoCoach.coachPrompt(PhotoCoach.facts(it, _ui.value.photo?.summary.orEmpty())) }) { answer, stats ->
-        val a = PhotoCoach.parseAdvice(answer, stats)
+        // Only offer edits that can do something here: no sky edits without a sky, no subject edits without a person.
+        val a = PhotoCoach.parseAdvice(answer, stats).let { x -> x.copy(edits = x.edits.filter { hasArea(it.area) }) }
         coach { if (a.isEmpty) it.copy(error = "The model gave no usable advice for this photo. Try again.") else it.copy(advice = a, appliedFrom = emptyMap()) }
     }
 
@@ -655,15 +657,26 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
             val r = PhotoCoach.parseEdits(answer)
             if (r.edits.isEmpty()) coach { it.copy(error = r.refusal?.let { why -> "Not possible with these tools: $why" } ?: "I couldn't turn that into an edit. Try other words, such as “brighter” or “warmer sky”.") }
             else {
-                applyCoachEdits(r.edits)
-                _ui.update { it.copy(message = "Applied " + r.edits.joinToString(", ") { e -> e.label } + ". Undo takes it back.") }
+                val (usable, missing) = r.edits.partition { hasArea(it.area) }
+                if (usable.isNotEmpty()) {
+                    applyCoachEdits(usable)
+                    _ui.update { it.copy(message = "Applied " + usable.joinToString(", ") { e -> e.label } + ". Undo takes it back.") }
+                }
+                if (missing.isNotEmpty()) coach { it.copy(error = (if (missing.any { e -> e.area == com.s25studio.engine.imaging.ApplyTarget.SKY }) "No sky was found in this photo"
+                    else "No person was found in this photo") + ", so this was not applied: " + missing.joinToString(", ") { e -> e.label } + ".") }
             }
         }
     }
 
     private fun applyCoachEdits(edits: List<CoachEdit>) {
-        if (edits.any { it.area.needsPersonMask }) segmentSubject()
         edit { r -> edits.fold(r) { x, e -> e.applyTo(x) } }
+    }
+
+    /** Waits for the person or sky model, and says whether [t] exists in this photo. */
+    private suspend fun hasArea(t: com.s25studio.engine.imaging.ApplyTarget): Boolean = when {
+        t.needsPersonMask -> { segmentSubject(quiet = true); _ui.first { !it.segmenting }; subjectMask != null }
+        t == com.s25studio.engine.imaging.ApplyTarget.SKY -> { runSky(); _ui.first { it.sky == ModelState.READY || it.sky == ModelState.NOT_FOUND }.sky == ModelState.READY }
+        else -> true
     }
 
     private fun render() {
@@ -699,7 +712,7 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
         r.onSuccess { onDone(it.uri) }
     }
 
-    override fun onCleared() { runCatching { segmenter.close() } }
+    override fun onCleared() { runCatching { segmenter.close() }; ai.close() }
 
     companion object {
         const val PROXY_DIM = 1600

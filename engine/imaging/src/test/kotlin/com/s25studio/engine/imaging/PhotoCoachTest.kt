@@ -91,7 +91,7 @@ class PhotoCoachTest {
     }
 
     @Test fun factsUseTheCaptureLineOnly() {
-        val f = PhotoCoach.facts(stats(hi = 0.004f), "ISO 100 · 1/120 s · Wide\nLow light: merged")
+        val f = PhotoCoach.facts(stats(hi = 0.004f), "Camera used: ISO 100 · 1/120 s · Wide\nLow light: merged")
         assertTrue("Camera settings: ISO 100 · 1/120 s · Wide" in f)
         assertTrue(f.any { "under 1%" in it })
         assertTrue(PhotoCoach.facts(stats(), "Imported").none { "Camera" in it })
