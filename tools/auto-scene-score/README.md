@@ -25,11 +25,7 @@ Limits: the light level is an estimate, the emulator is not an S25, motion is no
 score, and don't tune against them. `learn.py choose` compares settings by cross-validation inside the learning photos.
 The hand-written rules stay as one more voice, and their vehicle and indoor discounts still apply.
 
-| Held-out photos | right | unclear | wrong |
-|---|---|---|---|
-| 323 photos, rules only (a5d72b0) | 67.5% | 24.1% | 8.4% |
-| 323 photos, learned weights | 86.1% | 8.0% | 5.9% |
-| 120 dim versions, rules only | 56.7% | 36.7% | 6.7% |
-| 120 dim versions, learned weights | 83.3% | 10.8% | 5.8% |
+**The first learned table is not good enough to ship.** It never learned eight scenes, and the score accepted broad names
+(Animal for a cat). When the exact scene is required it gets 64.4% of the 323 held-out photos right, the rules 62.8%.
 
 After changing `subjectKeywords` or `features()`, run `learn.py write` again.
