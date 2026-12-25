@@ -14,10 +14,11 @@ def outcome(accept, shown):
 
 def main():
     rows = list(csv.DictReader(open(sys.argv[1])))
-    for shift in ("0.0", "-2.0", "2.0"):
-        c = collections.Counter(outcome(truth[r["id"]]["accept"].split("|"), r["shown"]) for r in rows if r["ev_shift"] == shift)
+    for shift, dim in (("0.0", False), ("-2.0", False), ("2.0", False), ("0.0", True)):
+        c = collections.Counter(outcome(truth[r["id"]]["accept"].split("|"), r["shown"]) for r in rows if r["ev_shift"] == shift and r["id"].endswith("-dim") == dim)
+        if not c: continue
         n = sum(c.values())
-        print(f"light {float(shift):+.0f} EV: {n} photos, " + ", ".join(f"{k} {c[k]} ({100 * c[k] / n:.1f}%)" for k in ("right", "unclear", "wrong")))
+        print(f"{'simulated dim close-ups' if dim else 'photos'}, light {float(shift):+.0f} EV: {n} photos, " + ", ".join(f"{k} {c[k]} ({100 * c[k] / n:.1f}%)" for k in ("right", "unclear", "wrong")))
     sets = collections.defaultdict(collections.Counter); as_what = collections.defaultdict(collections.Counter)
     out = []
     for r in rows:

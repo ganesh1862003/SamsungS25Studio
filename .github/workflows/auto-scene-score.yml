@@ -57,7 +57,7 @@ jobs:
           path: app/build/outputs/apk
       - name: Download this shard's photos (never committed)
         run: |
-          python3 -m pip install --quiet --break-system-packages pillow
+          python3 -m pip install --quiet --break-system-packages pillow numpy
           python3 tools/auto-scene-score/fetch.py tools/auto-scene-score/manifest.csv "$RUNNER_TEMP/photos" ${{ matrix.shard }} 8
       - name: Enable KVM
         run: |
