@@ -34,9 +34,9 @@ class RealS25PhotosTest {
     @Test fun sunriseThroughAWindow() = assertEquals(SubjectType.SKY,
         subject("Sky 93%, Sunset 69%, Wing 62%", 76, 1 / 895.0, 1.8f, 0.35f))
 
-    // Two people at a table of food: either name is true of the photo.
-    @Test fun restaurantTableWithTwoPeople() = assertTrue(setOf(SubjectType.FOOD, SubjectType.PERSON).contains(
-        subject("Fun 76%, Fast food 69%, Tableware 67%, Food 65%, Meal 59%, Metal 59%, Monochrome 57%, restaurant 23%", 7227, 1 / 25.0, 1.8f, 0.3f, faces = 2)))
+    // Two people eating at a table: the people are the subject, not the plate in front of them.
+    @Test fun restaurantTableWithTwoPeople() = assertEquals(SubjectType.PERSON,
+        subject("Fun 76%, Fast food 69%, Tableware 67%, Food 65%, Meal 59%, Metal 59%, Monochrome 57%, restaurant 23%", 7227, 1 / 25.0, 1.8f, 0.3f, faces = 2))
 
     @Test fun dimRestaurantIsNotAVehicle() = assertNotEquals(SubjectType.VEHICLE,
         subject("Vehicle 80%, Chair 68%, Car 63%, Monochrome 61%, Musical instrument 57%, Wheel 56%", 3156, 1 / 25.0, 1.8f, 0.3f))
