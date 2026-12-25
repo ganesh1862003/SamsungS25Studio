@@ -615,7 +615,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val lighting = _ui.value.report?.lighting?.value ?: LightingProfile.OVERCAST
         val env = _ui.value.report?.environment?.value ?: com.s25studio.core.model.EnvironmentProfile.UNKNOWN
         val ev = sceneEvNow()
-        val r = g.presetEngine.resolve(p, Conditions(lighting, env, ev, onTripod = motion.value.onTripod, shakeRadS = motion.value.angularVelocity))
+        val r = g.presetEngine.resolve(p, Conditions(lighting, env, ev, onTripod = motion.value.onTripod, shakeRadS = motion.value.angularVelocity, facing = _ui.value.facing))
         val (merged, skipped) = director.applyLocks(r.capture, _ui.value.settings, _ui.value.locks)
         val notes = r.notes + if (skipped.isNotEmpty()) listOf("Kept your locked settings: ${skipped.joinToString()}") else emptyList()
         _ui.update { it.copy(settings = merged, preset = p, presetNotes = notes, mode = r.mode, message = "Preset: ${p.name}", calibration = null) }
@@ -691,7 +691,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         if (blurPx <= com.s25studio.engine.preset.PresetEngine.MAX_SHAKE_BLUR_PX * 1.3) return null
         val ev = metered ?: sceneEvNow() ?: return null
         lastShakeTuneMs = now
-        return LiveCalibrator.Decision(ev, ui.report?.lighting?.value, "Phone is moving (~${blurPx.toInt()} px blur at ${ShutterFormat.format(t)})")
+        return LiveCalibrator.Decision(ev, ui.report?.lighting?.value, "Phone is moving")
     }
 
     /**
@@ -703,7 +703,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val ui = _ui.value
         val env = ui.report?.environment?.value ?: com.s25studio.core.model.EnvironmentProfile.UNKNOWN
         val lighting = d.lighting ?: ui.report?.lighting?.value ?: LightingProfile.OVERCAST
-        val r = g.presetEngine.resolve(p, Conditions(lighting, env, d.sceneEv100, onTripod = motion.value.onTripod, shakeRadS = motion.value.angularVelocity))
+        val r = g.presetEngine.resolve(p, Conditions(lighting, env, d.sceneEv100, onTripod = motion.value.onTripod, shakeRadS = motion.value.angularVelocity, facing = ui.facing))
         val cur = ui.settings
         val tuned = cur.copy(
             iso = r.capture.iso, shutterNs = r.capture.shutterNs, exposureCompensationEv = r.capture.exposureCompensationEv,
@@ -717,7 +717,11 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             if (merged.metering != cur.metering) add("metering")
             if (merged.focus != cur.focus) add("focus")
         }.joinToString()
-        val note = "${d.reason}: re-tuned $what" + if (skipped.isNotEmpty()) " (kept locked: ${skipped.joinToString()})" else ""
+        val note = when (d.reason) {
+            "Phone is moving" -> "Phone is moving: faster shutter set so the photo stays sharp"
+            "Phone held still" -> "Phone held still: back to the normal shutter"
+            else -> "${d.reason}: adjusted $what"
+        } + if (skipped.isNotEmpty()) " (kept your locked ${skipped.joinToString()})" else ""
         _ui.update { it.copy(settings = merged, calibration = note, presetNotes = listOf("Live calibration: $note") + r.notes) }
         scheduleApply()
     }
@@ -937,6 +941,9 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER) return null
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
         if (onScreen(ui) || handheldNightPlan(ui, lens) != null) return null
+        // The view itself is changing (a moving car, people walking past): the merge would fall back to
+        // the normal frame wherever things moved, so it would cost a second and gain nothing.
+        if ((lastStats?.frameDifference ?: 0f) > 0.06f || (motion.value?.angularVelocity ?: 0f) > 0.35f) return null
         val clip = lastStats?.highlightClipFraction ?: return null
         return clip.takeIf { it > 0.08f }
     }

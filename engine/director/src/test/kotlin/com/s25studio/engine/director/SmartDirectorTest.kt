@@ -81,7 +81,7 @@ class SmartDirectorTest {
             motion = MotionReadout(0.2f, false, 0f, 0f)), CaptureSettings(), ManualLocks())
         assertEquals(LightingProfile.NIGHT, r.lighting.value)
         assertTrue(r.warnings.any { it.message.contains("noise", ignoreCase = true) })
-        assertTrue(r.warnings.any { it.message.contains("shake", ignoreCase = true) })
+        assertTrue(r.warnings.any { it.shake })
     }
 
     @Test fun hysteresisPreventsFlicker() {
@@ -292,7 +292,7 @@ class SmartDirectorTest {
         val d = director()
         var r: DirectorReport? = null
         repeat(4) { r = d.analyze(obs(listOf("Person" to 0.8f), dim, motion = MotionReadout(0.3f, false, 0f, 0f), ts = it * 100L), CaptureSettings(), ManualLocks()) }
-        val w = r!!.warnings.first { it.message.startsWith("Camera shake") }
+        val w = r!!.warnings.first { it.shake && it.severity == Severity.WARNING }
         assertEquals(QuickFix.NIGHT_MODE, w.action)
     }
 

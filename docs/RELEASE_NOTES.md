@@ -11,6 +11,15 @@ After three restaurant scenes by a bright window (people eating came out "Food",
 - The glare tip no longer fires for a large bright window in the picture, only for a light just outside the frame. Tips can use up to three lines.
 - The EV readout no longer shows the darker HDR frames' value just after a shot (it showed 8.8 at about 7.4).
 
+After front-camera photos in a moving car (windows white; Classic Portrait came out dark and asked for 3x), and a full sweep of every mode and preset:
+
+- Presets on the front camera now use the front lens at 1x, with its own aperture (f/2.2). Classic Portrait had asked for a 3x crop and solved exposure for the back lens's f/1.8.
+- Presets that set ISO and shutter themselves no longer meter on a bright window or sky. When more than 5% of the view is washed out, they meter on the middle tone of the picture, so the person in front isn't darkened. That was most of the dark portrait in the car.
+- Auto HDR keeps the faster face shutter (1/125 s) for its normal frame, and it is skipped when the view itself is changing (a moving car, people walking past), where the merge can't help.
+- HDR merge: something moving in a bright window (a car outside) no longer leaves a ghost. A simulated backlit room test found this.
+- Warnings now say what to do in plain words, or come with a button: "The phone is moving enough to blur this photo: hold it steady", "Your subject is moving and may blur: Sports mode freezes it" (with a Sports mode button), "Phone is moving: faster shutter set so the photo stays sharp". "EXP set by preset" is shortened, so the readout fits on one line.
+- New permanent tests run every preset on both cameras through 9 situations (1,080 combinations: sun, window behind, indoors, dim room, night street, moving car, walking, tripod), the scene director through 12 situations on both cameras, and a simulated backlit room through the HDR merge.
+
 # S25 Camera Studio 0.9.0-preview.35
 
 After a photo and screenshot in a cinema (an advert on the big screen came out "Person", and the card offered Night mode):

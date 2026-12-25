@@ -27,6 +27,8 @@ data class Conditions(
     val onTripod: Boolean = false,
     /** Phone rotation rate from the gyroscope (rad/s), e.g. hand shake or a moving vehicle. */
     val shakeRadS: Float = 0f,
+    /** Which camera is in use. The front camera has one lens: presets use it at 1x, with its own aperture. */
+    val facing: com.s25studio.core.model.LensFacing = com.s25studio.core.model.LensFacing.BACK,
 )
 
 data class LensChoice(
@@ -85,12 +87,16 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
         val unmet = preset.requirements.filterNot { compatibility.has(it) }.toSet()
         unmet.forEach { notes += "Device lacks ${it.label}; preset runs with a fallback." }
 
-        var lensChoice = chooseLens(preset.lens)
+        // The front camera has its own lens and no zoom steps (S25 front camera, Classic Portrait: the
+        // preset asked for 3x, the screen showed a 3x crop, and exposure was solved for the back lens's f/1.8).
+        val front = if (cond.facing == com.s25studio.core.model.LensFacing.FRONT) device.lenses.firstOrNull { it.facing == com.s25studio.core.model.LensFacing.FRONT } else null
+        var lensChoice = if (front != null) LensChoice(front, 1f, front.equivalentFocalLength35mm, true,
+            "Front camera: its own ${front.equivalentFocalLength35mm.toInt()}mm-equivalent lens at 1x.") else chooseLens(preset.lens)
         // In low light a digital crop throws away light and detail (seen on the S25: a food preset at
         // 2x, ISO 3753, soft and grey next to Samsung Camera's 1x shot). Fall back to the lens's native
         // framing; the photographer can still zoom by hand.
         val dim = (cond.sceneEv100 ?: 10.0) < LOW_LIGHT_EV
-        if (dim && lensChoice != null && !lensChoice.optical) {
+        if (dim && front == null && lensChoice != null && !lensChoice.optical) {
             val native = lensChoice.lens.equivalentFocalLength35mm
             val baseEq = lensChoice.targetEquivMm / lensChoice.zoomRatio.coerceAtLeast(0.01f)
             if (native > 0f && baseEq > 0f) {

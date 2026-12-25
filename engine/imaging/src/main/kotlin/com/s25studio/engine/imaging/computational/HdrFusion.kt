@@ -113,7 +113,12 @@ object HdrFusion {
             val thr = Math.pow(2.0, stops.toDouble()).toFloat()
             for (i in m.data.indices) {
                 val a = ref.data[i]; val b = f.data[i] * gain
-                if (!valid(a) || !valid(f.data[i])) continue
+                if (!valid(f.data[i])) continue
+                // Where the reference is blown out (a bright window), a frame that shows something clearly
+                // darker there saw something that moved (a car passing outside), not window detail: found by
+                // the simulated backlit-room test, where it left a ghost of the car.
+                if (a >= 0.9f) { if (b < 0.9f / thr) m.data[i] = 1f; continue }
+                if (a <= 0.003f) { if (b > 0.003f * thr * 4f) m.data[i] = 1f; continue }
                 val ratio = (maxOf(a, b) + 0.004f) / (minOf(a, b) + 0.004f)
                 m.data[i] = ((ratio - 1f) / (thr - 1f) - 0.5f).coerceIn(0f, 1f) * 2f
             }

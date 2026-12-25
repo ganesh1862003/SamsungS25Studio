@@ -103,8 +103,11 @@ class CapturePipeline(
             } else if (autoHdrClip != null && lens.supportsManualSensor) {
                 // A bright window or sky behind the subject: the normal frame plus two darker ones (same ISO,
                 // shorter shutters, so nothing gets more blur than the normal frame), fused, with deghosting.
+                // With people in view, the normal frame uses the faster face shutter too (and the darker
+                // frames are shorter still), so faces are as sharp as without the merge.
                 bracket(s.copy(bracketEvs = listOf(-2f, -1f, 0f)), lens,
-                    meta.copy(summary = meta.summary + "\nProcessing: auto HDR, ${(autoHdrClip * 100).toInt()}% of the view was washed out to white"), progress, fuse = true, faces = faces)
+                    meta.copy(summary = meta.summary + "\nProcessing: auto HDR, ${(autoHdrClip * 100).toInt()}% of the view was washed out to white" +
+                        (people?.let { "; ${it.note}" } ?: "")), progress, fuse = true, faces = faces, base = people?.let { it.iso to it.shutterNs })
                     .let { it.copy(message = "Bright background: merged 3 exposures to keep it") }
             } else if (people != null) {
                 // One frame at a faster shutter and higher ISO, then back to auto.
@@ -167,11 +170,12 @@ class CapturePipeline(
     }
 
     private suspend fun bracket(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, fuse: Boolean,
-                                faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList()): CaptureOutcome {
+                                faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList(),
+                                base: Pair<Int, Long>? = null): CaptureOutcome {
         val evs = s.bracketEvs.ifEmpty { listOf(-2f, 0f, 2f) }
         val readout = camera.state.value.readout
-        val baseIso = s.iso ?: readout.iso
-        val baseT = s.shutterNs ?: readout.exposureNs
+        val baseIso = base?.first ?: s.iso ?: readout.iso
+        val baseT = base?.second ?: s.shutterNs ?: readout.exposureNs
         val manual = lens.supportsManualSensor && baseIso != null && baseT != null
         val frames = mutableListOf<Pair<String, ByteArray>>()
         try {

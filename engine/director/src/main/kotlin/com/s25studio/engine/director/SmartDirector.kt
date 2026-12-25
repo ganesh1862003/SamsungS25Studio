@@ -36,7 +36,9 @@ data class Recommendation(
 enum class QuickFix(val label: String) { NIGHT_MODE("Night mode"), ZOOM_1X("Use 1x"), MATCH_LIGHT("Match light"), EXPOSE_MOON("Expose moon"),
     ZOOM_2X("Use 2x"), ZOOM_3X("Use 3x"), HDR_MODE("HDR"), EV_UP("+0.7 EV"), EV_DOWN("-0.7 EV"),
     /** Switch to the tip's [ExpertTip.mode]. */
-    SWITCH_MODE("Switch mode") }
+    SWITCH_MODE("Switch mode"),
+    /** Sports mode: a fast shutter and a burst for a moving subject. */
+    SPORTS_MODE("Sports mode") }
 
 data class Warning(val severity: Severity, val message: String, val fix: String?, val action: QuickFix? = null, val shake: Boolean = false)
 
@@ -179,7 +181,7 @@ class SmartDirector(
                 else Warning(Severity.WARNING, "$pct% of the picture is washed out to white.",
                     "Tap to lower exposure by 0.7 EV and keep detail in the bright parts.", QuickFix.EV_DOWN)
             }
-            else if (st.highlightClipFraction > 0.01f) warnings += Warning(Severity.ADVICE, "Small highlight areas are clipping.", "Try -0.3 EV or enable zebra to see them.")
+            else if (st.highlightClipFraction > 0.01f) warnings += Warning(Severity.ADVICE, "Small bright areas are washed out.", "Try -0.3 EV, or turn on zebra stripes to see them.")
             if (st.shadowClipFraction > 0.15f && st.highlightClipFraction < 0.01f) warnings += Warning(Severity.ADVICE,
                 "Shadows are crushed (%.0f%% pure black).".format(st.shadowClipFraction * 100), "Raise exposure +0.3 to +0.7 EV.")
             if (st.noiseSigma > 0.025f || (obs.sensor.iso ?: 0) >= 3200) warnings += Warning(Severity.ADVICE,
@@ -227,14 +229,18 @@ class SmartDirector(
             // at a higher ISO (S25 front camera, bright food court: ISO 47 at 1/33 s was offered Night mode).
             // A screen is a moving picture: merging frames would smear it.
             val dark = ev != null && ev < 5.0 && subject.value != SubjectType.SCREEN
-            if (blurPx > 3.0) warnings += Warning(Severity.WARNING, "Camera shake will blur this shot (~${blurPx.toInt()} px at ${ShutterFormat.format(exposureNs)}).",
-                if (dark) "Switch to Night mode (it stacks short frames), or put the phone on a tripod for Long Exposure."
-                else "Hold steady, or raise ISO for a faster shutter (1/125 s).",
+            // The card shows only the message, so the remedy is in it, in plain words.
+            if (blurPx > 3.0) warnings += Warning(Severity.WARNING,
+                if (dark && obs.motion?.onTripod != true) "The phone is moving too much for this light: tap Night mode for a sharp photo."
+                else "The phone is moving enough to blur this photo: hold it steady, or brace your arms.",
+                "At ${ShutterFormat.format(exposureNs)} the shake would smear the picture by about ${blurPx.toInt()} pixels. " +
+                    if (dark) "Night mode takes several short frames and merges them." else "A faster shutter (1/125 s) at a higher ISO also helps.",
                 QuickFix.NIGHT_MODE.takeIf { dark && obs.motion?.onTripod != true }, shake = true)
-            else if (blurPx > 1.5) warnings += Warning(Severity.ADVICE, "Slight shake risk at ${ShutterFormat.format(exposureNs)}.", "Exhale and press gently, or use the 2 s timer.", shake = true)
+            else if (blurPx > 1.5) warnings += Warning(Severity.ADVICE, "A little shake could soften this photo: hold steady as you press.", "Exhale and press gently, or use the 2 s timer.", shake = true)
         }
         if (subjectSpeed > 0.15f && exposureNs != null && exposureNs > 4_000_000L) warnings += Warning(Severity.WARNING,
-            "Subject is moving; ${ShutterFormat.format(exposureNs)} may blur it.", "Use Sports mode or a shutter of 1/500 s or faster.")
+            "Your subject is moving and may blur: Sports mode freezes it.", "At ${ShutterFormat.format(exposureNs)} the subject moves during the shot; Sports mode uses 1/500 s or faster and a burst.",
+            QuickFix.SPORTS_MODE)
         if (sceneMotion > 0.08f && subjectSpeed == 0f) warnings += Warning(Severity.INFO, "The scene is changing quickly.", "Burst mode improves the odds of a sharp frame.")
 
         // ---- Composition ----

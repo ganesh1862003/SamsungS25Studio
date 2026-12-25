@@ -31,6 +31,16 @@ class LiveCalibratorTest {
         assertTrue(atGrey - dark >= 1.5)
     }
 
+    @Test fun aBrightWindowBehindSomeoneDoesNotDarkenThem() {
+        // Front camera in a car: 18% of the view is white window, the person and the car interior sit at
+        // mid-grey (median 0.46). The average says "1 stop too bright"; following it darkened the face.
+        val window = stats(0.6f, hi = 0.18f).copy(p50 = 0.4613f)
+        val off = LiveCalibrator.brightnessOffsetEv(window)
+        assertEquals(0.0, off, 0.15)
+        // A whole bright scene (snow, a white wall) still reads bright.
+        assertTrue(LiveCalibrator.brightnessOffsetEv(stats(0.85f, hi = 0.25f).copy(p50 = 0.8f)) >= 1.5)
+    }
+
     @Test fun compensationIsUndoneUnderAe() {
         val plain = LiveCalibrator.meter(readout, 1.8f, null, false)!!
         val biased = LiveCalibrator.meter(readout, 1.8f, null, false, evCompensation = 1f)!!

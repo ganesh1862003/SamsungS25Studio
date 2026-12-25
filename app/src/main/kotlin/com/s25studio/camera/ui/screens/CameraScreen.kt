@@ -207,7 +207,7 @@ fun CameraScreen(
                         wb, "Z" to "%.1fx".format(cam.zoomRatio),
                         // Fixed ISO and shutter: chosen by you (Pro Manual or locks), or by the preset, for example
                         // a faster shutter while the phone is moving. Saying which avoids "MANUAL" in HDR or Auto.
-                        if (cam.manualActive) (if (ui.mode == CameraMode.PRO_MANUAL || ui.locks.iso || ui.locks.shutter) "MANUAL" to "" else "EXP" to "set by preset") else null,
+                        if (cam.manualActive) (if (ui.mode == CameraMode.PRO_MANUAL || ui.locks.iso || ui.locks.shutter) "MANUAL" to "" else "EXP" to "preset") else null,
                         ui.meteredEv?.let { "EV" to "%.1f".format(it) },
                     ))
                 }
@@ -268,6 +268,7 @@ fun CameraScreen(
                     com.s25studio.engine.director.QuickFix.MATCH_LIGHT, com.s25studio.engine.director.QuickFix.EXPOSE_MOON,
                     com.s25studio.engine.director.QuickFix.EV_UP, com.s25studio.engine.director.QuickFix.EV_DOWN -> true
                     com.s25studio.engine.director.QuickFix.SWITCH_MODE -> m != null && m != ui.mode && ui.availability[m]?.available == true
+                    com.s25studio.engine.director.QuickFix.SPORTS_MODE -> ui.mode != CameraMode.SPORTS && ui.availability[CameraMode.SPORTS]?.available == true
                 }
                 // A tip whose one-tap fix can't run here (that mode is unavailable, already at 3x) is skipped,
                 // unless it is advice without a button.
@@ -306,6 +307,7 @@ fun CameraScreen(
                                 com.s25studio.engine.director.QuickFix.EV_UP -> vm.nudgeEv(0.7f)
                                 com.s25studio.engine.director.QuickFix.EV_DOWN -> vm.nudgeEv(-0.7f)
                                 com.s25studio.engine.director.QuickFix.SWITCH_MODE -> tip?.mode?.let { vm.setMode(it, owner, previewView.surfaceProvider) }
+                                com.s25studio.engine.director.QuickFix.SPORTS_MODE -> vm.setMode(CameraMode.SPORTS, owner, previewView.surfaceProvider)
                             }
                             if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }, sub = warn?.fix ?: tip?.why ?: fix.label)

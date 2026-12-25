@@ -89,10 +89,17 @@ class LiveCalibrator(
 
         /** Stops by which the frame is brighter (+) or darker (-) than mid-grey, clamped and clip-aware. */
         fun brightnessOffsetEv(s: FrameStats): Double {
-            val lin = srgbToLinear(s.meanLuma.toDouble().coerceIn(1e-4, 1.0))
+            // A bright window or sky in part of the frame (more than 5% washed out) drags the average up,
+            // and following it darkens the person in front (S25 front camera in a car: windows white,
+            // Classic Portrait at ISO 100 left the face about 1.3 stops dark). Then meter on the median,
+            // which is what most of the picture, and the subject, actually looks like.
+            val windowInView = s.highlightClipFraction > 0.05f
+            val v = if (windowInView) minOf(s.meanLuma, s.p50) else s.meanLuma
+            val lin = srgbToLinear(v.toDouble().coerceIn(1e-4, 1.0))
             var ev = ln(lin / MID_GREY_LINEAR) / ln(2.0)
-            // Clipping hides how far off the exposure is: push the estimate further out.
-            if (s.highlightClipFraction > 0.2f) ev = maxOf(ev, 1.5)
+            // Clipping hides how far off the exposure is: push the estimate further out, but only when
+            // the whole picture is bright, not when a window is.
+            if (s.highlightClipFraction > 0.2f && s.p50 > 0.6f) ev = maxOf(ev, 1.5)
             if (s.shadowClipFraction > 0.5f) ev = minOf(ev, -1.5)
             return ev.coerceIn(-MAX_CORRECTION_EV, MAX_CORRECTION_EV)
         }
