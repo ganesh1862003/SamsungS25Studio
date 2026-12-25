@@ -284,7 +284,7 @@ fun CameraScreen(
                         val unsure = rep.preset == null && rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE
                         Text("${if (unsure) "Scene unclear" else rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(warn?.message ?: tip?.message ?: (if (merging) "Low light: several short frames will be merged for a sharp photo" else if (freezing) "Faces: a faster shutter will be used to keep them sharp" else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
+                        Text(warn?.message ?: tip?.message ?: (if (merging) "Low light: several short frames will be merged for a sharp photo" else if (freezing) (if (rep.subject.value == com.s25studio.core.model.SubjectType.SCREEN) "Screen: one frame at about 1/50 s so the picture stays sharp" else "Faces: a faster shutter will be used to keep them sharp") else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
                         ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),
                             color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }

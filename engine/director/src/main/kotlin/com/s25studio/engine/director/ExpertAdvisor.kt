@@ -139,6 +139,15 @@ object ExpertAdvisor {
                 "A dish is in view.", QuickFix.SWITCH_MODE, 46, CameraMode.FOOD)
         }
 
+        // A screen or projection: expose for the picture, not the dark hall, and shoot straight on.
+        if (subject == SubjectType.SCREEN) {
+            tips += if (st.highlightClipFraction > 0.01f)
+                ExpertTip("Screen: expose for the picture (-0.7 EV) so its bright parts keep detail; the hall goes dark, as it should.",
+                    "%.0f%% of the frame is clipping.".format(st.highlightClipFraction * 100), QuickFix.EV_DOWN, 72)
+            else ExpertTip("Screen: hold the phone square to it, and wait for a still moment in the picture. One frame at about 1/50 s keeps it sharp.",
+                "A bright picture in a dark room.", null, 60)
+            return
+        }
         // Stage or concert: a lit performer in a dark room. Meter for the light on them (Kamiiisaka: 1/250 s).
         if ((subject == SubjectType.EVENT || faces.isNotEmpty() || subject == SubjectType.PERSON) && st.p50 < 0.2f && st.surroundToCenterRatio < 0.35f && (ev ?: 10.0) < 7.0)
             tips += ExpertTip("Stage lighting: expose for the lit performer (-0.7 EV) so faces don't burn out; the dark room stays dark.",

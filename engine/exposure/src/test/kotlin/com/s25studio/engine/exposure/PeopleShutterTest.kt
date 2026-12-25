@@ -32,4 +32,13 @@ class PeopleShutterTest {
         assertEquals(1e9 / 125, p.shutterNs.toDouble(), 1e5)
         assertTrue(p.iso in 600..700)
     }
+
+    @Test fun cinemaScreenGetsOneFrameAtAbout1_50() {
+        // S25 in a cinema: AE chose ISO 533 at 1/33 s.
+        val p = PeopleShutter.screen(533, 30_303_030L, TestDevices.flagshipWide)!!
+        assertTrue(p.forScreen)
+        assertEquals(1e9 / 50, p.shutterNs.toDouble(), 1e6)
+        assertTrue("iso ${p.iso}", p.iso in 750..850)
+        assertNull("already fast enough", PeopleShutter.screen(533, 10_000_000L, TestDevices.flagshipWide))
+    }
 }

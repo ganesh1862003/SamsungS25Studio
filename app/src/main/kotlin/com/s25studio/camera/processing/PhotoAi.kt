@@ -29,7 +29,9 @@ sealed interface AiStatus {
 }
 
 /** A failure with a [message] that can be shown to the person as it is. */
-class PhotoAiException(override val message: String, cause: Throwable? = null) : Exception(message, cause)
+class PhotoAiException(override val message: String, cause: Throwable? = null,
+    /** What kind of failure, so callers that ask often (Auto Scene) know how long to wait. */
+    val failure: com.s25studio.engine.director.SceneAiAdvisor.Failure = com.s25studio.engine.director.SceneAiAdvisor.Failure.OTHER) : Exception(message, cause)
 
 /** A language model on this phone that can look at a photo. An interface so tests, or another local model, can stand in. */
 interface PhotoAi {
@@ -41,6 +43,8 @@ interface PhotoAi {
     suspend fun warmUp()
     /** Fails with [PhotoAiException]. */
     suspend fun ask(prompt: String, photo: Bitmap): String
+    /** A short question that must answer quickly (Auto Scene); fails with [PhotoAiException]. */
+    suspend fun askQuick(prompt: String, photo: Bitmap, timeoutMs: Long): String = ask(prompt, photo)
     /** Frees the model. The next call opens it again. */
     fun close()
 }
@@ -91,21 +95,32 @@ class NanoPhotoAi : PhotoAi {
         try { model().warmup() } catch (e: CancellationException) { throw e } catch (e: Throwable) { Log.w(TAG, "warmup", e) }
     }
 
-    override suspend fun ask(prompt: String, photo: Bitmap): String = try {
-        withTimeout(TIMEOUT_MS) {
+    override suspend fun ask(prompt: String, photo: Bitmap): String = run(prompt, photo, TIMEOUT_MS, 256)
+
+    override suspend fun askQuick(prompt: String, photo: Bitmap, timeoutMs: Long): String = run(prompt, photo, timeoutMs, 48)
+
+    private suspend fun run(prompt: String, photo: Bitmap, timeoutMs: Long, maxTokens: Int): String = try {
+        withTimeout(timeoutMs) {
             val r = model().generateContent(generateContentRequest(ImagePart(photo), TextPart(prompt)) {
                 temperature = 0.2f
                 topK = 10
                 candidateCount = 1
-                maxOutputTokens = 256
+                maxOutputTokens = maxTokens
             })
             r.candidates.firstOrNull()?.text.orEmpty()
         }
     } catch (e: TimeoutCancellationException) {
-        throw PhotoAiException("The model took too long to answer. Try again.", e)
+        throw PhotoAiException("The model took too long to answer. Try again.", e, com.s25studio.engine.director.SceneAiAdvisor.Failure.TIMEOUT)
     } catch (e: CancellationException) { throw e } catch (e: Throwable) {
         Log.w(TAG, "ask", e)
-        throw PhotoAiException(explain(e), e)
+        throw PhotoAiException(explain(e), e, failureOf(e))
+    }
+
+    private fun failureOf(e: Throwable): com.s25studio.engine.director.SceneAiAdvisor.Failure = when ((e as? GenAiException)?.errorCode) {
+        GenAiException.ErrorCode.BUSY -> com.s25studio.engine.director.SceneAiAdvisor.Failure.BUSY
+        GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> com.s25studio.engine.director.SceneAiAdvisor.Failure.QUOTA
+        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> com.s25studio.engine.director.SceneAiAdvisor.Failure.BACKGROUND
+        else -> com.s25studio.engine.director.SceneAiAdvisor.Failure.OTHER
     }
 
     override fun close() { runCatching { client?.close() }; client = null; preview = false }

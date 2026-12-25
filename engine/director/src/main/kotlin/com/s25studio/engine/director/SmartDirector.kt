@@ -178,7 +178,8 @@ class SmartDirector(
         // Very dark: point to the modes that actually help, whatever the subject confidence.
         // Only when the camera is actually struggling: at EV 2.7 the S25 still gave a clean, bright
         // preview at ISO 2019, 1/33 s, and the warning was just noise.
-        val struggling = ev != null && ev < 3.0 && (ev < 1.0 || (obs.sensor.iso ?: 0) >= 3200 || (obs.stats?.meanLuma ?: 0f) < 0.18f)
+        val screen = subject.value == SubjectType.SCREEN
+        val struggling = !screen && ev != null && ev < 3.0 && (ev < 1.0 || (obs.sensor.iso ?: 0) >= 3200 || (obs.stats?.meanLuma ?: 0f) < 0.18f)
         if (struggling) {
             warnings += Warning(Severity.WARNING, "Very dark: use Night mode for a brighter, cleaner photo.",
                 "Scene EV100 %.1f. Night mode stacks frames; HDR brackets don't help in the dark.".format(ev), QuickFix.NIGHT_MODE)
@@ -213,7 +214,8 @@ class SmartDirector(
                 (if (lens.opticalStabilization) 4.0 else 1.0)
             // Night mode only helps when it is actually dark. In decent light the fix is a faster shutter
             // at a higher ISO (S25 front camera, bright food court: ISO 47 at 1/33 s was offered Night mode).
-            val dark = ev != null && ev < 5.0
+            // A screen is a moving picture: merging frames would smear it.
+            val dark = ev != null && ev < 5.0 && subject.value != SubjectType.SCREEN
             if (blurPx > 3.0) warnings += Warning(Severity.WARNING, "Camera shake will blur this shot (~${blurPx.toInt()} px at ${ShutterFormat.format(exposureNs)}).",
                 if (dark) "Switch to Night mode (it stacks short frames), or put the phone on a tripod for Long Exposure."
                 else "Hold steady, or raise ISO for a faster shutter (1/125 s).",
@@ -268,6 +270,8 @@ class SmartDirector(
             SubjectType.STREET -> listOf(PresetCategory.STREET)
             SubjectType.LANDSCAPE, SubjectType.WATER, SubjectType.SNOW, SubjectType.SKY -> listOf(PresetCategory.TRAVEL_LANDSCAPE)
             SubjectType.NIGHT_SKY, SubjectType.FIREWORKS -> listOf(PresetCategory.NIGHT_ASTRO)
+            // A picture on a screen gets no genre preset: the person on it isn't posing for us.
+            SubjectType.SCREEN -> return null
             SubjectType.GENERAL -> if (light in setOf(LightingProfile.NIGHT, LightingProfile.LOW_LIGHT)) listOf(PresetCategory.NIGHT_ASTRO) else listOf(PresetCategory.TRAVEL_LANDSCAPE, PresetCategory.STREET)
         }
         return all.maxByOrNull { p ->

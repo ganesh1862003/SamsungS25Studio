@@ -68,4 +68,33 @@ class RealS25PhotosTest {
 
     @Test fun motorcycleInTheOpenIsStillAVehicle() = assertEquals(SubjectType.VEHICLE,
         subject("Motorcycle 88%, Vehicle 87%, Wheel 72%, Road 68%, Asphalt 67%, Tire 60%", 25, 1 / 500.0, 1.8f, 0.45f))
+
+    private fun cinema(labels: String, faces: Int, hint: SceneAiHint? = null): SceneObservation {
+        // S25, preview.34, in a cinema: an advert with a woman on the big screen, the hall dark around it.
+        val st = stats(0.18f, 0.85f).copy(p05 = 0.02f, surroundToCenterRatio = 0.3f)
+        val face = List(faces) { FaceBox(0.45f, 0.3f, 0.52f, 0.4f) }
+        return SceneObservation(0, labels(labels), emptyList(), face, st, SensorReadout(iso = 361, exposureNs = 20_000_000L, apertureF = 1.8f), null,
+            TestDevices.flagshipWide, aiHint = hint)
+    }
+
+    @Test fun advertOnACinemaScreenIsAScreenNotAPerson() =
+        assertEquals(SubjectType.SCREEN, SceneClassifier.subject(cinema("Dress 88%, Gown 66%, Poster 55%", faces = 1)).value)
+
+    @Test fun onPhoneAiNamesTheScreenWhenTheLabelsMissIt() {
+        val hint = SceneAiHint(SubjectType.SCREEN, 0.8f, "a film projected in a dark cinema", "test model")
+        assertEquals(SubjectType.SCREEN, SceneClassifier.subject(cinema("Dress 70%", faces = 1, hint = hint)).value)
+        // Without the hint the same frame is a person, as it was on the phone.
+        assertEquals(SubjectType.PERSON, SceneClassifier.subject(cinema("Dress 70%", faces = 1)).value)
+    }
+
+    @Test fun screenSceneOffersNoNightModeAndNoPreset() {
+        val dev = TestDevices.flagship
+        val d = SmartDirector({ com.s25studio.engine.preset.PresetLibrary.all }, com.s25studio.engine.preset.PresetEngine(dev, ModeCompatibility(dev, true)), stabilityFrames = 3)
+        val o = cinema("Dress 88%, Gown 66%, Poster 55%", faces = 1).copy(motion = MotionReadout(0.3f, false, 0f, 0f))
+        var r = d.analyze(o, CaptureSettings(), ManualLocks())
+        repeat(4) { r = d.analyze(o.copy(timestampMs = (it + 1) * 500L), CaptureSettings(), ManualLocks()) }
+        assertEquals(SubjectType.SCREEN, r.subject.value)
+        assertNull(r.preset)
+        assertTrue(r.warnings.toString(), r.warnings.none { it.action == QuickFix.NIGHT_MODE })
+    }
 }

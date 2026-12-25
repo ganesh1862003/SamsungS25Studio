@@ -1,3 +1,14 @@
+# S25 Camera Studio 0.9.0-preview.35
+
+After a photo and screenshot in a cinema (an advert on the big screen came out "Person", and the card offered Night mode):
+
+- New scene: **Screen / projection** (a cinema screen, TV or monitor showing a picture). It is recognised when a picture-like or screen label goes with a bright picture in a dark room, and the people on the screen no longer count as people in the room.
+- On a screen, Auto takes one frame at about 1/50 s with a higher ISO (up to 1600), so the moving picture and hand shake don't blur and a projector's flicker doesn't band. It never merges frames or offers Night mode for a screen, since a merge would smear the picture. The card tip says to expose for the picture (-0.7 EV when it clips) and to hold the phone square to it.
+- New: **On-phone AI scene check** in Auto Scene (Settings, on by default). When the scene models are unsure and you hold the view steady, Gemini Nano looks at a small copy of the view and names the scene from the app's own list. It is asked at most every 20 seconds and re-checked every 45 seconds while the scene rests on its answer, and the answer is dropped as soon as you move to a new view. Its answer is one more piece of evidence: exposure, focus and shutter stay with the real-time code. An answer that doesn't name one of the app's scenes is thrown away.
+- If Gemini Nano is missing, still downloading, busy, over Android's per-app limit, too slow (8 s) or answers off-format, the usual scene detection simply carries on. After a "busy" it waits 10 s and longer each time; after the limit it waits an hour.
+- Each photo's record now says what the on-phone AI said, or why it wasn't used. The model sits behind the same interface as the AI coach, so another on-phone model can replace it later.
+- Not yet tried on the S25: whether Gemini Nano is available there, how good its scene answers are, and how long they take.
+
 # S25 Camera Studio 0.9.0-preview.34
 
 - New: **AI coach** in the editor (Adjust > AI coach). It looks at the open photo and says what works, what to do differently next time, and which edits to try. Each suggestion is one tap, and Undo takes it back.

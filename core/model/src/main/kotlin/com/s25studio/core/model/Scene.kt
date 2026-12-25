@@ -8,7 +8,9 @@ enum class SubjectType(val label: String) {
     ANIMAL("Animal"), PET("Pet"), BIRD("Bird"), BUILDING("Architecture"), INTERIOR("Interior"),
     LANDSCAPE("Landscape"), CITYSCAPE("Cityscape"), SKY("Sky"), NIGHT_SKY("Night sky"), PLANT("Plant / flower"),
     VEHICLE("Vehicle"), SPORT("Sport / action"), TEXT_DOCUMENT("Document / text"), STREET("Street scene"),
-    WATER("Water / beach"), SNOW("Snow"), FIREWORKS("Fireworks"), EVENT("Event / celebration"), GENERAL("General");
+    WATER("Water / beach"), SNOW("Snow"), FIREWORKS("Fireworks"), EVENT("Event / celebration"),
+    /** A cinema screen, TV or monitor showing a picture: its people are not in the room, and the picture moves. */
+    SCREEN("Screen / projection"), GENERAL("General");
 }
 
 @Serializable
@@ -123,6 +125,13 @@ data class MotionReadout(val angularVelocity: Float, val onTripod: Boolean, val 
 @Serializable
 data class SceneRegions(val sky: Float, val water: Float, val person: Float, val timestampMs: Long = 0L)
 
+/**
+ * What an on-phone language model (Gemini Nano, or another local model behind the same interface)
+ * said the scene is, picked from the app's own scene list. One more piece of evidence, not the decision.
+ */
+@Serializable
+data class SceneAiHint(val subject: SubjectType, val confidence: Float, val reason: String, val model: String, val timestampMs: Long = 0L)
+
 /** Everything Smart Director knows about a moment in time. */
 @Serializable
 data class SceneObservation(
@@ -143,4 +152,6 @@ data class SceneObservation(
     val meteredEv100: Double? = null,
     /** Pixel regions from the segmentation model, when it has run recently. */
     val regions: SceneRegions? = null,
+    /** A recent answer from the on-phone language model, when one is fresh. */
+    val aiHint: SceneAiHint? = null,
 )

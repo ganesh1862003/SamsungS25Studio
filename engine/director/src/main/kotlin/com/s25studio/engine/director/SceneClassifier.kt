@@ -51,6 +51,9 @@ object SceneClassifier {
     private val artworkWords = listOf("poster", "painting", "art", "visual arts", "modern art", "picture frame", "illustration", "drawing",
         "cartoon", "comics", "mural", "sculpture", "statue", "museum", "graphic design", "advertising", "billboard", "television", "screen", "monitor")
 
+    /** Labels for a screen showing a picture. */
+    private val screenWords = listOf("cinema", "movie theater", "home theater", "projection screen", "projector", "screen", "television", "monitor", "display device", "led display")
+
     /** Labels that place the camera inside a room (from ML Kit's base vocabulary). */
     private val indoorObjectWords = listOf("desk", "computer", "television", "chair", "couch", "shelf", "cabinetry", "drawer",
         "whiteboard", "blackboard", "curtain", "countertop", "cushion", "pillow", "lampshade", "loveseat", "bunk bed", "room", "presentation", "furniture", "kitchen")
@@ -120,8 +123,22 @@ object SceneClassifier {
             if (obs.faces.size >= 3) add(SubjectType.GROUP, s, "Face detector: ${obs.faces.size} faces")
             else add(SubjectType.PERSON, s, "Face detector: ${obs.faces.size} face(s), largest ${(biggest * 100).toInt()}% of frame")
         }
+        // The on-phone language model's answer, when there is a fresh one: strong evidence, still weighed.
+        obs.aiHint?.takeIf { it.confidence >= 0.4f && it.subject != SubjectType.GENERAL }?.let { h -> add(h.subject, 0.4f + h.confidence * 0.8f, "On-phone AI (${h.model}): ${h.reason}") }
         // Night sky: very dark, tripod-steady, upward-facing labels.
         val ev = sceneEv(obs)
+        // A screen or projection: a picture (a poster-like label, or a screen label) that is the bright part
+        // of a dark room (S25 in a cinema: an advert's face came out "Person", and the hall "Scene unclear"
+        // with Night mode offered, which would smear the moving picture).
+        val st0 = obs.stats
+        val darkRoomBrightPicture = ev != null && ev < 7.0 && st0 != null && (st0.surroundToCenterRatio < 0.5f || (st0.p05 < 0.04f && st0.p95 > 0.5f))
+        val screenLabel = obs.labels.firstOrNull { it.confidence >= (if (it.source.startsWith("EfficientNet")) 0.2f else 0.5f) && screenWords.any { w -> matches(it.text.lowercase(), w) } }
+        val pictureLabel = obs.labels.firstOrNull { it.confidence >= 0.5f && artworkWords.any { w -> matches(it.text.lowercase(), w) } }
+        if (darkRoomBrightPicture && (screenLabel != null || pictureLabel != null)) {
+            val l = screenLabel ?: pictureLabel!!
+            add(SubjectType.SCREEN, 1.3f, "A bright picture in a dark room ('${l.text}' ${(l.confidence * 100).toInt()}%, EV100 ${"%.1f".format(ev)})")
+            for (t in listOf(SubjectType.PERSON, SubjectType.GROUP)) scores[t]?.let { v -> scores[t] = v * 0.2f; evidence[t]?.add("discounted: the people are on a screen") }
+        }
         // A nearly black preview gives the labeler nothing to work with (it guesses "sky" or "night"),
         // so don't name a subject from labels alone. Faces are still trusted.
         val p95 = obs.stats?.p95

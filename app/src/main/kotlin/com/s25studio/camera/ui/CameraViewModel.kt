@@ -127,9 +127,63 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     @Volatile private var lastRegions: com.s25studio.core.model.SceneRegions? = null
 
     private fun regionsFrom(bmp: android.graphics.Bitmap) {
+        runCatching { maybeAskAi(bmp) }
         viewModelScope.launch(Dispatchers.Default) {
             try { g.sceneModels.regions(bmp)?.let { lastRegions = it } } finally { analyzer.regionsBusy = false }
         }
+    }
+
+    /** When to ask the on-phone language model about the scene, and how to read its answer. */
+    private val sceneAi = com.s25studio.engine.director.SceneAiAdvisor()
+    @Volatile private var lastAiHint: com.s25studio.core.model.SceneAiHint? = null
+    @Volatile private var aiReady: Boolean? = null
+    @Volatile private var aiModel: String? = null
+    private var aiStatusCheckedMs = 0L
+
+    /**
+     * Auto Scene only: when the scene models are unsure and the view is steady, ask Gemini Nano (through
+     * [AppGraph.photoAi], so another local model can stand in) to name the scene from a small copy of
+     * the view. Its answer is one more piece of evidence for the classifier; if Nano is missing, still
+     * downloading, busy, over Android's quota or answers off-format, the usual detection simply carries on.
+     */
+    private fun maybeAskAi(bmp: android.graphics.Bitmap) {
+        if (!appSettings.aiSceneCheck || !appSettings.smartDirector || _ui.value.mode != CameraMode.AUTO_SCENE) return
+        val rep = _ui.value.report ?: return
+        val now = System.currentTimeMillis()
+        if (now - aiStatusCheckedMs > 60_000) {
+            aiStatusCheckedMs = now
+            viewModelScope.launch(Dispatchers.Default) {
+                aiReady = try { g.photoAi.status() == com.s25studio.camera.processing.AiStatus.Ready } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { false }
+                if (aiReady == true && aiModel == null) aiModel = runCatching { g.photoAi.modelName() }.getOrNull()
+            }
+        }
+        val aiBacked = rep.subject.evidence.any { it.startsWith("On-phone AI") }
+        if (!sceneAi.shouldAsk(now, aiReady == true, rep.subject.value, rep.subject.confidence, motion.value?.angularVelocity, lastStats?.frameDifference, aiBacked)) return
+        sceneAi.started(now)
+        val k = 384f / maxOf(bmp.width, bmp.height)
+        val small = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(1), (bmp.height * k).toInt().coerceAtLeast(1), true) else bmp
+        val ev = lastMeteredEv?.let { e -> "EV100 %.1f (%s)".format(e, when { e < 3 -> "very dark"; e < 7 -> "dim indoor or night"; e < 11 -> "indoor or overcast"; else -> "daylight" }) } ?: "unknown"
+        val prompt = com.s25studio.engine.director.SceneAiAdvisor.prompt(lastSeen, ev)
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val answer = g.photoAi.askQuick(prompt, small, 8_000)
+                sceneAi.finished(System.currentTimeMillis(), answer, aiModel ?: "Gemini Nano")?.let { lastAiHint = it }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                sceneAi.failed(System.currentTimeMillis(), com.s25studio.engine.director.SceneAiAdvisor.Failure.BACKGROUND); throw e
+            } catch (e: com.s25studio.camera.processing.PhotoAiException) {
+                sceneAi.failed(System.currentTimeMillis(), e.failure)
+            } catch (e: Throwable) {
+                sceneAi.failed(System.currentTimeMillis(), com.s25studio.engine.director.SceneAiAdvisor.Failure.OTHER)
+            }
+        }
+    }
+
+    /** The on-phone AI's part in this photo, for its record. */
+    private fun aiLine(): String? {
+        if (!appSettings.aiSceneCheck || _ui.value.mode != CameraMode.AUTO_SCENE) return null
+        val h = lastAiHint?.takeIf { System.currentTimeMillis() - it.timestampMs < sceneAi.freshMs }
+        return if (h != null) "On-phone AI: ${h.subject.label} ${(h.confidence * 100).toInt()}% (${h.reason}) · ${h.model}"
+        else "On-phone AI: not used (${sceneAi.lastSkip ?: if (aiReady != true) "model not available on this phone" else "no answer yet"})"
     }
 
     init {
@@ -724,7 +778,10 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             meteredEv100 = metered,
             // Regions older than 10 s may describe a different view.
             regions = lastRegions?.takeIf { System.currentTimeMillis() - it.timestampMs < 10_000 },
+            // The AI's answer is about the view it saw: drop it once the phone swings to a new one.
+            aiHint = lastAiHint?.takeIf { System.currentTimeMillis() - it.timestampMs < sceneAi.freshMs && (motion.value?.angularVelocity ?: 0f) < 0.4f && _ui.value.mode == CameraMode.AUTO_SCENE },
         )
+        if ((motion.value?.angularVelocity ?: 0f) >= 0.4f) lastAiHint = null
         val report = runCatching { director.analyze(obs, _ui.value.settings, _ui.value.locks, _ui.value.mode) }.getOrNull() ?: return
         // What the on-device models actually saw, recorded with each photo so a wrong scene can be traced.
         lastSeen = (obs.labels.sortedByDescending { it.confidence }.take(8).map { (if (it.source.startsWith("EfficientNet")) it.source.substringAfter(": ") else it.text) + " ${(it.confidence * 100).toInt()}%" } +
@@ -806,6 +863,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
         if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.RAW_STUDIO || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.NIGHT || ui.mode == CameraMode.LONG_EXPOSURE) return null
         if (handheldNightPlan(ui, lens) != null) return null
+        val r0 = cameraState.value.readout
+        if (onScreen(ui)) return com.s25studio.engine.exposure.PeopleShutter.screen(r0.iso, r0.exposureNs, lens)
         val people = lastMl?.faces?.isNotEmpty() == true || ui.report?.subject?.value in setOf(SubjectType.PERSON, SubjectType.GROUP)
         val r = cameraState.value.readout
         val focal = lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio
@@ -832,6 +891,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val s = ui.settings
         return when {
             !appSettings.lowLightMerge -> "Sharp low-light shots is off in Settings"
+            onScreen(ui) -> "a screen or projection: merging would smear the moving picture"
             s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER -> "drive ${s.drive.name.lowercase()}"
             s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR -> "format ${s.format.label}"
             ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.RAW_STUDIO -> "${ui.mode.title} mode"
@@ -840,9 +900,13 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         }
     }
 
+    /** The camera is pointed at a screen or projection: a moving picture that a merge would smear. */
+    private fun onScreen(ui: CameraUiState): Boolean = ui.report?.subject?.value == SubjectType.SCREEN
+
     private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
         val s = ui.settings
         if (!appSettings.lowLightMerge) return null
+        if (onScreen(ui) && ui.mode != CameraMode.NIGHT) return null
         if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER) return null
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
         if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.RAW_STUDIO) return null
@@ -874,6 +938,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val lines = listOfNotNull(
             "App: ${com.s25studio.camera.BuildConfig.BUILD_ID}",
             lowLightSkipReason(ui, lens)?.let { "Low light: one frame ($it)" },
+            aiLine(),
             "Preset: " + (ui.preset?.let { "${it.name} (${it.category.title})" } ?: "none"),
             "Mode: ${ui.mode.title}" + (scene?.let { " · Scene: $it" } ?: ""),
             lastSeen.ifBlank { null }?.let { "Labels seen: $it" },
