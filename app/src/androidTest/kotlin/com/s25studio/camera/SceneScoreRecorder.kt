@@ -47,7 +47,13 @@ class SceneScoreRecorder {
         assertTrue("no photos in $dir", photos.isNotEmpty())
 
         val ctx = inst.targetContext
-        val out = File(ctx.filesDir, "scene-score.jsonl").apply { delete() }
+        // The ML Kit libraries sometimes crash the emulator's app. A second run then goes on after the photos
+        // already recorded, and leaves out a photo that was being analysed in two crashes.
+        val out = File(ctx.filesDir, "scene-score.jsonl"); val started = File(ctx.filesDir, "scene-score-started.txt")
+        if (InstrumentationRegistry.getArguments().getString("sceneScoreResume") != "true") { out.delete(); started.delete() }
+        val done = if (out.exists()) out.readLines().mapNotNull { Regex("^\\{\"id\":\"([^\"]+)\".*\\}$").find(it)?.groupValues?.get(1) }.toSet() else emptySet()
+        val tries = if (started.exists()) started.readLines().groupingBy { it }.eachCount() else emptyMap()
+        if (done.isNotEmpty()) out.appendText("\n") // in case the crash cut the last line short
         val results = LinkedBlockingQueue<MlResult>()
         val stats = AtomicReference<FrameStats>()
         val analyzer = SceneAnalyzer(
@@ -58,6 +64,10 @@ class SceneScoreRecorder {
         val models = SceneModels(ctx)
         val failed = mutableListOf<String>()
         for ((n, photo) in photos.withIndex()) {
+            val id = photo.nameWithoutExtension
+            if (id in done) continue
+            if ((tries[id] ?: 0) >= 2) { Log.w("SceneScore", "left out after two crashes: $id"); continue }
+            started.appendText("$id\n")
             val bmp = BitmapFactory.decodeFile(photo.path)
             val w = bmp.width; val h = bmp.height
             val px = IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h) }
@@ -79,7 +89,7 @@ class SceneScoreRecorder {
             if (ml == null) { failed += photo.name; continue }
             val regions = runBlocking { models.regions(bmp) }
             val obs = SceneObservation(timestampMs = 0L, labels = ml.labels, objects = ml.objects, faces = ml.faces, stats = stats.get(), regions = regions)
-            out.appendText("{\"id\":\"${photo.nameWithoutExtension}\",\"obs\":${Json.encodeToString(obs)}}\n")
+            out.appendText("{\"id\":\"$id\",\"obs\":${Json.encodeToString(obs)}}\n")
             bmp.recycle()
             if (n % 20 == 0) { Log.i("SceneScore", "$n of ${photos.size}"); inst.sendStatus(0, Bundle().apply { putString("sceneScore", "$n of ${photos.size}") }) }
         }

@@ -10,3 +10,4 @@ captures/
 keystore.properties
 !app/debug.keystore
 __pycache__/
+tools/auto-scene-score/todo.csv
