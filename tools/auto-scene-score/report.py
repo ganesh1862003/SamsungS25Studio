@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Scores the scenes the app picked. Usage: report.py <scenes.csv> [--all]
-Only the "test-" photos count, which nothing was learned from; --all adds the photos the weights were learned from.
+"""Scores the scenes the app picked. Usage: report.py <scenes.csv> [--new | --all]
+Only the "test-" photos count, which nothing was learned from. --new scores the "test-new-" photos instead, chosen after
+the first score had pointed at people, vehicles and plants. --all adds the photos the weights were learned from.
 right   = the camera card names exactly a scene that was judged by eye to be in the photo
 unclear = the card says "Scene unclear" or "General", so the app stays neutral
 broad   = a related but less exact name, such as Animal for a cat or Person for a group
@@ -20,8 +21,9 @@ def outcome(t, shown):
     return "broad" if any(shown in RELATED.get(e, "").split() for e in exact) else "wrong"
 
 def main():
-    use_all = "--all" in sys.argv; path = [a for a in sys.argv[1:] if a != "--all"][0]
-    rows = [r for r in csv.DictReader(open(path)) if r["id"] in truth and (use_all or truth[r["id"]]["set"].startswith("test-"))]
+    path = [a for a in sys.argv[1:] if not a.startswith("--")][0]
+    def counts(set_): return "--all" in sys.argv or (set_.startswith("test-") and set_.startswith("test-new-") == ("--new" in sys.argv))
+    rows = [r for r in csv.DictReader(open(path)) if r["id"] in truth and counts(truth[r["id"]]["set"])]
     for shift, dim in (("0.0", False), ("-2.0", False), ("2.0", False), ("0.0", True)):
         c = collections.Counter(outcome(truth[r["id"]], r["shown"]) for r in rows if r["ev_shift"] == shift and r["id"].endswith("-dim") == dim)
         if not c: continue

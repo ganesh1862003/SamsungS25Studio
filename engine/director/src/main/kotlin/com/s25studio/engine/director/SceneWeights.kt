@@ -79,13 +79,22 @@ internal object SceneWeights {
         if (rules.value != SubjectType.GENERAL) classes.indexOf(rules.value).takeIf { it >= 0 }?.let { s[it] += RULES_WEIGHT * rules.confidence }
         for ((t, k) in doubts) classes.indexOf(t).takeIf { it >= 0 }?.let { s[it] += DOUBT_WEIGHT * ln(k.coerceIn(0.01f, 1f)) }
         val top = s.max()
-        val p = s.map { exp(it - top) }
-        val best = s.indices.maxBy { s[it] }
+        val sum = s.sumOf { exp(it - top).toDouble() }.toFloat()
+        val p = FloatArray(s.size) { exp(s[it] - top) / sum }
+        // Person and Group share their evidence, so together they compete with the other scenes; the face
+        // count then says which of the two it is. One or two faces are never a "group".
+        if (obs.faces.isNotEmpty()) {
+            val person = classes.indexOf(SubjectType.PERSON); val group = classes.indexOf(SubjectType.GROUP)
+            val name = if (obs.faces.size <= 2 || p[person] >= p[group]) person else group
+            val both = p[person] + p[group]
+            p[person] = 0f; p[group] = 0f; p[name] = both
+        }
+        val best = p.indices.maxBy { p[it] }
         // Evidence: what pushed this scene up most, compared with the average scene.
         val why = seen.map { (name, f) -> val w = rows.getValue(name); f.why to f.value * (w[best] - w.average().toFloat()) }
             .filter { it.second > 0f }.sortedByDescending { it.second }.map { it.first }.distinct()
         val hintWhy = listOfNotNull(hint?.takeIf { it.subject == classes[best] }?.let { "On-phone AI (${it.model}): ${it.reason}" })
-        return Scored(classes[best], (p[best] / p.sum()).coerceIn(0.05f, 0.99f), (hintWhy + why).take(3), calibrated = true)
+        return Scored(classes[best], p[best].coerceIn(0.05f, 0.99f), (hintWhy + why).take(3), calibrated = true)
     }
 
     private const val HINT_WEIGHT = 3f

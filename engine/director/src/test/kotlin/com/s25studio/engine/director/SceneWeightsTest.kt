@@ -35,6 +35,7 @@ class SceneWeightsTest {
         assertEquals(SubjectType.BIRD, named("Bird 93, Beak 70, bird 60"))
         assertEquals(SubjectType.GROUP, named("Team 80, Fun 70", faces = 3))
         assertEquals(SubjectType.PERSON, named("Smile 80, Hair 70", faces = 1))
+        assertEquals("a couple is not a group", SubjectType.PERSON, named("Fun 80, Event 60, Smile 70", faces = 2))
         assertEquals(SubjectType.FIREWORKS, named("Fireworks 95, Event 70"))
         assertEquals(SubjectType.STREET, named("Road 85, Street 80, Building 70"))
         assertEquals(SubjectType.DRINK, named("Coffee 90, Cup 85, coffee cup 60"))

@@ -90,6 +90,8 @@ object SceneClassifier {
         if (rules.value == SubjectType.SCREEN || rules.value == SubjectType.NIGHT_SKY) return rules
         val p95 = obs.stats?.p95
         if (p95 != null && p95 < 0.15f && obs.faces.isEmpty()) return rules
+        // Sure rules are right about these two at least as often as the weights are (95% or more of the learning photos).
+        if ((rules.value == SubjectType.VEHICLE || rules.value == SubjectType.PLANT) && rules.confidence >= SURE_RULES) return rules
         // Hardly any scene stands out: the weights have not learned anything like it, so the rules decide.
         return SceneWeights.subject(obs, rules, doubts)?.takeIf { it.confidence >= UNFAMILIAR } ?: rules
     }
@@ -271,6 +273,7 @@ object SceneClassifier {
 
     private val clothes = setOf("jeans", "denim", "shirt", "t-shirt", "sleeve", "jacket", "trousers", "pants")
 
+    private const val SURE_RULES = 0.6f
     private const val UNFAMILIAR = 0.35f
 
     /** Objects smaller than this share of the frame barely count towards the scene. */
