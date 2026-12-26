@@ -163,13 +163,14 @@ fun CameraScreen(
                 if (screens.isNotEmpty()) Box {
                     var menu by remember { mutableStateOf(false) }
                     IconButton(onClick = { menu = true }, modifier = Modifier.size(iconTarget)) {
-                        Icon(Icons.Filled.Apps, "Presets, looks, editor, library and settings", tint = Color.White, modifier = Modifier.rotate(iconAngle))
+                        Icon(Icons.Filled.Apps, "Menu: library, editor, presets, looks and settings", tint = Color.White, modifier = Modifier.rotate(iconAngle))
                     }
                     androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         screens.forEach { (label, icon, route) ->
                             androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, null) },
                                 onClick = { menu = false; onOpenScreen(route) })
                         }
+                        androidx.compose.material3.HorizontalDivider()
                         // Settings lives in this menu so the top row has room for the three chips' full labels.
                         androidx.compose.material3.DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Filled.Settings, null) },
                             onClick = { menu = false; onOpenSettings() })

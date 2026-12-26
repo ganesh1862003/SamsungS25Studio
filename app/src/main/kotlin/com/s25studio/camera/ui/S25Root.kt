@@ -39,6 +39,9 @@ import com.s25studio.camera.ui.screens.LooksScreen
 import com.s25studio.camera.ui.screens.PresetsScreen
 import com.s25studio.camera.ui.screens.SettingsScreen
 
+/** The camera's top-left menu, most used first: your photos, then editing, then shooting setups. Settings comes last, after a divider. */
+private val cameraMenu = listOf(Tab.LIBRARY, Tab.EDITOR, Tab.PRESETS, Tab.LOOKS).map { Triple(it.label, it.icon, it.route) }
+
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     CAMERA("camera", "Camera", Icons.Filled.PhotoCamera),
     PRESETS("presets", "Presets", Icons.Filled.Style),
@@ -113,14 +116,14 @@ fun S25Root(settings: AppSettings) {
                     CameraScreen(cameraVm, settings, proLayout = false,
                         onOpenLibrary = { id -> if (id != null) { editorVm.open(id); go(Tab.EDITOR.route) } else go(Tab.LIBRARY.route) },
                         onOpenSettings = { nav.navigate("settings") },
-                        screens = Tab.entries.filter { it != Tab.CAMERA && it != Tab.MANUAL }.map { Triple(it.label, it.icon, it.route) },
+                        screens = cameraMenu,
                         onOpenScreen = { go(it) })
                 }
                 composable(Tab.MANUAL.route) {
                     CameraScreen(cameraVm, settings, proLayout = true,
                         onOpenLibrary = { id -> if (id != null) { editorVm.open(id); go(Tab.EDITOR.route) } else go(Tab.LIBRARY.route) },
                         onOpenSettings = { nav.navigate("settings") },
-                        screens = Tab.entries.filter { it != Tab.CAMERA && it != Tab.MANUAL }.map { Triple(it.label, it.icon, it.route) },
+                        screens = cameraMenu,
                         onOpenScreen = { go(it) })
                 }
                 composable(Tab.PRESETS.route) {

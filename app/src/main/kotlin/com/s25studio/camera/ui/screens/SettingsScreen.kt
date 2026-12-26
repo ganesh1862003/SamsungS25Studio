@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -68,57 +69,21 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
         TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Settings") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Section("Appearance")
-            Choice("Interface style", UiStyle.entries, s.uiStyle, { it.title }) { v -> vm.update { it.copy(uiStyle = v) } }
-            Text(if (s.uiStyle == UiStyle.GALAXY_NATIVE) "Rounded, airy layout with large touch targets." else "Dense, high-contrast layout with monospaced readouts for manual shooting.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Choice("Theme", ThemeMode.entries, s.theme, { it.title }) { v -> vm.update { it.copy(theme = v) } }
-
-            Section("Viewfinder")
-            Choice("Grid", GridType.entries, s.grid, { it.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase) }) { v -> vm.update { it.copy(grid = v) } }
-            Toggle("Histogram", s.histogram) { v -> vm.update { it.copy(histogram = v) } }
-            Toggle("Level indicator", s.level) { v -> vm.update { it.copy(level = v) } }
-            Toggle("Zebra stripes (clipping)", s.zebra) { v -> vm.update { it.copy(zebra = v) } }
-            if (s.zebra) LabeledSlider("Zebra threshold", s.zebraThreshold, 0.8f..1f, { "${(it * 100).toInt()}%" }) { v -> vm.update { it.copy(zebraThreshold = v) } }
-            Toggle("Focus peaking", s.focusPeaking) { v -> vm.update { it.copy(focusPeaking = v) } }
-            Toggle("Haptic feedback", s.haptics) { v -> vm.update { it.copy(haptics = v) } }
-
-            Section("Processing")
-            Choice("Image processing", com.s25studio.core.model.ProcessingLevel.entries, s.processing, { it.title }) { v -> vm.update { it.copy(processing = v) } }
-            Text(s.processing.description + " Also on the camera screen: tap the chip next to the look to switch.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            // The S25's main back camera (logical camera 0) doesn't offer apps an OIS switch, though its
-            // lenses are stabilised: a switch here would do nothing, so say how it is instead.
-            val mainBack = device.defaultBackCameraId?.let(device::lens) ?: device.backLenses.firstOrNull()
-            if (mainBack == null || mainBack.opticalStabilization) {
-                Toggle("Optical stabilisation", s.opticalStabilization) { v -> vm.update { it.copy(opticalStabilization = v) } }
-                Text("Keep on for handheld shots. Turn off on a tripod, where stabilisation can add slight blur to long exposures.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                Text("Optical stabilisation: set by the phone", style = MaterialTheme.typography.bodyLarge)
-                Text("This phone's back camera doesn't let apps switch stabilisation, so it stays as the phone sets it" +
-                    (if (device.backLenses.any { it.opticalStabilization }) " (its stabilised lenses keep it on)." else "."),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-
             Section("Shutter")
             Toggle("Fast shutter", s.fastShutter) { v -> vm.update { it.copy(fastShutter = v) } }
             Text("On: the photo is taken the moment you press, using the frame the camera already has ready where the phone supports it. " +
                 "Off: the camera re-meters and settles before each shot, which can take up to a second but gives it the most time to process. " +
                 "RAW and Ultra HDR always use the slower, maximum-quality capture.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Toggle("Auto HDR for bright backgrounds", s.autoHdr) { v -> vm.update { it.copy(autoHdr = v) } }
-            Text("On: in Auto Scene, when a bright window or sky would wash out to white, the camera takes the normal exposure and two darker ones " +
-                "and merges them, so faces stay bright and the background keeps its detail. The shot takes about a second longer.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Toggle("On-phone AI scene check (Gemini Nano)", s.aiSceneCheck) { v -> vm.update { it.copy(aiSceneCheck = v) } }
-            Text("On: when the scene models are unsure and you hold the view steady, Android's on-phone language model looks at a small copy of the view, " +
-                "at most every 20 seconds, and names the scene. Nothing leaves the phone. It only advises the scene and tips; exposure, focus and " +
-                "shutter stay with the camera's real-time code. Phones without Gemini Nano, or when Android limits its use, keep the usual scene detection.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            Section("Low light and bright backgrounds")
             Toggle("Sharp low-light shots (merge short frames)", s.lowLightMerge) { v -> vm.update { it.copy(lowLightMerge = v) } }
             Text("On: in dim light, instead of one slow frame that blurs from hand shake or moving people, the camera takes 4 to 8 short frames " +
                 "(1/50 s, or 1/60 s with people) and merges them, in every mode and preset except Pro Manual, RAW and Astro. The shot takes a moment longer.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Toggle("Auto HDR for bright backgrounds", s.autoHdr) { v -> vm.update { it.copy(autoHdr = v) } }
+            Text("On: in Auto Scene, when a bright window or sky would wash out to white, the camera takes the normal exposure and two darker ones " +
+                "and merges them, so faces stay bright and the background keeps its detail. The shot takes about a second longer.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Section("Selfies and portraits")
@@ -144,6 +109,37 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
                 "aperture) and can't focus closer than about half a metre. Run the settings self-test to check it on your phone.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+            Section("Processing")
+            Choice("Image processing", com.s25studio.core.model.ProcessingLevel.entries, s.processing, { it.title }) { v -> vm.update { it.copy(processing = v) } }
+            Text(s.processing.description + " Also on the camera screen: tap the chip next to the look to switch.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // The S25's main back camera (logical camera 0) doesn't offer apps an OIS switch, though its
+            // lenses are stabilised: a switch here would do nothing, so say how it is instead.
+            val mainBack = device.defaultBackCameraId?.let(device::lens) ?: device.backLenses.firstOrNull()
+            if (mainBack == null || mainBack.opticalStabilization) {
+                Toggle("Optical stabilisation", s.opticalStabilization) { v -> vm.update { it.copy(opticalStabilization = v) } }
+                Text("Keep on for handheld shots. Turn off on a tripod, where stabilisation can add slight blur to long exposures.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text("Optical stabilisation: set by the phone", style = MaterialTheme.typography.bodyLarge)
+                Text("This phone's back camera doesn't let apps switch stabilisation, so it stays as the phone sets it" +
+                    (if (device.backLenses.any { it.opticalStabilization }) " (its stabilised lenses keep it on)." else "."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            Section("Auto Scene")
+            Toggle("Scene analysis and suggestions", s.smartDirector) { v -> vm.update { it.copy(smartDirector = v) } }
+            Toggle("Apply suggestions automatically", s.directorAutoApply, enabled = s.smartDirector) { v -> vm.update { it.copy(directorAutoApply = v) } }
+            Text("Names the scene with the app's own on-phone scene model, helped by ML Kit labels, objects and faces, light readings, camera data and the gyroscope. " +
+                "Each suggestion says why. Anything you lock by hand is never changed.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            Toggle("On-phone AI scene check (Gemini Nano)", s.aiSceneCheck) { v -> vm.update { it.copy(aiSceneCheck = v) } }
+            Text("On: when the scene models are unsure and you hold the view steady, Android's on-phone language model looks at a small copy of the view, " +
+                "at most every 20 seconds, and names the scene. Nothing leaves the phone. It only advises the scene and tips; exposure, focus and " +
+                "shutter stay with the camera's real-time code. Phones without Gemini Nano, or when Android limits its use, keep the usual scene detection.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             Section("Live calibration")
             Toggle("Calibrate to the live view", s.liveCalibration) { v -> vm.update { it.copy(liveCalibration = v) } }
             Text("Every mode meters the scene from the live preview twice a second. When the light changes by half a stop or more " +
@@ -152,12 +148,14 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
                 "changed, and Pro Manual is left fully manual.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            Section("Smart Director")
-            Toggle("Scene analysis and suggestions", s.smartDirector) { v -> vm.update { it.copy(smartDirector = v) } }
-            Toggle("Apply suggestions automatically", s.directorAutoApply, enabled = s.smartDirector) { v -> vm.update { it.copy(directorAutoApply = v) } }
-            Text("Uses on-device ML Kit models (image labels, objects, faces) together with exposure statistics, camera metadata and the gyroscope. " +
-                "Suggestions are rule-based on those signals and always explain why. Anything you lock manually is never changed.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Section("Viewfinder")
+            Choice("Grid", GridType.entries, s.grid, ::gridTitle) { v -> vm.update { it.copy(grid = v) } }
+            Toggle("Histogram", s.histogram) { v -> vm.update { it.copy(histogram = v) } }
+            Toggle("Level indicator", s.level) { v -> vm.update { it.copy(level = v) } }
+            Toggle("Zebra stripes (clipping)", s.zebra) { v -> vm.update { it.copy(zebra = v) } }
+            if (s.zebra) LabeledSlider("Zebra threshold", s.zebraThreshold, 0.8f..1f, { "${(it * 100).toInt()}%" }) { v -> vm.update { it.copy(zebraThreshold = v) } }
+            Toggle("Focus peaking", s.focusPeaking) { v -> vm.update { it.copy(focusPeaking = v) } }
+            Toggle("Haptic feedback", s.haptics) { v -> vm.update { it.copy(haptics = v) } }
 
             Section("Capture and storage")
             LabeledSlider("JPEG quality", s.jpegQuality.toFloat(), 70f..100f, { "${it.toInt()}" }) { v -> vm.update { it.copy(jpegQuality = v.toInt()) } }
@@ -166,6 +164,12 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Toggle("Keep untouched originals for re-editing", s.keepOriginals) { v -> vm.update { it.copy(keepOriginals = v) } }
             Toggle("Remove location from saved photos", s.stripLocation) { v -> vm.update { it.copy(stripLocation = v) } }
+
+            Section("Appearance")
+            Choice("Interface style", UiStyle.entries, s.uiStyle, { it.title }) { v -> vm.update { it.copy(uiStyle = v) } }
+            Text(if (s.uiStyle == UiStyle.GALAXY_NATIVE) "Rounded, airy layout with large touch targets." else "Dense, high-contrast layout with monospaced readouts for manual shooting.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Choice("Theme", ThemeMode.entries, s.theme, { it.title }) { v -> vm.update { it.copy(theme = v) } }
 
             Section("Privacy")
             Text("Everything runs on this phone. No account, no analytics, no network access: the app does not request the Internet permission. " +
@@ -181,8 +185,8 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
                     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, report) }, "Share report"))
                 }) { Text("Share report") }
             }
-            Text("Settings self-test: the camera steps through manual ISO, shutter, focus, white balance, exposure compensation and each lens, " +
-                "and checks what the camera reports it actually used for every frame. Takes about 20 seconds; results are added to this report.",
+            Text("Settings self-test: the camera steps through manual ISO, shutter, focus, white balance, exposure compensation, each lens and the flash, " +
+                "and checks what the camera reports it actually used for every frame. Point it at a dim scene a metre or two away. Takes about half a minute; results are added to this report.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             OutlinedButton(onClick = onRunSelfTest) { Text(if (selfTestReport == null) "Run settings self-test" else "Run self-test again") }
             if (showReport) SelectionContainer { Text(report, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 8.dp)) }
@@ -191,7 +195,15 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
             Text("S25 Camera Studio ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall)
             Text("An independent app. Not affiliated with or endorsed by Samsung. Uses only public Android camera APIs.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { vm.update { AppSettings() } }) { Text("Reset settings") }
+            var confirmReset by remember { mutableStateOf(false) }
+            TextButton(onClick = { confirmReset = true }) { Text("Reset settings") }
+            if (confirmReset) AlertDialog(
+                onDismissRequest = { confirmReset = false },
+                title = { Text("Reset all settings?") },
+                text = { Text("Every setting goes back to its default. Your photos, presets and what the self-test learned about this phone (flash method, telephoto) are kept.") },
+                confirmButton = { TextButton(onClick = { confirmReset = false; vm.update { AppSettings(telephotoIgnored = it.telephotoIgnored, flashMethod = it.flashMethod) } }) { Text("Reset") } },
+                dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+            )
             Spacer(Modifier.height(32.dp))
         }
     }
@@ -222,4 +234,13 @@ private fun <T> Choice(label: String, options: List<T>, value: T, name: (T) -> S
         options.forEach { o -> FilterChip(o == value, { onChange(o) }, label = { Text(name(o)) },
             modifier = Modifier.semantics { contentDescription = "$label: ${name(o)}" }) }
     }
+}
+
+private fun gridTitle(g: GridType): String = when (g) {
+    GridType.NONE -> "Off"
+    GridType.THIRDS -> "Rule of thirds"
+    GridType.GOLDEN -> "Golden ratio"
+    GridType.SQUARE -> "Square"
+    GridType.DIAGONAL -> "Diagonals"
+    GridType.CENTER_CROSS -> "Centre cross"
 }

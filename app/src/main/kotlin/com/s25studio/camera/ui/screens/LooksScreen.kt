@@ -109,8 +109,8 @@ fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (Lo
                         Card(Modifier.fillMaxWidth().selectable(selected = id == selected, role = Role.RadioButton) { selected = id }
                             .then(if (id == selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else Modifier)) {
                             Column(Modifier.padding(14.dp)) {
-                                Text("${id.code} · ${id.title}", style = MaterialTheme.typography.titleMedium)
-                                Text(def.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(id.title, style = MaterialTheme.typography.titleMedium)
+                                Text(def.description.removePrefix("${id.title}: ").replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

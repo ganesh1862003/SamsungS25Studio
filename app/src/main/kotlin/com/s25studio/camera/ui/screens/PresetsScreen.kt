@@ -239,7 +239,9 @@ private fun PresetCard(
                     Text(p.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, false))
                     if (!p.builtIn) { Spacer(Modifier.width(6.dp)); Text("MINE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
                 }
-                Text("${p.category.title} · ${p.mode.title} · ${p.look.code} ${(p.lookIntensity * 100).toInt()}% · ${p.lens.role.label}",
+                // Plain words: the look's name, not its code, and the category only when it says more than the mode.
+                Text(listOfNotNull(p.category.title.takeIf { it != p.mode.title }, p.mode.title,
+                    p.look.title + (if (p.lookIntensity < 0.995f) " ${(p.lookIntensity * 100).toInt()}%" else ""), when (p.lens.role) { com.s25studio.core.model.LensRole.FRONT -> "Front camera"; com.s25studio.core.model.LensRole.UNKNOWN -> "Any lens"; else -> "${p.lens.role.label} lens" }).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!available) Text("Mode not supported on this device; a fallback will be used", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
