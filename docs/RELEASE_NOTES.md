@@ -1,3 +1,11 @@
+# S25 Camera Studio 0.9.0-preview.42
+
+After a preview.41 food photo (ISO 2000, a 4-frame low-light merge):
+
+- **No seam near the edge of merged photos.** When the hand moves between frames, a strip along one edge is covered by the first frame only. If the frames' colour or brightness drifted a little (white balance and exposure do between frames), that strip ended at a straight line in a different colour, about 100 px in from the left. Each frame's colour is now matched to the first before merging, and frames fade in over about 50 px instead of stopping at a hard line.
+- **No "moon" frame for a glint.** A tiny blown spot in a lit room (a highlight on a steel bowl) was treated as the moon and an extra frame 11 stops shorter was taken. That frame is now only taken when the scene around the bright spot is dark.
+- **New checks before every build**: merges with frames shifted in every direction and with colour and brightness drift must show no step where a frame ends; a smooth, dark, noisy surface merged and finished with every look must not gain fine texture; a glint in a lit room must not count as the moon.
+
 # S25 Camera Studio 0.9.0-preview.41
 
 - **Auto Scene names the scene with the app's own scene model** (merged from the accuracy work): on 1,066 fresh photos the exact scene is right 82% of the time (was 68%) and wrong 4.5% (was 7.8%). It runs on the phone, about five looks a second; the self-test line "On-device scene models" shows its time per frame. The app is about 17 MB larger.

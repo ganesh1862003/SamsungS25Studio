@@ -35,6 +35,9 @@ object HighlightRecovery {
         val share = clippedShare(frame)
         return when {
             share < MIN_SHARE || share > MAX_SHARE -> null
+            // A tiny blown spot in a lit scene is a glint (a steel bowl, a glossy mug), not the moon: an
+            // 11-stop "moon" frame was taken for food on a tiled floor (S25, preview.41). Glints need no frame.
+            share < TINY_SHARE && meanLuma(frame) > MOON_SCENE_MAX_MEAN -> null
             share < TINY_SHARE -> Kind.MOON_LIKE
             else -> Kind.BRIGHT_AREA
         }
@@ -44,6 +47,17 @@ object HighlightRecovery {
     const val BRIGHT_AREA_STOPS = 3f
 
     fun worthIt(frame: ArgbImage): Boolean = kind(frame) != null
+
+    /** A moon shot is mostly dark sky: above this mean brightness (0..1) the scene is lit. */
+    const val MOON_SCENE_MAX_MEAN = 0.25f
+
+    private fun meanLuma(frame: ArgbImage): Float {
+        val step = maxOf(1, frame.width / 256)
+        var s = 0f; var n = 0
+        var y = 0
+        while (y < frame.height) { var x = 0; while (x < frame.width) { s += Px.luma(frame.pixels[y * frame.width + x]); n++; x += step }; y += step }
+        return s / n.coerceAtLeast(1)
+    }
 
     private fun clippedShare(frame: ArgbImage): Float {
         val step = maxOf(1, frame.width / 512)
