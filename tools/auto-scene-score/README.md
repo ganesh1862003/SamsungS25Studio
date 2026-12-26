@@ -6,22 +6,25 @@ How often Auto Scene names the right scene in openly licensed photos, and the to
 |---|---|---|---|
 | `manifest.csv` | 1,017, plus 381 simulated dim copies | Open Images V7 test set | learning |
 | `manifest-2.csv`, `learn-` sets | 1,006, plus dim copies | Open Images V7 validation set | learning |
-| `manifest-2.csv`, `test-` sets | 1,011, plus dim copies | public domain photos from Wikimedia Commons and iNaturalist (PD12M list) | **scoring only** |
+| `manifest-2.csv`, `test-` sets | 1,011, plus dim copies | public domain photos from Wikimedia Commons and iNaturalist (PD12M list) | scoring, and choosing settings |
+| `manifest-2.csv`, `fresh-` sets | 1,066, plus 247 dim copies | public domain photos (other PD12M photos) | **scoring only** |
 
 `exact` is the scene (or scenes) in the photo and `light` the light level, both judged by eye before any scores were seen.
 `accept` is an older, more generous list that also took broad names. `credits.csv` and `sources-2.csv` have the pages, licences
 and, where known, authors. The photos are never committed.
 
 1. The "Auto Scene score" workflow plays each photo to the app's real `SceneAnalyzer` on an emulator (`SceneScoreRecorder`)
-   and commits what the models saw to `observations-2.jsonl.gz`. It only records photos that have no recording yet, so delete
-   that file first after a model change. `observations.jsonl.gz` has the photos of `manifest.csv`.
+   and commits what the models saw to `observations-3.jsonl.gz`. It only records photos that have no recording yet, so delete
+   that file first after a model change. `observations.jsonl.gz` and `observations-2.jsonl.gz` have the learning photos for
+   `learn.py`, and what the app saw before it had its own scene model (`tools/scene-model`).
 2. Score the app on those recordings, with no emulator:
 
-       mkdir -p /tmp/obs && zcat tools/auto-scene-score/observations-2.jsonl.gz > /tmp/obs/o.jsonl
+       mkdir -p /tmp/obs && zcat tools/auto-scene-score/observations-3.jsonl.gz > /tmp/obs/o.jsonl
        S25_SCENE_OBS=/tmp/obs S25_SCENE_OUT=/tmp/scenes.csv S25_SCENE_MANIFEST=$PWD/tools/auto-scene-score/manifest-2.csv \
          ./gradlew -Ps25.jvmOnly=true :engine:director:test --tests '*SceneScoreTest'
        python3 tools/auto-scene-score/report.py /tmp/scenes.csv         # the first 757 photos
        python3 tools/auto-scene-score/report.py /tmp/scenes.csv --new   # the 254 added later
+       python3 tools/auto-scene-score/report.py /tmp/scenes.csv --fresh # the 1,066 fresh ones
 
    Only the exact scene counts as right. A broad name, such as Animal for a cat, has its own column.
 
@@ -39,7 +42,47 @@ compares settings by cross-validation inside the learning photos. Don't tune aga
 
 After changing `subjectKeywords` or `features()`, run `learn.py write` again.
 
-## Score on the test photos (2026-12-25)
+## Score on the fresh photos (2026-12-26)
+
+The `fresh-` photos were labelled by eye before any model saw them, and used for nothing but this score. Both rows are what the
+app's own `SceneAnalyzer` saw on the emulator.
+
+| | photos | right | unclear | broad name | wrong |
+|---|---|---|---|---|---|
+| Learned weights (preview.38) | 1,066 | 68.1% | 21.5% | 2.6% | 7.8% |
+| With the scene model | 1,066 | 82.0% | 12.6% | 0.9% | 4.5% |
+| Learned weights, simulated dim | 247 | 59.1% | 26.3% | 4.9% | 9.7% |
+| With the scene model, simulated dim | 247 | 72.9% | 19.8% | 1.2% | 6.1% |
+
+| Scene | Photos | Before, right | Now, right | Before, wrong | Now, wrong |
+|---|---|---|---|---|---|
+| Sport | 40 | 88% | 98% | 2% | 2% |
+| Street | 68 | 82% | 97% | 1% | 0% |
+| Animal | 19 | 79% | 95% | 0% | 0% |
+| Person | 78 | 92% | 95% | 3% | 1% |
+| Food | 52 | 94% | 94% | 0% | 2% |
+| Building | 130 | 70% | 93% | 7% | 2% |
+| Bird | 12 | 92% | 92% | 0% | 0% |
+| Interior | 44 | 73% | 89% | 0% | 0% |
+| Fireworks | 9 | 78% | 89% | 0% | 0% |
+| Pet | 28 | 82% | 89% | 7% | 0% |
+| Night sky | 8 | 88% | 88% | 0% | 0% |
+| Water | 43 | 88% | 86% | 2% | 2% |
+| Vehicle | 48 | 81% | 83% | 2% | 0% |
+| Text document | 37 | 73% | 81% | 3% | 3% |
+| General | 10 | 50% | 80% | 30% | 20% |
+| Group | 45 | 69% | 80% | 7% | 4% |
+| Landscape | 45 | 62% | 78% | 16% | 7% |
+| Plant | 30 | 77% | 77% | 10% | 17% |
+| Cityscape | 74 | 55% | 77% | 8% | 5% |
+| Drink | 55 | 40% | 76% | 18% | 7% |
+| Event | 27 | 63% | 74% | 0% | 7% |
+| Snow | 39 | 49% | 72% | 13% | 5% |
+| Sky | 14 | 79% | 71% | 7% | 0% |
+| Product | 106 | 25% | 46% | 25% | 14% |
+| Screen | 5 | 20% | 40% | 20% | 40% |
+
+## Before the scene model: score on the test photos (2026-12-25)
 
 | | photos | right | unclear | broad name | wrong |
 |---|---|---|---|---|---|

@@ -46,7 +46,7 @@ class SceneScoreTest {
                 // The photos carry no exposure data, so the light level was judged by eye (the colour of the
                 // light follows from it); the shifts show how much that matters.
                 for (shift in listOf(0.0, -2.0, 2.0)) {
-                    val seen = obs.copy(meteredEv100 = photo[4].toDouble() + shift, sensor = SensorReadout(awbCct = LIGHT_KELVIN.getValue(photo[3])), sceneModel = votes[id])
+                    val seen = obs.copy(meteredEv100 = photo[4].toDouble() + shift, sensor = SensorReadout(awbCct = LIGHT_KELVIN.getValue(photo[3])), sceneModel = votes[id] ?: obs.sceneModel)
                     val s = SceneClassifier.subject(seen)
                     val r = SmartDirector({ PresetLibrary.all }, engine).analyze(seen, CaptureSettings(), ManualLocks(), CameraMode.AUTO_SCENE)
                     // Same test as the camera card: below this it says "Scene unclear" and suggests nothing.
