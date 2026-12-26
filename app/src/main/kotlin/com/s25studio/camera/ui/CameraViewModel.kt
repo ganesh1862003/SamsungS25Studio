@@ -218,6 +218,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 appSettings = s
                 val fastChanged = g.camera.fastCapture != s.fastShutter
                 g.camera.fastCapture = s.fastShutter
+                g.camera.flashMethod = runCatching { com.s25studio.camera.camera.FlashMethod.valueOf(s.flashMethod) }.getOrDefault(com.s25studio.camera.camera.FlashMethod.PRE_FLASH)
                 val procChanged = g.camera.processing != s.processing || g.camera.opticalStabilizationAllowed != s.opticalStabilization
                 g.camera.processing = s.processing
                 g.camera.opticalStabilizationAllowed = s.opticalStabilization
@@ -316,11 +317,17 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     private fun physicalChange(s: CaptureSettings) = wantedPhysical(s)?.first?.cameraId != g.camera.boundPhysicalId
 
-    /** Rebinds if the format or the forced-telephoto stream needs it; true if it rebound. */
+    /** The flash will fire for [s] on the bound camera (asked for, and the camera can do it with these settings). */
+    private fun flashOn(s: CaptureSettings): Boolean = s.flash && cameraState.value.activeLens?.let {
+        com.s25studio.core.model.ControlAvailability.of(s, it, g.device, null)[com.s25studio.core.model.Control.FLASH] == null } == true
+
+    /** Rebinds if the format, the flash or the forced-telephoto stream needs it; true if it rebound. */
     private suspend fun rebindIfNeeded(s: CaptureSettings): Boolean {
         val owner = boundOwner ?: return false; val sp = boundSurface ?: return false
-        if (!g.camera.needsRebind(s.format) && !physicalChange(s)) return false
+        val flashOn = flashOn(s)
+        if (!g.camera.needsRebind(s.format, flashOn) && !physicalChange(s)) return false
         val lens = pickLens(_ui.value.facing) ?: return false
+        g.camera.flashWanted = flashOn
         bindNow(owner, sp, lens, s)
         return true
     }
@@ -393,31 +400,71 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     // ---------------- Settings self-test ----------------
 
-    private suspend fun flashBrightnessCheck(base: CaptureSettings, status: (String) -> Unit): SettingsVerifier.Check {
+    /**
+     * Flash: a photo without flash, then one flash photo with each way of taking it (FlashMethod), all at
+     * 1x in auto exposure and kept out of the library. Each line gives the brightness, ISO, shutter and
+     * whether the flash fired; the brightest way that isn't darker than the photo without flash is kept
+     * for this phone's flash photos.
+     */
+    private suspend fun flashBrightnessCheck(base: CaptureSettings, status: (String) -> Unit): List<SettingsVerifier.Check> {
         fun mean(f: java.io.File): Double {
             val bmp = com.s25studio.camera.processing.BitmapIO.decodeUpright(f.readBytes(), 128)
             val px = IntArray(bmp.width * bmp.height); bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
             return px.sumOf { p -> 0.2126 * ((p shr 16) and 255) + 0.7152 * ((p shr 8) and 255) + 0.0722 * (p and 255) } / px.size
         }
+        fun exif(f: java.io.File): String = runCatching {
+            val e = androidx.exifinterface.media.ExifInterface(f.absolutePath)
+            val iso = e.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, -1)
+            val t = e.getAttributeDouble(androidx.exifinterface.media.ExifInterface.TAG_EXPOSURE_TIME, -1.0)
+            val fl = e.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_FLASH, -1)
+            "ISO $iso, ${if (t > 0) ShutterFormat.format((t * 1e9).toLong()) else "?"}, " + when { fl < 0 -> "flash not recorded"; fl and 1 == 1 -> "flash fired"; else -> "flash did not fire" }
+        }.getOrDefault("no EXIF")
         val dir = g.media.tempDir()
-        val plain = java.io.File(dir, "selftest-noflash.jpg"); val lit = java.io.File(dir, "selftest-flash.jpg")
-        return try {
+        val out = mutableListOf<SettingsVerifier.Check>()
+        val previous = g.camera.flashMethod
+        try {
+            val plain = java.io.File(dir, "selftest-noflash.jpg")
             if (rebindIfNeeded(base)) delay(1200)
             status("Photo without flash"); g.camera.apply(base); delay(800)
             g.camera.captureJpegToFile(plain)
-            status("Photo with flash"); val withFlash = base.copy(flash = true); g.camera.apply(withFlash); delay(800)
-            g.camera.captureJpegToFile(lit)
-            val a = mean(plain); val b = mean(lit)
-            val ok = b >= a * 0.8 || b >= 90.0
-            SettingsVerifier.Check("Flash brightness", "at least as bright as without flash (%.0f/255)".format(a), "%.0f/255".format(b),
-                if (ok) SettingsVerifier.Status.OK else SettingsVerifier.Status.MISMATCH,
-                if (ok) null else "the flash photo came out darker than the same view without flash")
+            val a = mean(plain); val aInfo = exif(plain); plain.delete()
+            val results = mutableListOf<Pair<com.s25studio.camera.camera.FlashMethod, Double>>()
+            for (m in listOf(com.s25studio.camera.camera.FlashMethod.FAST, com.s25studio.camera.camera.FlashMethod.PRE_FLASH,
+                    com.s25studio.camera.camera.FlashMethod.TORCH_AS_FLASH, com.s25studio.camera.camera.FlashMethod.TORCH_SETTLE)) {
+                val f = java.io.File(dir, "selftest-flash-${m.name}.jpg")
+                try {
+                    status("Flash photo: ${m.label}")
+                    g.camera.flashMethod = m
+                    val lit = base.copy(flash = true)
+                    if (rebindIfNeeded(lit)) delay(1200)
+                    g.camera.apply(lit); delay(800)
+                    g.camera.captureJpegToFile(f)
+                    val b = mean(f); results += m to b
+                    val ok = b >= a * 0.8 || b >= 90.0
+                    out += SettingsVerifier.Check("Flash, ${m.label}", "at least as bright as without flash (%.0f/255; %s)".format(a, aInfo), "%.0f/255; %s".format(b, exif(f)),
+                        if (ok) SettingsVerifier.Status.OK else SettingsVerifier.Status.MISMATCH)
+                } catch (e: Exception) {
+                    out += SettingsVerifier.Check("Flash, ${m.label}", "a flash photo", "failed", SettingsVerifier.Status.NOT_REPORTED, e.message)
+                } finally { f.delete() }
+            }
+            val best = results.filter { (_, b) -> b >= a * 0.8 || b >= 90.0 }.maxByOrNull { it.second }?.first
+            if (best != null) {
+                g.camera.flashMethod = best
+                g.settings.update { it.copy(flashMethod = best.name) }
+                out += SettingsVerifier.Check("Flash photos from now on", "a way that works", best.label, SettingsVerifier.Status.OK)
+            } else {
+                g.camera.flashMethod = previous
+                out += SettingsVerifier.Check("Flash photos from now on", "a way that works", "none of the ways gave a bright photo", SettingsVerifier.Status.MISMATCH)
+            }
         } catch (e: Exception) {
-            SettingsVerifier.Check("Flash brightness", "two test photos", "failed", SettingsVerifier.Status.NOT_REPORTED, e.message)
+            g.camera.flashMethod = previous
+            out += SettingsVerifier.Check("Flash brightness", "test photos", "failed", SettingsVerifier.Status.NOT_REPORTED, e.message)
         } finally {
-            plain.delete(); lit.delete()
-            g.camera.apply(_ui.value.settings)
+            val cur = _ui.value.settings
+            if (!rebindIfNeeded(cur)) g.camera.apply(cur)
         }
+        return out
+    }
     }
 
     /** Asks the camera screen to run the self-test as soon as the camera is bound. */

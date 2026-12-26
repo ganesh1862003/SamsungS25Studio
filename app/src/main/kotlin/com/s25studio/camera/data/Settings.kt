@@ -45,6 +45,8 @@ data class AppSettings(
     val autoHdr: Boolean = true,
     /** Set when this phone was seen ignoring a direct telephoto stream (the S25 does): the Telephoto option is then unavailable. */
     val telephotoIgnored: Boolean = false,
+    /** How flash photos are taken (a FlashMethod name), chosen by the self-test on this phone. */
+    val flashMethod: String = "PRE_FLASH",
     val defaultLook: LookId = LookId.NAT,
     val defaultLookIntensity: Float = 1f,
     val jpegQuality: Int = 95,
@@ -84,6 +86,7 @@ class SettingsRepository(private val context: Context) {
         val aiScene = booleanPreferencesKey("ai_scene_check")
         val autoHdr = booleanPreferencesKey("auto_hdr")
         val telephotoIgnored = booleanPreferencesKey("telephoto_ignored")
+        val flashMethod = stringPreferencesKey("flash_method")
         val look = stringPreferencesKey("look")
         val lookIntensity = floatPreferencesKey("look_intensity")
         val jpegQuality = intPreferencesKey("jpeg_quality")
@@ -118,6 +121,7 @@ class SettingsRepository(private val context: Context) {
             aiSceneCheck = p[K.aiScene] ?: d.aiSceneCheck,
             autoHdr = p[K.autoHdr] ?: d.autoHdr,
             telephotoIgnored = p[K.telephotoIgnored] ?: d.telephotoIgnored,
+            flashMethod = p[K.flashMethod] ?: d.flashMethod,
             defaultLook = p[K.look]?.let { runCatching { LookId.valueOf(it) }.getOrNull() } ?: d.defaultLook,
             defaultLookIntensity = p[K.lookIntensity] ?: d.defaultLookIntensity,
             jpegQuality = p[K.jpegQuality] ?: d.jpegQuality,
@@ -141,7 +145,7 @@ class SettingsRepository(private val context: Context) {
             p[K.uiStyle] = n.uiStyle.name; p[K.theme] = n.theme.name; p[K.grid] = n.grid.name
             p[K.histogram] = n.histogram; p[K.zebra] = n.zebra; p[K.zebraThreshold] = n.zebraThreshold
             p[K.peaking] = n.focusPeaking; p[K.level] = n.level; p[K.haptics] = n.haptics
-            p[K.director] = n.smartDirector; p[K.directorAuto] = n.directorAutoApply; p[K.liveCal] = n.liveCalibration; p[K.forceTele] = n.forceTelephoto; p[K.fastShutter] = n.fastShutter; p[K.lowLightMerge] = n.lowLightMerge; p[K.aiScene] = n.aiSceneCheck; p[K.autoHdr] = n.autoHdr; p[K.telephotoIgnored] = n.telephotoIgnored
+            p[K.director] = n.smartDirector; p[K.directorAuto] = n.directorAutoApply; p[K.liveCal] = n.liveCalibration; p[K.forceTele] = n.forceTelephoto; p[K.fastShutter] = n.fastShutter; p[K.lowLightMerge] = n.lowLightMerge; p[K.aiScene] = n.aiSceneCheck; p[K.autoHdr] = n.autoHdr; p[K.telephotoIgnored] = n.telephotoIgnored; p[K.flashMethod] = n.flashMethod
             p[K.look] = n.defaultLook.name; p[K.lookIntensity] = n.defaultLookIntensity; p[K.jpegQuality] = n.jpegQuality
             p[K.keepOriginals] = n.keepOriginals; p[K.stripLocation] = n.stripLocation; p[K.onboarding] = n.onboardingDone
             p[K.processing] = n.processing.name; p[K.ois] = n.opticalStabilization; p[K.png] = n.capturePng

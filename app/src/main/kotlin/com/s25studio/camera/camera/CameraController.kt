@@ -82,12 +82,36 @@ data class CameraState(
  * Every control is gated on the capabilities reported for the bound camera.
  */
 @OptIn(ExperimentalCamera2Interop::class)
+/**
+ * How a flash photo is taken. Phones differ, and on the Galaxy S25 the first two app builds with flash
+ * gave photos at ISO 50, 1/60 s that were far darker than without flash (self-test 38/255 against
+ * 131/255), so the self-test tries each way on the phone and the app keeps the one that works.
+ */
+enum class FlashMethod(val label: String) {
+    /** Flash fired by the camera, full pre-flash metering and 3A wait (CameraX MAXIMIZE_QUALITY). */
+    PRE_FLASH("camera flash with full pre-flash metering"),
+    /** CameraX turns the LED on as a torch, meters with it, then captures (FLASH_TYPE_USE_TORCH_AS_FLASH). */
+    TORCH_AS_FLASH("LED lit through the metering and the shot"),
+    /** The app turns the torch on, lets auto exposure settle on the lit scene, then captures without flash. */
+    TORCH_SETTLE("torch on, exposure settles, then the shot"),
+    /** The fast capture path the app used before (zero shutter lag or minimum latency). */
+    FAST("fast capture path"),
+}
+
 class CameraController(private val context: Context, private val device: () -> DeviceCapabilities? = { null }) {
+    /** How flash photos are taken; set from the self-test's result. */
+    @Volatile var flashMethod: FlashMethod = FlashMethod.PRE_FLASH
+    /** The current settings ask for flash (the capture pipeline is bound for it). */
+    @Volatile var flashWanted: Boolean = false
+    private var boundFlashConfig: String? = null
+    private fun flashConfig(flash: Boolean) = if (!flash || flashMethod == FlashMethod.TORCH_SETTLE) "none" else flashMethod.name
     /** What the last [apply] asked the camera for, for the self-test and the photo's record. */
     @Volatile var lastPlan: ControlPlan? = null
         private set
 
     private val TAG = "S25Camera"
+    /** How long the torch stays on before a torch-settle flash shot, for exposure and focus to settle. */
+    private val TORCH_SETTLE_MS = 1200L
     private val mainExecutor = ContextCompat.getMainExecutor(context)
     val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
@@ -196,17 +220,22 @@ class CameraController(private val context: Context, private val device: () -> D
         // shutter lag where the camera supports it (the frame already in the ring buffer when the
         // button is pressed), otherwise MINIMIZE_LATENCY. RAW and Ultra HDR keep MAXIMIZE_QUALITY.
         val plainJpeg = !(format.needsRaw && rawJpeg) && !(format == ImageFormat.ULTRA_HDR && ultraHdr)
+        val flashCfg = flashConfig(flashWanted)
         val captureMode = when {
+            // A flash shot needs the full pre-flash sequence; the fast paths skip or shorten it.
+            flashCfg == FlashMethod.PRE_FLASH.name || flashCfg == FlashMethod.TORCH_AS_FLASH.name -> ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
             !fastCapture || !plainJpeg -> ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
             camInfo?.isZslSupported == true -> ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG
             else -> ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
         }
         boundFastCapture = fastCapture
         boundCaptureMode = captureMode
+        boundFlashConfig = flashCfg
         val icBuilder = ImageCapture.Builder()
             .setCaptureMode(captureMode)
             .setJpegQuality(100)
             .setTargetRotation(targetRotation)
+            .also { if (flashCfg == FlashMethod.TORCH_AS_FLASH.name) it.setFlashType(ImageCapture.FLASH_TYPE_USE_TORCH_AS_FLASH) }
         when {
             format.needsRaw && rawJpeg -> icBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
             format == ImageFormat.ULTRA_HDR && ultraHdr -> icBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR)
@@ -274,8 +303,9 @@ class CameraController(private val context: Context, private val device: () -> D
     var boundCaptureMode: Int = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
         private set
 
-    fun needsRebind(format: ImageFormat): Boolean {
+    fun needsRebind(format: ImageFormat, flash: Boolean = flashWanted): Boolean {
         if (boundFastCapture != null && boundFastCapture != fastCapture) return true
+        if (boundFlashConfig != null && boundFlashConfig != flashConfig(flash)) return true
         val last = lastAppliedFormat ?: return true
         fun cls(f: ImageFormat) = when { f.needsRaw -> 1; f == ImageFormat.ULTRA_HDR -> 2; else -> 0 }
         return cls(last) != cls(format)
@@ -309,7 +339,17 @@ class CameraController(private val context: Context, private val device: () -> D
     }
 
     fun setFlash(on: Boolean) {
-        imageCapture?.flashMode = if (on) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        flashWanted = on
+        imageCapture?.flashMode = if (on && flashMethod != FlashMethod.TORCH_SETTLE) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+    }
+
+    /** Torch-settle flash: LED on, let auto exposure and focus settle on the lit scene, take the shot, LED off. */
+    private suspend fun <T> withTorchIfNeeded(block: suspend () -> T): T {
+        val cam = camera
+        if (!flashWanted || flashMethod != FlashMethod.TORCH_SETTLE || cam == null) return block()
+        runCatching { cam.cameraControl.enableTorch(true).await() }
+        kotlinx.coroutines.delay(TORCH_SETTLE_MS)
+        try { return block() } finally { runCatching { cam.cameraControl.enableTorch(false).await() } }
     }
 
     /** Tap to focus/meter at normalised preview coordinates. */
@@ -536,7 +576,7 @@ class CameraController(private val context: Context, private val device: () -> D
     }
 
     /** Capture a JPEG to a file (CameraX writes EXIF incl. orientation). */
-    suspend fun captureJpegToFile(file: File): File = whileCapturing { captureJpegNow(file) }
+    suspend fun captureJpegToFile(file: File): File = whileCapturing { withTorchIfNeeded { captureJpegNow(file) } }
 
     private suspend fun captureJpegNow(file: File): File {
         val ic = imageCapture ?: error("Camera not ready")
@@ -553,7 +593,7 @@ class CameraController(private val context: Context, private val device: () -> D
      * JPEG to [jpegFile] for look processing. Returns the DNG uri, or null if RAW was not produced.
      */
     @SuppressLint("RestrictedApi")
-    suspend fun captureRawAndJpeg(rawOptions: ImageCapture.OutputFileOptions, jpegFile: File): android.net.Uri? = whileCapturing { captureRawAndJpegNow(rawOptions, jpegFile) }
+    suspend fun captureRawAndJpeg(rawOptions: ImageCapture.OutputFileOptions, jpegFile: File): android.net.Uri? = whileCapturing { withTorchIfNeeded { captureRawAndJpegNow(rawOptions, jpegFile) } }
 
     @SuppressLint("RestrictedApi")
     private suspend fun captureRawAndJpegNow(rawOptions: ImageCapture.OutputFileOptions, jpegFile: File): android.net.Uri? {

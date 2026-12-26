@@ -1,3 +1,10 @@
+# S25 Camera Studio 0.9.0-preview.40
+
+The preview.39 self-test showed flash photos still far too dark (38/255 against 131/255 without flash), so this build stops guessing:
+
+- **Flash photos use the full pre-flash sequence.** Before, a flash photo went through the fast capture path (zero shutter lag), which can skip or shorten the pre-flash metering. With flash on, the camera is now set up for the full sequence; switching flash on or off takes a moment while it does.
+- **The self-test tries four ways of taking a flash photo** and reports, for each, the brightness, ISO, shutter and whether the flash fired: the fast path (as in preview.39), the camera's flash with full pre-flash metering, the LED lit through the metering and the shot, and the torch on with exposure settling before the shot. The brightest way that isn't darker than the photo without flash is kept for this phone's flash photos from then on. None of the test photos are saved.
+
 # S25 Camera Studio 0.9.0-preview.39
 
 After the preview.38 self-test (20 passed, 0 failed) and two dark flash photos:
