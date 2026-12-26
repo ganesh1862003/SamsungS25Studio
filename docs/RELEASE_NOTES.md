@@ -1,3 +1,14 @@
+# Next build: the photos taken most
+
+Selfies, food, travel, sky, moon, sun, nature and parties, checked from the light in the scene to the saved photo.
+
+- **The moon has its craters.** In Auto Scene and Night, a dark view with a bright spot starts with one frame exposed for the moon. If it shows a shape of exactly the moon's size at that zoom, six such frames are merged. With only sky around it, that is the photo. With roofs or a street in view, the moon is placed into the normal night photo. A lamp or window doesn't match, and the shot carries on as before. Until now the moon was a white disc, or a pale one with a doubled edge.
+- **Sunsets are merged from three exposures** when the view shows a sunset sky with nobody in front of it, so the sun is a clean disc in a coloured sky.
+- **HDR merges no longer double the sun or blacken the land under it.** The merge now stops at strong edges and is never darker than the normal photo, except in the brightest parts.
+- **Merged frames line up exactly.** The old way was often a pixel off in 7-megapixel test frames, and on three smooth or dark photos 11 to 127 pixels off, even when nothing had moved. The new one was within a pixel on 11 of 12 real photos. One very dark sunset stays about 10 pixels off if the phone moves.
+- **Dark areas keep their detail.** The Natural look took very dark grey (12 of 255) to 3, so the land in sunsets and the dark side of party photos went solid black. This changes the other looks a little too.
+- **People moving in dim light** get 1/100 s frames instead of 1/50 s, unless it is so dark that this would cost too much noise.
+
 # S25 Camera Studio 0.9.0-preview.43: better selfies and portraits
 
 - **Portrait mode blurs the background**, on the front and back cameras. Until now it only changed the colours. People are cut out down to the hair by a new on-phone model (MODNet, 13 MB), and the depth model makes the blur grow with distance: things a person holds and the ground at their feet stay sharp, and lights open into discs. Groups keep every face sharp. The blur is added while the photo is saved, not in the live view. It is part of the photo's edits, so Lens blur in the editor can change or remove it. Settings > Selfies and portraits sets the strength (Off, Light, Medium, Strong).

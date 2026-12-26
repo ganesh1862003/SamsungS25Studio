@@ -34,11 +34,11 @@ object HandheldNight {
      * normal frame is fine (bright enough, or already fast).
      */
     /**
-     * [highlightClip] is the share of the view already washed out to white: then no gain is added after
+     * [moving]: the live view shows movement that isn't the hand's. [highlightClip] is the share of the view already washed out to white: then no gain is added after
      * the merge (S25, 25 Dec: a cake on a white plate got +0.5 EV while the app's own tip asked for
      * -0.7 EV, and the plate and white chocolate lost their detail).
      */
-    fun plan(autoIso: Int?, autoExposureNs: Long?, lens: LensInfo, people: Boolean, focalEq35: Double? = null, highlightClip: Float = 0f): Plan? {
+    fun plan(autoIso: Int?, autoExposureNs: Long?, lens: LensInfo, people: Boolean, focalEq35: Double? = null, highlightClip: Float = 0f, moving: Boolean = false): Plan? {
         val iso = autoIso ?: return null
         val t = (autoExposureNs ?: return null) / 1e9
         val isoR = lens.isoRange ?: return null
@@ -61,9 +61,12 @@ object HandheldNight {
         val base = 1.0 / 50
         // Stock S25 keeps 1/33 s from 3x to 5x in dim light (612 measured photos): two stops of OIS credit.
         val lensLimit = focalEq35?.takeIf { it > 0 }?.let { credit / it } ?: base
-        val frameT = flickerSafe(minOf(base, lensLimit)).coerceIn(tR.lower / 1e9, tR.upper / 1e9)
         val light = iso * t // ISO-seconds auto exposure wanted
         val isoCap = min(isoR.upper, 6400)
+        // People seen moving (dancing, a party): the merge keeps them from one frame, so that frame has to be
+        // sharp by itself. 1/100 s, unless it is so dark that they would need more than a stop of gain.
+        val dance = people && moving && light / (isoCap * 0.01) <= 2.0
+        val frameT = flickerSafe(minOf(if (dance) 0.01 else base, lensLimit)).coerceIn(tR.lower / 1e9, tR.upper / 1e9)
         val frameIso = (light / frameT).coerceIn(isoR.lower.toDouble(), isoCap.toDouble())
         val gain = if (highlightClip > CLIP_NO_GAIN) 0.0 else log2(light / (frameIso * frameT)).coerceIn(0.0, MAX_GAIN_EV)
         // Each stop of gain doubles the noise; more frames pay it back (noise falls with sqrt(frames)).

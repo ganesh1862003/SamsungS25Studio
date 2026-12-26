@@ -969,7 +969,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         viewModelScope.launch {
             val outcome = runCatching {
                 g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens), autoHdrClip(ui, lens),
-                    lastMl?.faces.orEmpty().map { com.s25studio.engine.imaging.computational.FaceLift.Box(it.left, it.top, it.right, it.bottom) })
+                    lastMl?.faces.orEmpty().map { com.s25studio.engine.imaging.computational.FaceLift.Box(it.left, it.top, it.right, it.bottom) },
+                    moonFocal(ui, lens), onSunset(ui))
             }
             outcome.onSuccess { o ->
                 val pending = o.pendingSave
@@ -1077,8 +1078,34 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         // the normal frame wherever things moved, so it would cost a second and gain nothing.
         if ((lastStats?.frameDifference ?: 0f) > 0.06f || (motion.value?.angularVelocity ?: 0f) > 0.35f) return null
         val clip = lastStats?.highlightClipFraction ?: return null
-        return clip.takeIf { it > 0.08f }
+        return clip.takeIf { it > 0.08f || onSunset(ui) }
     }
+
+    /** True when a shot right now would first look for the moon and expose for it. */
+    fun autoMoon(): Boolean = activeLens()?.let { moonFocal(_ui.value, it) != null } == true
+
+    /** True when that merge would be for a sunset. */
+    fun autoSunset(): Boolean = autoHdrs() && onSunset(_ui.value)
+
+    /** Exposure, drive and format are the app's to choose: nothing locked or set by the user, one JPEG, no flash. */
+    private fun autoMayChoose(ui: CameraUiState, lens: LensInfo): Boolean {
+        val s = ui.settings
+        return lens.supportsManualSensor && s.iso == null && s.shutterNs == null && !ui.locks.iso && !ui.locks.shutter && !ui.locks.ev &&
+            !(s.flash && lens.flashAvailable) && !s.format.needsRaw && s.format != ImageFormat.ULTRA_HDR
+    }
+
+    /** Auto Scene or Night with what may be the moon in view: the focal length in use, for its size in the photo. */
+    private fun moonFocal(ui: CameraUiState, lens: LensInfo): Double? {
+        val s = ui.settings
+        val single = s.drive == DriveMode.SINGLE || s.drive == DriveMode.TIMER
+        if (!(ui.mode == CameraMode.AUTO_SCENE && single) && !(ui.mode == CameraMode.NIGHT && s.drive == DriveMode.NIGHT_STACK)) return null
+        if (ui.facing != LensFacing.BACK || !autoMayChoose(ui, lens) || onScreen(ui)) return null
+        if (!com.s25studio.engine.director.AutoSceneGuard.maybeMoon(lastObs, ui.report?.subject?.value, ui.report?.sceneEv100)) return null
+        return (lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio).takeIf { it > 0 }
+    }
+
+    /** A sunset is worth the three-exposure merge even when only the sun itself is washed out. */
+    private fun onSunset(ui: CameraUiState): Boolean = com.s25studio.engine.director.AutoSceneGuard.sunset(lastObs, ui.report?.lighting?.value, ui.report?.sceneEv100)
 
     /** The camera is pointed at a screen or projection: a moving picture that a merge would smear. */
     private fun onScreen(ui: CameraUiState): Boolean = ui.report?.let { com.s25studio.engine.director.AutoSceneGuard.screen(lastObs, it.subject.value, it.subject.confidence, it.sceneEv100) } == true
@@ -1096,7 +1123,9 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val r = cameraState.value.readout
         val people = com.s25studio.engine.director.AutoSceneGuard.people(lastObs, ui.report?.subject?.value)
         val focal = lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio
-        return com.s25studio.engine.exposure.HandheldNight.plan(r.iso, r.exposureNs, lens, people, focal.takeIf { it > 0 }, lastStats?.highlightClipFraction ?: 0f)
+        return com.s25studio.engine.exposure.HandheldNight.plan(r.iso, r.exposureNs, lens, people, focal.takeIf { it > 0 }, lastStats?.highlightClipFraction ?: 0f,
+            // The view changes by more than the hand's own movement explains.
+            moving = (lastStats?.frameDifference ?: 0f) - (motion.value?.angularVelocity ?: 0f) * 0.02f > 0.04f)
     }
 
     /**

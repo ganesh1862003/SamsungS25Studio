@@ -124,4 +124,17 @@ class ColorPipelineTest {
         val g = ColorMath.whiteBalanceGains(3200f)
         assertTrue(g[2] > g[0]) // tungsten needs more blue gain
     }
+
+    /** Natural took grey 12 of 255 to 3: the land in a sunset and the dark parts of a party photo went solid black. */
+    @Test fun looksKeepDeepShadowsApart() {
+        val o = Rgb()
+        for ((id, least) in listOf(com.s25studio.core.model.LookId.NAT to 0.75f, com.s25studio.core.model.LookId.VIB to 0.55f, com.s25studio.core.model.LookId.LUX to 0.75f)) {
+            val lut = Lut3D.bake(SignatureLooks.gradeAt(id, 1f)); var before = -1f
+            for (v in 0..80) {
+                val x = v / 255f; lut.apply(x, x, x, o)
+                assertTrue("$id: brighter in, darker out at $v", o.g >= before - 1e-4f); before = o.g
+                if (v in 10..40) assertTrue("$id: grey $v comes out as ${o.g * 255}", o.g >= x * least)
+            }
+        }
+    }
 }
