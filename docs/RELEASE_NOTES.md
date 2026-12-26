@@ -1,3 +1,13 @@
+# Next build: better selfies and portraits
+
+- **Portrait mode blurs the background**, on the front and back cameras. Until now it only changed the colours. People are cut out down to the hair by a new on-phone model (MODNet, 13 MB), and the depth model makes the blur grow with distance: things a person holds and the ground at their feet stay sharp, and lights open into discs. Groups keep every face sharp. The blur is added while the photo is saved, not in the live view. It is part of the photo's edits, so Lens blur in the editor can change or remove it. Settings > Selfies and portraits sets the strength (Off, Light, Medium, Strong).
+- **Backlit faces are brightened** when the background is much brighter than the face. Dark skin in even light is left as it is.
+- **Looks no longer sharpen skin.** Their sharpening, texture and clarity are cut to a fifth on skin and stay in full on eyes, hair and clothes.
+- **Skin is found from the faces in the photo**, so the Portrait tool works for every skin tone and leaves wooden tables alone.
+- **Two new choices**: "Skin: Soft" for lightly evened skin, and "Save selfies as previewed" for mirrored selfies. Both are off by default.
+- **Person masks in the editor** use the new model, and batch exports now include them (before, a batch export of a photo with a person mask or subject blur used the centre of the photo instead).
+- Photos saved without keeping the original no longer get their look applied a second time in the editor.
+
 # S25 Camera Studio 0.9.0-preview.42
 
 After a preview.41 food photo (ISO 2000, a 4-frame low-light merge):

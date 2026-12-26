@@ -337,6 +337,11 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             if (r.sky.active) TextButton(onClick = { vm.edit { it.copy(sky = it.sky.copy(cloudSeed = it.sky.cloudSeed + 1)) } }) { Text("New clouds") }
             Sliders(params, r, vm)
         }
+        EditorTool.PORTRAIT -> {
+            androidx.compose.runtime.LaunchedEffect(Unit) { vm.segmentSubject(quiet = true) }
+            if (ui.segmenting) Note("Finding people on this phone…")
+            Sliders(params, r, vm)
+        }
         else -> Sliders(params, r, vm)
     }
 }

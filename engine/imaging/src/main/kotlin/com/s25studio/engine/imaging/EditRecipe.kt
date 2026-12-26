@@ -62,7 +62,8 @@ data class Effects(
 enum class FocusArea(val label: String) { SUBJECT("Subject"), ELLIPSE("Ellipse"), LINEAR("Band"), DEPTH("Depth") }
 
 /**
- * Synthetic shallow depth of field. With [FocusArea.SUBJECT] the person mask stays sharp; the
+ * Synthetic shallow depth of field. With [FocusArea.SUBJECT] the people stay sharp and
+ * the background blurs more the farther it is behind them (when a depth map is given); the
  * other areas are a feathered ellipse or a horizontal band (tilt-shift) around [cx], [cy].
  */
 @Serializable
@@ -174,7 +175,12 @@ data class EditRecipe(
     val sky: SkyReplace = SkyReplace(),
 ) {
     /** True when rendering this recipe uses the depth map. */
-    val needsDepth: Boolean get() = !relight.isNeutral || (lensBlur.active && lensBlur.focus == FocusArea.DEPTH)
+    val needsDepth: Boolean get() = !relight.isNeutral || (lensBlur.active && (lensBlur.focus == FocusArea.DEPTH || lensBlur.focus == FocusArea.SUBJECT))
+    /** True when rendering this recipe uses the person mask. */
+    val needsPerson: Boolean get() = (lensBlur.active && lensBlur.focus == FocusArea.SUBJECT) || (motionBlur.active && motionBlur.target != BlurTarget.WHOLE) ||
+        !portrait.isNeutral || masks.any { it.enabled && (it.shape is MaskShape.Subject || it.shape is MaskShape.Background) }
+    /** True when rendering this recipe treats faces differently: the Portrait tool, or a look that sharpens. */
+    val needsFaces: Boolean get() = !portrait.isNeutral || (lensBlur.active && lensBlur.focus == FocusArea.SUBJECT) || look != LookId.NONE
     /** True when rendering this recipe uses the sky mask. */
     val needsSky: Boolean get() = sky.active || masks.any { it.enabled && it.shape is MaskShape.Sky }
 

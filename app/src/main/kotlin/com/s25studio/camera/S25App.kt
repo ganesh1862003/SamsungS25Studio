@@ -31,10 +31,11 @@ class AppGraph(val context: Context) {
     val compatibility: ModeCompatibility by lazy { ModeCompatibility(device, motion.hasGyroscope) }
     val presetEngine: PresetEngine by lazy { PresetEngine(device, compatibility) }
     val camera: CameraController by lazy { CameraController(context) { device } }
-    val pipeline: CapturePipeline by lazy { CapturePipeline(camera, media, db.photos(), motion) }
+    val pipeline: CapturePipeline by lazy { CapturePipeline(camera, media, db.photos(), motion, people, sceneModels) }
     val exporter: Exporter by lazy { Exporter(context, media) }
     val looks: LookStore by lazy { LookStore(context) }
     val sceneModels: SceneModels by lazy { SceneModels(context) }
+    val people: com.s25studio.camera.processing.PeopleFinder by lazy { com.s25studio.camera.processing.PeopleFinder(sceneModels) }
     val photoAi: PhotoAi by lazy { NanoPhotoAi() }
 }
 

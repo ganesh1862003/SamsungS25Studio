@@ -58,6 +58,13 @@ object Blur {
         }
     }
 
+    /** Maximum filter (grows bright areas by [r] pixels); only run on proxies. */
+    fun maxFilter(src: FloatPlane, r: Int): FloatPlane {
+        val neg = minFilter(FloatPlane(src.width, src.height, FloatArray(src.data.size) { -src.data[it] }), r)
+        for (i in neg.data.indices) neg.data[i] = -neg.data[i]
+        return neg
+    }
+
     /** Minimum filter (used by the dark-channel dehaze). Separable, O(r) per pixel; only run on proxies. */
     fun minFilter(src: FloatPlane, r: Int): FloatPlane {
         val w = src.width; val h = src.height

@@ -1139,7 +1139,9 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             ).joinToString(" · "),
         )
         return CaptureMeta(ui.mode, ui.preset?.id, lines.joinToString("\n"), appSettings.stripLocation, appSettings.keepOriginals, st.jpegQuality, png = appSettings.capturePng, meteredEv100 = lastMeteredEv,
-            digitalZoom = digitalZoomNow(ui))
+            digitalZoom = digitalZoomNow(ui),
+            finish = com.s25studio.engine.imaging.PortraitFinish.plan(ui.mode, ui.preset?.id, st.drive, st.look, ui.facing == LensFacing.FRONT,
+                appSettings.portraitBlur, appSettings.skinFinish, appSettings.mirrorSelfies))
     }
 
     private fun panorama() {

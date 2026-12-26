@@ -63,6 +63,9 @@ object BitmapIO {
         return out
     }
 
+    /** Left and right swapped, as in the selfie preview. */
+    fun mirror(bmp: Bitmap): Bitmap = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postScale(-1f, 1f) }, true)
+
     fun sampleSize(w: Int, h: Int, maxDim: Int): Int {
         var s = 1
         while (maxOf(w, h) / (s * 2) >= maxDim) s *= 2
