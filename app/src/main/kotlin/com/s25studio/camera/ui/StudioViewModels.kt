@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -178,7 +179,11 @@ class SettingsViewModel(private val g: AppGraph) : ViewModel() {
 // ---------------------------------------------------------------- Library
 
 class LibraryViewModel(private val g: AppGraph) : ViewModel() {
-    val photos: StateFlow<List<PhotoEntity>> = g.db.photos().observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // The flow outlives the screen by 5 s; if the database is closed in that time (tests close it after
+    // each case) the query must end quietly instead of crashing the app's main thread.
+    val photos: StateFlow<List<PhotoEntity>> = g.db.photos().observeAll()
+        .catch { e -> android.util.Log.w("Library", "photo list query ended", e) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val thumbs = HashMap<Long, Bitmap>()
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
