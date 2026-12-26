@@ -22,7 +22,10 @@ def outcome(t, shown):
 
 def main():
     path = [a for a in sys.argv[1:] if not a.startswith("--")][0]
-    def counts(set_): return "--all" in sys.argv or (set_.startswith("test-") and set_.startswith("test-new-") == ("--new" in sys.argv))
+    def counts(set_):
+        if "--all" in sys.argv: return True
+        if "--fresh" in sys.argv: return set_.startswith("fresh-")
+        return set_.startswith("test-") and set_.startswith("test-new-") == ("--new" in sys.argv)
     rows = [r for r in csv.DictReader(open(path)) if r["id"] in truth and counts(truth[r["id"]]["set"])]
     for shift, dim in (("0.0", False), ("-2.0", False), ("2.0", False), ("0.0", True)):
         c = collections.Counter(outcome(truth[r["id"]], r["shown"]) for r in rows if r["ev_shift"] == shift and r["id"].endswith("-dim") == dim)
