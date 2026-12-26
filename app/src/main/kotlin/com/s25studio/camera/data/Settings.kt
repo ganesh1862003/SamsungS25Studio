@@ -86,7 +86,8 @@ class SettingsRepository(private val context: Context) {
         val aiScene = booleanPreferencesKey("ai_scene_check")
         val autoHdr = booleanPreferencesKey("auto_hdr")
         val telephotoIgnored = booleanPreferencesKey("telephoto_ignored")
-        val flashMethod = stringPreferencesKey("flash_method")
+        // v2: preview.40's self-test saved the brightest method (the torch, at ISO 785); that choice is dropped.
+        val flashMethod = stringPreferencesKey("flash_method_v2")
         val look = stringPreferencesKey("look")
         val lookIntensity = floatPreferencesKey("look_intensity")
         val jpegQuality = intPreferencesKey("jpeg_quality")

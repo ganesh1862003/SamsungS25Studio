@@ -434,7 +434,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             status("Photo without flash"); g.camera.apply(base); delay(800)
             g.camera.captureJpegToFile(plain)
             val a = mean(plain); val aInfo = exif(plain); plain.delete()
-            val results = mutableListOf<Pair<com.s25studio.camera.camera.FlashMethod, Double>>()
+            val results = mutableListOf<Triple<com.s25studio.camera.camera.FlashMethod, Double, Int>>()
             for (m in listOf(com.s25studio.camera.camera.FlashMethod.FAST, com.s25studio.camera.camera.FlashMethod.PRE_FLASH,
                     com.s25studio.camera.camera.FlashMethod.TORCH_AS_FLASH, com.s25studio.camera.camera.FlashMethod.TORCH_SETTLE)) {
                 val f = java.io.File(dir, "selftest-flash-${m.name}.jpg")
@@ -445,7 +445,9 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     if (rebindIfNeeded(lit)) delay(1200)
                     g.camera.apply(lit); delay(800)
                     g.camera.captureJpegToFile(f)
-                    val b = mean(f); results += m to b
+                    val b = mean(f)
+                    val iso = runCatching { androidx.exifinterface.media.ExifInterface(f.absolutePath).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, -1) }.getOrDefault(-1)
+                    results += Triple(m, b, iso)
                     val ok = b >= a * 0.8 || b >= 90.0
                     out += SettingsVerifier.Check("Flash, ${m.label}", "at least as bright as without flash (%.0f/255; %s)".format(a, aInfo), "%.0f/255; %s".format(b, exif(f)),
                         if (ok) SettingsVerifier.Status.OK else SettingsVerifier.Status.MISMATCH)
@@ -453,7 +455,10 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     out += SettingsVerifier.Check("Flash, ${m.label}", "a flash photo", "failed", SettingsVerifier.Status.NOT_REPORTED, e.message)
                 } finally { f.delete() }
             }
-            val best = results.filter { (_, b) -> b >= a * 0.8 || b >= 90.0 }.maxByOrNull { it.second }?.first
+            // Not the most light: the cleanest photo of normal brightness. The phone's own flash metering
+            // (S25, preview.40: ISO 104 at 121/255) beats a torch photo that is brighter only because the
+            // exposure ran high (ISO 785 at 188/255, noisier, and it can wash out a near face).
+            val best = flashChoice(results.map { (m, b, iso) -> Triple(m, b, iso) }, a)
             if (best != null) {
                 g.camera.flashMethod = best
                 g.settings.update { it.copy(flashMethod = best.name) }
@@ -470,6 +475,13 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             if (!rebindIfNeeded(cur)) g.camera.apply(cur)
         }
         return out
+    }
+
+    private fun flashChoice(results: List<Triple<com.s25studio.camera.camera.FlashMethod, Double, Int>>, plain: Double): com.s25studio.camera.camera.FlashMethod? {
+        val ok = results.filter { (_, b, _) -> (b >= plain * 0.8 || b >= 90.0) && b <= 215.0 }
+        // Prefer the camera's own flash metering when it worked; else the lowest ISO, then nearest to mid brightness.
+        return ok.firstOrNull { it.first == com.s25studio.camera.camera.FlashMethod.PRE_FLASH }?.first
+            ?: ok.minWithOrNull(compareBy<Triple<com.s25studio.camera.camera.FlashMethod, Double, Int>> { if (it.third > 0) it.third else Int.MAX_VALUE }.thenBy { kotlin.math.abs(it.second - 118.0) })?.first
     }
 
     /** Asks the camera screen to run the self-test as soon as the camera is bound. */

@@ -1,3 +1,8 @@
+# S25 Camera Studio 0.9.0-preview.41
+
+- **Auto Scene names the scene with the app's own scene model** (merged from the accuracy work): on 1,066 fresh photos the exact scene is right 82% of the time (was 68%) and wrong 4.5% (was 7.8%). It runs on the phone, about five looks a second; the self-test line "On-device scene models" shows its time per frame. The app is about 17 MB larger.
+- **Flash uses the phone's own flash metering.** Your preview.40 self-test proved the cause of the dark flash photos: the fast capture path gave 33/255 with flash, the full pre-flash sequence 121/255 at ISO 104, and the torch method 188/255 at ISO 785. The self-test kept the brightest (the torch); it now keeps the cleanest photo of normal brightness, preferring the camera's own flash metering, and the earlier torch choice is dropped. Flash photos use the full pre-flash sequence by default.
+
 # S25 Camera Studio 0.9.0-preview.40
 
 The preview.39 self-test showed flash photos still far too dark (38/255 against 131/255 without flash), so this build stops guessing:
