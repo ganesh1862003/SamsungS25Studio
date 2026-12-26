@@ -72,6 +72,19 @@ object FocusRange {
 }
 
 /**
+ * The bound camera as the lens taking the picture makes it behave. The S25's logical back camera 0
+ * reports no optical stabilisation of its own, while its main lens 5 and 3x lens 6 have it; shutter
+ * limits for shake must use the physical lens's stabilisation, or every handheld shot on the main lens
+ * is planned as if unstabilised (a shutter two stops faster and ISO two stops higher than needed).
+ */
+object LensInUse {
+    fun at(device: DeviceCapabilities?, base: LensInfo, zoomRatio: Float, readout: SensorReadout?): LensInfo {
+        val phys = FocusRange.physicalLens(device, base, zoomRatio, readout) ?: return base
+        return if (phys.opticalStabilization == base.opticalStabilization) base else base.copy(opticalStabilization = phys.opticalStabilization)
+    }
+}
+
+/**
  * What the camera request will carry for each control, decided from the settings and the lens in use.
  * [CameraController] sends exactly this, so a sweep over this object checks every control, lens and
  * mode without a phone. Anything asked for that the lens can't do is listed in [unavailable] with the
@@ -113,8 +126,10 @@ data class ControlPlan(
             if (s.flash && !flash) why[Control.FLASH] = avail[Control.FLASH]!!
             val ae = when {
                 manual -> AeMode.OFF
-                // CameraX picks the flash AE mode itself, but the app's own options replace CameraX's, so
-                // the app must ask for the flash mode or the flash never fires.
+                // What the shot will use. CameraController sends only OFF itself: in auto exposure the AE
+                // mode is left to CameraX, which switches to the flash mode and runs the flash
+                // pre-metering for the shot (an app-set mode replaced CameraX's: no flash in preview.37,
+                // dark flash photos in preview.38).
                 flash && AeMode.ON_ALWAYS_FLASH in lens.aeModes -> AeMode.ON_ALWAYS_FLASH
                 else -> AeMode.ON
             }

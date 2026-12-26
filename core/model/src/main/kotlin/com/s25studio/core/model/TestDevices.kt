@@ -47,7 +47,7 @@ object TestDevices {
     /**
      * The Galaxy S25 (SM-S931B) cameras as its own report gave them on 2026-12-07: logical back camera 0
      * over the ultra-wide 2 (fixed focus), main 5 (focuses from 10 cm) and 3x telephoto 6 (from 40 cm),
-     * and front camera 1 (no flash). Mode lists and metering regions were not in the report: these are
+     * and front camera 1 (no flash). As on the phone, logical camera 0 reports no OIS while lenses 5 and 6 do. Mode lists and metering regions were not in the report: these are
      * the usual Samsung values, and the control sweep also runs without them.
      */
     object GalaxyS25 {
@@ -67,12 +67,13 @@ object TestDevices {
                 maxMeteringRegionsAe = 1, maxMeteringRegionsAf = 1, maxMeteringRegionsAwb = 1,
                 jpegSizes = listOf(px), rawSizes = listOf(px), opticalStabilization = ois, flashAvailable = facing == LensFacing.BACK)
         }
-        val logical = lens("0", LensFacing.BACK, 5.4f, 22.5f, 1.8f, 25, 20059, 7, Size(4080, 3060), 10f, true, FloatRangeS(0.6f, 10f))
+        val logical = lens("0", LensFacing.BACK, 5.4f, 22.5f, 1.8f, 25, 20059, 7, Size(4080, 3060), 10f, false, FloatRangeS(0.6f, 10f))
             .let { it.copy(isLogicalMultiCamera = true, physicalCameraIds = listOf("2", "5", "6"), capabilities = it.capabilities + CameraCapability.LOGICAL_MULTI_CAMERA) }
         val ultraWide = lens("2", LensFacing.BACK, 2.2f, 13.2f, 2.2f, 48, 20059, 7, Size(4000, 3000), 0f, false)
         val wide = lens("5", LensFacing.BACK, 5.4f, 22.5f, 1.8f, 25, 43858, 4, Size(4080, 3060), 10f, true)
         val tele = lens("6", LensFacing.BACK, 7.0f, 66.5f, 2.4f, 25, 30740, 5, Size(3648, 2736), 2.5f, true)
         val front = lens("1", LensFacing.FRONT, 3.3f, 25.5f, 2.2f, 43, 12400, 5, Size(4000, 3000), 5f, false)
-        val device = DeviceCapabilities("samsung", "SM-S931B", 37, listOf(logical, ultraWide, wide, tele, front), "0")
+        val front2 = lens("3", LensFacing.FRONT, 3.3f, 30.5f, 2.2f, 43, 31060, 5, Size(3392, 2544), 5f, false)
+        val device = DeviceCapabilities("samsung", "SM-S931B", 37, listOf(logical, ultraWide, wide, tele, front, front2), "0")
     }
 }

@@ -1,3 +1,12 @@
+# S25 Camera Studio 0.9.0-preview.39
+
+After the preview.38 self-test (20 passed, 0 failed) and two dark flash photos:
+
+- **Flash photos exposed by the phone's flash metering.** Preview.38 put the flash exposure mode into every preview frame itself, and flash photos came out at ISO 50, 1/60 s and dark. The app now leaves the exposure mode to the camera library in auto exposure, which switches to flash for the shot and runs the flash pre-metering. Settings changes that arrive while a photo is being taken (live re-tune, scene checks) now wait until the shot is done, so they can't restart that metering halfway.
+- **Self-test checks the flash**: it takes one photo without and one with flash (neither is saved to the library) and fails if the flash photo is darker.
+- **Stabilisation follows the lens in use.** The S25's main back camera reports no stabilisation of its own, though its main and 3x lenses have it. Shake limits, the low-light merge and the shake warnings used the camera's "no", so handheld shots on the main lens were planned as unstabilised (shutters up to two stops faster and ISO higher than needed). The Settings switch for stabilisation, which this camera doesn't let apps change, now says the phone sets it.
+- The S25 test copy used by the control checks now matches the phone's report (no stabilisation on camera 0, second front camera 3).
+
 # S25 Camera Studio 0.9.0-preview.38
 
 Manual focus on every lens, a check of every control before each build, and Auto Scene's learned scene weights.

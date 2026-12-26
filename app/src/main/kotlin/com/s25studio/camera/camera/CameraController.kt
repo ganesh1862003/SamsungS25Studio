@@ -339,6 +339,9 @@ class CameraController(private val context: Context, private val device: () -> D
      * corresponding capability; otherwise the closest automatic behaviour is used.
      */
     suspend fun apply(s: CaptureSettings) {
+        // A settings change while a picture is being taken restarts the camera's repeating request in the
+        // middle of the flash pre-metering and focus/exposure sequence: keep it until the shot is done.
+        if (capturing) { pendingApply = s; return }
         val cam = camera ?: return
         val l = lens ?: return
         val c2 = Camera2CameraControl.from(cam.cameraControl)
@@ -360,10 +363,11 @@ class CameraController(private val context: Context, private val device: () -> D
             b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, t)
             // Frame duration must be at least the exposure time.
             b.setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(t, 33_333_333L))
-        } else {
-            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE,
-                if (plan.aeMode == AeMode.ON_ALWAYS_FLASH) CameraMetadata.CONTROL_AE_MODE_ON_ALWAYS_FLASH else CameraMetadata.CONTROL_AE_MODE_ON)
         }
+        // In auto exposure the AE mode is left to CameraX. With flash on it switches to the flash AE mode
+        // and runs the flash pre-metering for the shot itself; an AE mode from the app replaces CameraX's
+        // (preview.37 forced plain ON, so the flash never fired; preview.38 forced the flash mode into
+        // every preview frame and flash photos came out ISO 50, 1/60 s and dark on the S25).
 
         // ---- White balance ----
         val wb = s.whiteBalance
@@ -520,8 +524,21 @@ class CameraController(private val context: Context, private val device: () -> D
         runCatching { cam.cameraControl.setExposureCompensationIndex(ExposureEngine.evToCompensationIndex(ev, l)).await() }
     }
 
+    @Volatile private var capturing = false
+    @Volatile private var pendingApply: CaptureSettings? = null
+
+    private suspend fun <T> whileCapturing(block: suspend () -> T): T {
+        capturing = true
+        try { return block() } finally {
+            capturing = false
+            pendingApply?.let { pendingApply = null; apply(it) }
+        }
+    }
+
     /** Capture a JPEG to a file (CameraX writes EXIF incl. orientation). */
-    suspend fun captureJpegToFile(file: File): File {
+    suspend fun captureJpegToFile(file: File): File = whileCapturing { captureJpegNow(file) }
+
+    private suspend fun captureJpegNow(file: File): File {
         val ic = imageCapture ?: error("Camera not ready")
         return suspendCancellableCoroutine { cont ->
             ic.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), cameraExecutor, object : ImageCapture.OnImageSavedCallback {
@@ -536,7 +553,10 @@ class CameraController(private val context: Context, private val device: () -> D
      * JPEG to [jpegFile] for look processing. Returns the DNG uri, or null if RAW was not produced.
      */
     @SuppressLint("RestrictedApi")
-    suspend fun captureRawAndJpeg(rawOptions: ImageCapture.OutputFileOptions, jpegFile: File): android.net.Uri? {
+    suspend fun captureRawAndJpeg(rawOptions: ImageCapture.OutputFileOptions, jpegFile: File): android.net.Uri? = whileCapturing { captureRawAndJpegNow(rawOptions, jpegFile) }
+
+    @SuppressLint("RestrictedApi")
+    private suspend fun captureRawAndJpegNow(rawOptions: ImageCapture.OutputFileOptions, jpegFile: File): android.net.Uri? {
         val ic = imageCapture ?: error("Camera not ready")
         var rawUri: android.net.Uri? = null
         var remaining = 2

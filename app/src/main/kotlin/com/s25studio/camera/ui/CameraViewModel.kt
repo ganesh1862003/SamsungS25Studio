@@ -237,7 +237,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         }
     }
 
-    private fun activeLens(): LensInfo? = cameraState.value.activeLens
+    /** The bound camera, with the stabilisation of the physical lens taking the picture (see LensInUse). */
+    private fun activeLens(): LensInfo? = cameraState.value.let { st -> st.activeLens?.let { com.s25studio.core.model.LensInUse.at(g.device, it, st.zoomRatio, st.readout) } }
 
     private var boundOwner: LifecycleOwner? = null
     private var boundSurface: Preview.SurfaceProvider? = null
@@ -392,6 +393,33 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     // ---------------- Settings self-test ----------------
 
+    private suspend fun flashBrightnessCheck(base: CaptureSettings, status: (String) -> Unit): SettingsVerifier.Check {
+        fun mean(f: java.io.File): Double {
+            val bmp = com.s25studio.camera.processing.BitmapIO.decodeUpright(f.readBytes(), 128)
+            val px = IntArray(bmp.width * bmp.height); bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            return px.sumOf { p -> 0.2126 * ((p shr 16) and 255) + 0.7152 * ((p shr 8) and 255) + 0.0722 * (p and 255) } / px.size
+        }
+        val dir = g.media.tempDir()
+        val plain = java.io.File(dir, "selftest-noflash.jpg"); val lit = java.io.File(dir, "selftest-flash.jpg")
+        return try {
+            if (rebindIfNeeded(base)) delay(1200)
+            status("Photo without flash"); g.camera.apply(base); delay(800)
+            g.camera.captureJpegToFile(plain)
+            status("Photo with flash"); val withFlash = base.copy(flash = true); g.camera.apply(withFlash); delay(800)
+            g.camera.captureJpegToFile(lit)
+            val a = mean(plain); val b = mean(lit)
+            val ok = b >= a * 0.8 || b >= 90.0
+            SettingsVerifier.Check("Flash brightness", "at least as bright as without flash (%.0f/255)".format(a), "%.0f/255".format(b),
+                if (ok) SettingsVerifier.Status.OK else SettingsVerifier.Status.MISMATCH,
+                if (ok) null else "the flash photo came out darker than the same view without flash")
+        } catch (e: Exception) {
+            SettingsVerifier.Check("Flash brightness", "two test photos", "failed", SettingsVerifier.Status.NOT_REPORTED, e.message)
+        } finally {
+            plain.delete(); lit.delete()
+            g.camera.apply(_ui.value.settings)
+        }
+    }
+
     /** Asks the camera screen to run the self-test as soon as the camera is bound. */
     fun requestSelfTest() = _ui.update { it.copy(selfTest = it.selfTest.copy(pending = true, results = emptyList())) }
     fun dismissSelfTest() = _ui.update { it.copy(selfTest = it.selfTest.copy(pending = false, results = emptyList())) }
@@ -488,6 +516,9 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     } else results += SettingsVerifier.Check("Focus ${opt.label}", "manual distance", "-", SettingsVerifier.Status.NOT_APPLICABLE,
                         (fr.reason ?: "") + " The focus slider says so on this lens.")
                 }
+                // Flash: one photo without and one with flash at 1x, both in auto exposure, kept out of the
+                // library. A flash photo must not come out darker than the same view without flash.
+                if (lens.flashAvailable) results += flashBrightnessCheck(base.copy(zoomRatio = 1f)) { label -> _ui.update { it.copy(selfTest = it.selfTest.copy(step = label)) } }
             } finally {
                 rebindIfNeeded(_ui.value.settings)
                 g.camera.apply(_ui.value.settings)
@@ -815,7 +846,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val obs = SceneObservation(
             timestampMs = System.currentTimeMillis(),
             labels = ml?.labels.orEmpty(), objects = ml?.objects.orEmpty(), faces = ml?.faces.orEmpty(),
-            stats = lastStats, sensor = st.readout, motion = motion.value, activeLens = st.activeLens, zoomRatio = st.zoomRatio,
+            stats = lastStats, sensor = st.readout, motion = motion.value, activeLens = activeLens(), zoomRatio = st.zoomRatio,
             meteredEv100 = metered,
             // Regions older than 10 s may describe a different view.
             regions = lastRegions?.takeIf { System.currentTimeMillis() - it.timestampMs < 10_000 },

@@ -50,6 +50,7 @@ class ControlSweepTest {
             }
             for (l in listOf(s25.ultraWide, s25.wide, s25.tele)) add(Camera("camera ${l.cameraId} bound directly$vName", v(l), 1f, null, v(l)))
             add(Camera("front camera$vName", v(s25.front), 1f, null, v(s25.front)))
+            add(Camera("second front camera$vName", v(s25.front2), 1f, null, v(s25.front2)))
         }
     }
 
@@ -197,6 +198,15 @@ class ControlSweepTest {
         for (z in listOf(1f, 2f, 2.9f)) assertEquals(10f, FocusRange.at(d, s25.logical, z, SensorReadout()).maxDiopters, 1e-4f)
         // In dim light the S25 crops the main lens at 3x and says so: the main lens's range applies.
         assertEquals(10f, FocusRange.at(d, s25.logical, 3f, SensorReadout(activePhysicalCameraId = "5")).maxDiopters, 1e-4f)
+    }
+
+    @Test fun shakeLimitsUseThePhysicalLensStabilisation() {
+        // The phone's report: logical camera 0 has no OIS of its own, lenses 5 and 6 do, the ultra-wide doesn't.
+        assertEquals(false, s25.logical.opticalStabilization)
+        assertEquals(true, LensInUse.at(d, s25.logical, 1f, SensorReadout()).opticalStabilization)
+        assertEquals(true, LensInUse.at(d, s25.logical, 3f, SensorReadout(activePhysicalCameraId = "6")).opticalStabilization)
+        assertEquals(false, LensInUse.at(d, s25.logical, 0.6f, SensorReadout(activePhysicalCameraId = "2")).opticalStabilization)
+        assertEquals(false, LensInUse.at(d, s25.front, 1f, null).opticalStabilization)
     }
 
     @Test fun frontCameraHasNoFlash() {

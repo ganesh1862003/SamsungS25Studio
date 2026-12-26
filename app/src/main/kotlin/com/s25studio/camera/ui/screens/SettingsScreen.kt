@@ -87,9 +87,19 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
             Choice("Image processing", com.s25studio.core.model.ProcessingLevel.entries, s.processing, { it.title }) { v -> vm.update { it.copy(processing = v) } }
             Text(s.processing.description + " Also on the camera screen: tap the chip next to the look to switch.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Toggle("Optical stabilisation", s.opticalStabilization) { v -> vm.update { it.copy(opticalStabilization = v) } }
-            Text("Keep on for handheld shots. Turn off on a tripod, where stabilisation can add slight blur to long exposures.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // The S25's main back camera (logical camera 0) doesn't offer apps an OIS switch, though its
+            // lenses are stabilised: a switch here would do nothing, so say how it is instead.
+            val mainBack = device.defaultBackCameraId?.let(device::lens) ?: device.backLenses.firstOrNull()
+            if (mainBack == null || mainBack.opticalStabilization) {
+                Toggle("Optical stabilisation", s.opticalStabilization) { v -> vm.update { it.copy(opticalStabilization = v) } }
+                Text("Keep on for handheld shots. Turn off on a tripod, where stabilisation can add slight blur to long exposures.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text("Optical stabilisation: set by the phone", style = MaterialTheme.typography.bodyLarge)
+                Text("This phone's back camera doesn't let apps switch stabilisation, so it stays as the phone sets it" +
+                    (if (device.backLenses.any { it.opticalStabilization }) " (its stabilised lenses keep it on)." else "."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
 
             Section("Shutter")
             Toggle("Fast shutter", s.fastShutter) { v -> vm.update { it.copy(fastShutter = v) } }
