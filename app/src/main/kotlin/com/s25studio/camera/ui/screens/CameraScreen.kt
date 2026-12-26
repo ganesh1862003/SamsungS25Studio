@@ -261,7 +261,10 @@ fun CameraScreen(
                 val freezing = !merging && cam.readout.iso != null && vm.autoFreezesPeople()
                 // A bright background that Auto will merge exposures for: say so instead of warning.
                 val hdring = !merging && cam.readout.iso != null && vm.autoHdrs()
-                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) && !(freezing && it.shake) && !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) }
+                // The moon and a sunset get their own exposure, so the tips that ask for it by hand are moot.
+                val mooning = cam.readout.iso != null && vm.autoMoon()
+                val sunsetting = !mooning && cam.readout.iso != null && vm.autoSunset()
+                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(mooning && (it.shake || it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE || it.action == com.s25studio.engine.director.QuickFix.ZOOM_1X)) && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) && !(freezing && it.shake) && !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) }
                 // With nothing wrong, the card shows the photographer's best tip for this frame instead.
                 fun usable(a: com.s25studio.engine.director.QuickFix?, m: CameraMode? = null): Boolean = when (a) {
                     null -> true
@@ -277,7 +280,7 @@ fun CameraScreen(
                 }
                 // A tip whose one-tap fix can't run here (that mode is unavailable, already at 3x) is skipped,
                 // unless it is advice without a button.
-                val tip = if (warn == null) rep.expert.firstOrNull { it.action == null || usable(it.action, it.mode) } else null
+                val tip = if (warn == null) rep.expert.firstOrNull { !(mooning && it.action == com.s25studio.engine.director.QuickFix.EXPOSE_MOON) && !(sunsetting && it.action == com.s25studio.engine.director.QuickFix.EV_DOWN) && (it.action == null || usable(it.action, it.mode)) } else null
                 val tipAction = tip?.action?.takeIf { usable(it, tip.mode) }
                 // One card size and place in every state (suggestion, warning, unsure): full width, fixed height,
                 // text on the left, the optional fix button on the right.
@@ -292,7 +295,7 @@ fun CameraScreen(
                         val unsure = rep.preset == null && rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE
                         Text("${if (unsure) "Scene unclear" else rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(warn?.message ?: tip?.message ?: (if (merging) "Low light: several short frames will be merged for a sharp photo" else if (hdring) "Bright background: Auto will merge 3 exposures to keep it, and the face bright" else if (freezing) (if (rep.subject.value == com.s25studio.core.model.SubjectType.SCREEN) "Screen: one frame at about 1/50 s so the picture stays sharp" else "Faces: a faster shutter will be used to keep them sharp") else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
+                        Text(warn?.message ?: tip?.message ?: (if (mooning) "Bright spot in a dark sky: if it is the moon, it gets its own exposure" else if (sunsetting) "Sunset: Auto will merge 3 exposures to keep the sky's colours" else if (merging) "Low light: several short frames will be merged for a sharp photo" else if (hdring) "Bright background: Auto will merge 3 exposures to keep it, and the face bright" else if (freezing) (if (rep.subject.value == com.s25studio.core.model.SubjectType.SCREEN) "Screen: one frame at about 1/50 s so the picture stays sharp" else "Faces: a faster shutter will be used to keep them sharp") else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
                         ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),
                             color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }

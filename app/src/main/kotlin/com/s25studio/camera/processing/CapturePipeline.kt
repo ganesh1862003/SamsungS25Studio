@@ -23,6 +23,7 @@ import com.s25studio.engine.imaging.EditRenderer
 import com.s25studio.engine.imaging.PortraitFinish
 import com.s25studio.engine.imaging.computational.HdrFusion
 import com.s25studio.engine.imaging.computational.HighlightRecovery
+import com.s25studio.engine.imaging.computational.MoonShot
 import com.s25studio.engine.imaging.computational.Panorama
 import com.s25studio.engine.imaging.computational.Stacker
 import com.s25studio.engine.exposure.LongExposurePlanner
@@ -96,10 +97,15 @@ class CapturePipeline(
                         /** Auto Scene: share of the view washed out to white; set when Auto should merge exposures for it. */
                         autoHdrClip: Float? = null,
                         /** Faces seen in the live view (normalised, upright), so an exposure merge can keep them bright. */
-                        faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList()): CaptureOutcome {
+                        faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList(),
+                        /** The moon may be in view: the 35 mm focal length in use, which says how big it must be. */
+                        moonFocal: Double? = null,
+                        /** The auto HDR is for a sunset: only for what the photo's record and the message say. */
+                        sunset: Boolean = false): CaptureOutcome {
         if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
             for (i in s.timerSeconds downTo 1) { progress(CaptureProgress.Countdown(i)); delay(1000) }
         }
+        if (moonFocal != null) moon(s, lens, meta, night, moonFocal, progress)?.let { return it }
         return when (s.drive) {
             DriveMode.SINGLE, DriveMode.TIMER -> if (night != null) {
                 stack(s.copy(stackFrames = night.frames), lens, meta.copy(summary = meta.summary + "\nLow light: ${night.note}"), progress,
@@ -111,9 +117,9 @@ class CapturePipeline(
                 // With people in view, the normal frame uses the faster face shutter too (and the darker
                 // frames are shorter still), so faces are as sharp as without the merge.
                 bracket(s.copy(bracketEvs = listOf(-2f, -1f, 0f)), lens,
-                    meta.copy(summary = meta.summary + "\nProcessing: auto HDR, ${(autoHdrClip * 100).toInt()}% of the view was washed out to white" +
+                    meta.copy(summary = meta.summary + "\nProcessing: auto HDR, " + (if (sunset) "sunset" else "${(autoHdrClip * 100).toInt()}% of the view was washed out to white") +
                         (people?.let { "; ${it.note}" } ?: "")), progress, fuse = true, faces = faces, base = people?.let { it.iso to it.shutterNs })
-                    .let { it.copy(message = "Bright background: merged 3 exposures to keep it") }
+                    .let { it.copy(message = if (sunset) "Sunset: merged 3 exposures to keep the sky's colours" else "Bright background: merged 3 exposures to keep it") }
             } else if (people != null) {
                 // One frame at a faster shutter and higher ISO, then back to auto.
                 camera.setExposureOverride(people.iso, people.shutterNs)
@@ -153,6 +159,69 @@ class CapturePipeline(
             }
         }
         return CaptureOutcome(emptyList(), msg, thumb, save)
+    }
+
+    /**
+     * The moon at its own exposure (see [MoonShot]): a first frame checks that it really is the moon, more of
+     * them are merged. With only sky around it that is the photo; with roofs or a street in view, the moon goes
+     * into the normal night merge. Null when the first frame doesn't show the moon; the shot then goes on as usual.
+     */
+    private suspend fun moon(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, night: com.s25studio.engine.exposure.HandheldNight.Plan?,
+                             focalEq35: Double, progress: (CaptureProgress) -> Unit): CaptureOutcome? {
+        val (iso, t0) = ExposureEngine.moonExposure(lens) ?: return null
+        val r = camera.state.value.readout
+        val nightExposure = night?.let { it.iso to it.shutterNs } ?: r.iso?.let { i -> r.exposureNs?.let { i to it } }
+        suspend fun frame(): Pair<ByteArray, ArgbImage> {
+            val f = File(media.tempDir(), "moon.jpg")
+            camera.captureJpegToFile(f)
+            val bytes = f.readBytes(); f.delete()
+            return bytes to withContext(Dispatchers.Default) { BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096)) }
+        }
+        suspend fun find(img: ArgbImage) = withContext(Dispatchers.Default) { MoonShot.find(img, focalEq35) }
+        var t = t0
+        val parts = mutableListOf<Pair<ArgbImage, MoonShot.Found>>()
+        var first: Triple<ByteArray, ArgbImage, MoonShot.Found>? = null
+        val foreground: Boolean
+        try {
+            progress(CaptureProgress.Processing("Checking for the moon"))
+            camera.setExposureOverride(iso, t)
+            delay(400)
+            val probe = frame()
+            val at = find(probe.second) ?: return null
+            // A low or hazy moon is dimmer than a high one: set the exposure by the moon just measured.
+            val ev = MoonShot.correctionEv(at)
+            if (abs(ev) > 0.3) {
+                t = (t0 * Math.pow(2.0, ev)).toLong()
+                camera.setExposureOverride(iso, t)
+                delay(400)
+            } else { first = Triple(probe.first, probe.second, at); parts += MoonShot.crop(probe.second, at) }
+            var tries = 0
+            while (parts.size < MoonShot.FRAMES && tries++ < MoonShot.FRAMES + 2) {
+                progress(CaptureProgress.Frames(parts.size, MoonShot.FRAMES, "Moon"))
+                val (bytes, img) = frame()
+                val f = find(img) ?: continue
+                if (first == null) first = Triple(bytes, img, f)
+                parts += MoonShot.crop(img, f)
+            }
+            val f = first ?: return null
+            foreground = if (nightExposure == null) false else {
+                camera.setExposureOverride(nightExposure.first, nightExposure.second)
+                delay(400)
+                val dark = frame().second
+                withContext(Dispatchers.Default) { MoonShot.hasForeground(dark, f.third) }
+            }
+        } finally { camera.apply(s) }
+        val (bytes, img, at) = first ?: return null
+        val patch = withContext(Dispatchers.Default) { MoonShot.merge(parts) }
+        val note = "moon: ${parts.size} frames at its own exposure, ISO $iso, 1/${(1e9 / t).toInt()} s"
+        if (foreground) return stack(s.copy(stackFrames = night?.frames ?: s.stackFrames.coerceIn(4, 8)), lens,
+            meta.copy(summary = meta.summary + "\nLow light: $note"), progress, Stacker.Mode.DENOISE,
+            frameExposure = nightExposure, gainEv = night?.gainEv ?: 0.0, moon = at to patch)
+            .copy(message = "Moon and night scene: each at its own exposure")
+        progress(CaptureProgress.Processing("Merging the moon"))
+        val out = withContext(Dispatchers.Default) { MoonShot.alone(img, at, patch) }
+        val id = saveProcessed(out, bytes, media.newBaseName("S25MOON"), s.look, s.lookIntensity, meta, Detail(), note)
+        return CaptureOutcome(listOf(id), "Moon: merged ${parts.size} frames at its own exposure")
     }
 
     private suspend fun burst(s: CaptureSettings, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
@@ -208,9 +277,10 @@ class CapturePipeline(
         var faceNote = ""
         val fused = withContext(Dispatchers.Default) {
             val imgs = frames.map { BitmapIO.toArgb(BitmapIO.decodeUpright(it.second, 4096)) }
-            HdrFusion.fuse(imgs).also { out ->
+            val normalAt = evs.indexOfFirst { kotlin.math.abs(it) < 0.01f }
+            HdrFusion.fuse(imgs, normal = normalAt).also { out ->
                 // Keep faces as bright as in the normal exposure (the merge can pull them down next to a window).
-                val normal = imgs[evs.indexOfFirst { kotlin.math.abs(it) < 0.01f }.takeIf { it >= 0 } ?: (imgs.size / 2)]
+                val normal = imgs[normalAt.takeIf { it >= 0 } ?: (imgs.size / 2)]
                 val g = com.s25studio.engine.imaging.computational.FaceLift.apply(out, normal, faces)
                 if (g < 0.999) faceNote = ", faces lifted to their normal brightness"
             }
@@ -245,6 +315,8 @@ class CapturePipeline(
     private suspend fun stack(
         s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, mode: Stacker.Mode,
         align: Boolean = true, frameExposure: Pair<Int, Long>? = null, gainEv: Double = 0.0,
+        /** The moon, already merged from frames at its own exposure, and where it was in them. */
+        moon: Pair<MoonShot.Found, MoonShot.Patch>? = null,
     ): CaptureOutcome {
         val n = s.stackFrames.coerceIn(2, Stacker.MAX_SUPPORTED_FRAMES)
         val stacker = Stacker(mode, align = align, noiseSigma = 0.03f, maxFrames = n)
@@ -266,7 +338,7 @@ class CapturePipeline(
                 if (firstBytes == null) firstBytes = bytes
                 withContext(Dispatchers.Default) {
                     val img = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096))
-                    if (i == 0 && mode == Stacker.Mode.DENOISE) { recoverKind = HighlightRecovery.kind(img); recoverHighlights = recoverKind != null }
+                    if (i == 0 && mode == Stacker.Mode.DENOISE && moon == null) { recoverKind = HighlightRecovery.kind(img); recoverHighlights = recoverKind != null }
                     stacker.add(img)
                 }
             }
@@ -306,6 +378,7 @@ class CapturePipeline(
         val result = withContext(Dispatchers.Default) {
             stacker.result().also { out ->
                 com.s25studio.engine.imaging.computational.Gain.apply(out, gainEv)
+                moon?.let { (at, patch) -> MoonShot.into(out, at, patch) }
                 shortFrame?.let { sb ->
                     val short = BitmapIO.toArgb(BitmapIO.decodeUpright(sb, 4096))
                     if (short.width == out.width && short.height == out.height) HighlightRecovery.blend(out, short, shortStops + gainEv.toFloat())

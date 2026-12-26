@@ -28,7 +28,11 @@ object HdrFusion {
         val ghostStops: Float = 0.6f,
     )
 
-    fun fuse(input: List<ArgbImage>, p: Params = Params()): ArgbImage {
+    /**
+     * [normal] is the index of the frame at the normal exposure, or -1 if that isn't known. The merge then
+     * never comes out darker than it, apart from the brightest parts it is there to bring back.
+     */
+    fun fuse(input: List<ArgbImage>, p: Params = Params(), normal: Int = -1): ArgbImage {
         require(input.isNotEmpty())
         if (input.size == 1) return input[0]
         val w = input[0].width; val h = input[0].height
@@ -62,7 +66,11 @@ object HdrFusion {
         val detailSigma = 1.5f
         val refIndex = frames.indexOf(ref)
         val motion = motionMasks(proxies, refIndex, p.ghostStops)
-        val wBase = deghost(normalise(weights.map { Blur.gaussianApprox(it, baseSigma) }), motion, refIndex)
+        // Smoothed widely, but not across strong edges: a plain blur carried the dark frames' weight from a
+        // bright sky over the horizon, and the land under a low sun went black (simulated sunset, FavouritePhotosTest).
+        val guide = Px.lumaPlane(proxies[refIndex])
+        val norm = normalise(weights)
+        val wBase = deghost(normalise(norm.map { wt -> Blur.guided(guide, wt, Blur.boxRadiusForSigma(baseSigma), EDGE_EPS).also { g -> for (i in g.data.indices) g.data[i] = g.data[i].coerceIn(0f, 1f) } }), motion, refIndex)
         val wDetail = deghost(normalise(weights.map { Blur.gaussianApprox(it, detailSigma) }), motion, refIndex)
         // Base layers (low-pass) per channel on proxies.
         val bases = proxies.map { pr ->
@@ -72,6 +80,7 @@ object HdrFusion {
             }
         }
 
+        val lift = if (normal in frames.indices) liftMap(proxies, bases, wBase, normal) else null
         val out = ArgbImage(w, h)
         val n = frames.size
         for (y in 0 until h) {
@@ -88,10 +97,47 @@ object HdrFusion {
                     g += wb * bg + wd * (Px.g(pix) * Px.INV255 - bg)
                     b += wb * bb + wd * (Px.b(pix) * Px.INV255 - bb)
                 }
+                if (lift != null) {
+                    val k = lift.sample(px, py)
+                    // Never past white: a pixel near it moves only part of the way, so its detail stays.
+                    val top = maxOf(r, g, b)
+                    val kk = if (top * k > 0.98f) maxOf(1f, 0.98f / top.coerceAtLeast(0.01f)) else k
+                    r *= kk; g *= kk; b *= kk
+                }
                 out.pixels[y * w + x] = Px.packF(255, r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
             }
         }
         return out
+    }
+
+    /** Brightness differences well above sqrt of this (about 0.06 of white) count as edges the weights stop at. */
+    private const val EDGE_EPS = 0.004f
+
+    /**
+     * How much to brighten the merge, per proxy pixel, so that it is as bright as the normal frame in the
+     * shadows and middle tones and only gives way in the brightest parts. Without it the wide, soft weights
+     * of a bright sky reached over the horizon: the land under a low sun went black and the glow around the
+     * sun turned grey (simulated sunset, FavouritePhotosTest).
+     */
+    private fun liftMap(proxies: List<ArgbImage>, bases: List<Array<FloatPlane>>, wBase: List<FloatPlane>, normal: Int): FloatPlane {
+        val nl = Px.lumaPlane(proxies[normal])
+        val pw = nl.width; val ph = nl.height
+        val need = FloatPlane(pw, ph)
+        for (i in need.data.indices) {
+            var f = 0f
+            for (k in proxies.indices) {
+                val b = bases[k]
+                val base = 0.2126f * b[0].data[i] + 0.7152f * b[1].data[i] + 0.0722f * b[2].data[i]
+                f += wBase[k].data[i] * base + wBase[k].data[i] * (Px.luma(proxies[k].pixels[i]) - base)
+            }
+            val v = nl.data[i]
+            // Shadows and middle tones: as bright as the normal frame. White: down to 84%, room for the sky's detail.
+            val t = ((v - 0.55f) / 0.45f).coerceIn(0f, 1f)
+            val want = v - 0.16f * t * t * (3 - 2 * t)
+            need.data[i] = (want / maxOf(f, 0.02f)).coerceIn(1f, 3f)
+        }
+        // Smooth within areas, but not across the horizon: guided by the normal frame.
+        return Blur.guided(nl, need, maxOf(4, pw / 40), 0.002f).also { m -> for (i in m.data.indices) m.data[i] = m.data[i].coerceIn(1f, 3f) }
     }
 
     /**

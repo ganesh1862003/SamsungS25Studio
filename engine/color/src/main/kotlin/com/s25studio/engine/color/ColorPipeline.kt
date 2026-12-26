@@ -198,6 +198,16 @@ class ColorPipeline(val grade: GlobalGrade) {
             val p = x.pow(contrastK)
             val q = (1f - x).pow(contrastK)
             l = p / (p + q)
+            // The sigmoid goes to black much faster than its strength suggests: Natural, the default look, with
+            // hardly any contrast, took grey level 12 of 255 to 3, so the land in a sunset and the dark side of a
+            // party photo turned solid black (on 1 in 6 pixels of a real sunset). Deep shadows now darken by at
+            // most a share that follows the contrast asked for.
+            if (contrastK > 1f && x < 0.5f) {
+                val least = x * (1f - 1.2f * grade.contrast).coerceAtLeast(0f)
+                // A smooth maximum of the two, fading out by the middle tones.
+                val soft = 0.5f * (l + least + sqrt((l - least) * (l - least) + 1e-5f))
+                l += (soft - l) * (1f - ColorMath.smoothstep(0.15f, 0.45f, x)) * ColorMath.smoothstep(0f, 0.03f, x)
+            }
         }
         // Regional tone: smooth bumps, amplitude limited to keep the curve monotonic.
         l += 0.10f * grade.highlights * bump(l, 0.72f, 0.16f) * (if (grade.highlights < 0) l else (1f - l) * 1.5f)

@@ -101,4 +101,19 @@ object Blur {
         val ma = box(a, r); val mb = box(b, r)
         return FloatPlane(w, h, FloatArray(w * h) { ma.data[it] * p.data[it] + mb.data[it] })
     }
+
+    /** Guided filter: smooths [p] but keeps its edges where [guide] has them. */
+    fun guided(guide: FloatPlane, p: FloatPlane, r: Int, eps: Float): FloatPlane {
+        val w = p.width; val h = p.height
+        val mi = box(guide, r); val mp = box(p, r)
+        val mii = box(FloatPlane(w, h, FloatArray(w * h) { guide.data[it] * guide.data[it] }), r)
+        val mip = box(FloatPlane(w, h, FloatArray(w * h) { guide.data[it] * p.data[it] }), r)
+        val a = FloatPlane(w, h); val b = FloatPlane(w, h)
+        for (i in 0 until w * h) {
+            a.data[i] = (mip.data[i] - mi.data[i] * mp.data[i]) / (mii.data[i] - mi.data[i] * mi.data[i] + eps)
+            b.data[i] = mp.data[i] - a.data[i] * mi.data[i]
+        }
+        val ma = box(a, r); val mb = box(b, r)
+        return FloatPlane(w, h, FloatArray(w * h) { ma.data[it] * guide.data[it] + mb.data[it] })
+    }
 }
