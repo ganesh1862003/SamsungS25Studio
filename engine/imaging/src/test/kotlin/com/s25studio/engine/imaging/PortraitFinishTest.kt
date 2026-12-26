@@ -152,4 +152,22 @@ class PortraitFinishTest {
         assertEquals(base, PortraitFinish(faceLight = true, skin = SkinFinish.SOFT).recipe(base, img, emptyList(), null))
         assertNull(PortraitFinish(faceLight = true).note(base))
     }
+
+    @Test fun autoSceneBlursLightlyAndOnlyWhenThePhotoShowsAPortrait() {
+        fun plan(mode: CameraMode = CameraMode.AUTO_SCENE, preset: String? = null, drive: DriveMode = DriveMode.SINGLE, look: LookId = LookId.NAT, blur: PortraitBlur = PortraitBlur.STRONG, portrait: Boolean = true) =
+            PortraitFinish.plan(mode, preset, drive, look, false, blur, SkinFinish.NATURAL, false, portrait)
+        assertEquals(PortraitBlur.LIGHT.amount, plan().blur, 0f)
+        assertEquals("off in Settings", 0f, plan(blur = PortraitBlur.OFF).blur, 0f)
+        for (p in listOf(plan(portrait = false), plan(preset = "food.table"), plan(drive = DriveMode.BURST), plan(look = LookId.NONE), plan(CameraMode.FOOD))) assertEquals(0f, p.blur, 0f)
+        assertEquals("Portrait mode keeps its own strength", 0.75f, plan(CameraMode.PORTRAIT, "portrait.classic").blur, 0f)
+        val near = FaceLift.Box(0.35f, 0.25f, 0.65f, 0.55f); val far = FaceLift.Box(0.1f, 0.3f, 0.14f, 0.34f)
+        assertTrue(plan().blurs(listOf(near, far)))
+        assertFalse("nobody", plan().blurs(emptyList()))
+        assertFalse("too small", plan().blurs(listOf(far)))
+        assertFalse("a group", plan().blurs(listOf(near, near, near)))
+        assertTrue("Portrait mode always looks for the person", plan(CameraMode.PORTRAIT).blurs(emptyList()))
+        val (img, mask) = portrait(tones[2], 170)
+        assertEquals(0f, plan().recipe(EditRecipe(look = LookId.NAT), img, emptyList(), mask).lensBlur.amount, 0f)
+        assertEquals(0.25f, plan().recipe(EditRecipe(look = LookId.NAT), img, listOf(near), mask).lensBlur.amount, 0f)
+    }
 }

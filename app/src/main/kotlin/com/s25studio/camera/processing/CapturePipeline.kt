@@ -51,6 +51,8 @@ data class CaptureMeta(
     val digitalZoom: Float = 1f,
     /** What people in the photo get as it is saved. */
     val finish: PortraitFinish = PortraitFinish(),
+    /** Auto Scene's small colour touch for the scene (see SceneColour). */
+    val grade: com.s25studio.engine.color.GlobalGrade = com.s25studio.engine.color.GlobalGrade.NEUTRAL,
 )
 
 sealed interface CaptureProgress {
@@ -499,7 +501,7 @@ class CapturePipeline(
     private suspend fun processAndSave(bytes: ByteArray, base: String, look: LookId, intensity: Float, meta: CaptureMeta, rawUri: Uri?, passthrough: Boolean = false): Long =
         withContext(Dispatchers.Default) {
             val original = if (meta.keepOriginal) media.storeOriginal(base, bytes) else null
-            val recipe = EditRecipe(look = look, lookIntensity = intensity, digitalZoom = meta.digitalZoom)
+            val recipe = EditRecipe(look = look, lookIntensity = intensity, digitalZoom = meta.digitalZoom, grade = meta.grade)
             val outBytes: ByteArray
             val w: Int; val h: Int
             if (passthrough || (look == LookId.NONE && !meta.finish.needsFaces && !meta.finish.mirror)) {
@@ -524,7 +526,7 @@ class CapturePipeline(
 
     private suspend fun saveProcessed(img: ArgbImage, exifSource: ByteArray, base: String, look: LookId, intensity: Float, meta: CaptureMeta, detail: Detail, note: String): Long =
         withContext(Dispatchers.Default) {
-            val recipe = EditRecipe(look = look, lookIntensity = intensity, detail = detail)
+            val recipe = EditRecipe(look = look, lookIntensity = intensity, detail = detail, grade = meta.grade)
             val (inputs, finished) = finish(if (meta.finish.needsFaces) BitmapIO.toBitmap(img) else null, img, recipe, meta)
             val rendered = renderer.render(inputs, finished)
             val bmp = BitmapIO.toBitmap(rendered)
@@ -546,7 +548,7 @@ class CapturePipeline(
         if (small !== shot) shot.recycle()
         val faces = people.faces(small)
         // First without the mask, which takes most of the time: most photos turn out not to need it.
-        val wantsMask = f.blur > 0f || (faces.isNotEmpty() && f.recipe(base, img, faces, null).needsPerson)
+        val wantsMask = f.blurs(faces) || (faces.isNotEmpty() && f.recipe(base, img, faces, null).needsPerson)
         val person = if (wantsMask) people.person(small, faces) else null
         val recipe = f.recipe(base, img, faces, person)
         val depth = if (recipe.needsDepth) models.depth(small) else null

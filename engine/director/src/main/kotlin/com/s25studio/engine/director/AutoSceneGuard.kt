@@ -59,6 +59,39 @@ object AutoSceneGuard {
         return (obs.regions?.sky ?: 0f) >= 0.15f && st.topToBottomRatio > 1.3f && st.p95 > 0.6f
     }
 
+    /**
+     * A selfie or portrait: one or two people are the picture, so Auto Scene blurs what is behind them a little. A place
+     * behind them (a wide sky, a landmark, a landscape), a meal, a party or a group stays sharp: that is part of the picture,
+     * and a background wrongly left sharp is a smaller fault than one wrongly blurred.
+     */
+    fun portrait(obs: SceneObservation?, subject: SubjectType?, confidence: Float): Boolean {
+        if (obs == null || subject != SubjectType.PERSON || confidence < SmartDirector.MIN_SUGGEST_CONFIDENCE) return false
+        val main = obs.faces.maxByOrNull { it.area }?.takeIf { it.area >= PORTRAIT_FACE } ?: return false
+        if (obs.faces.count { it.area >= main.area * 0.3f } > 2) return false
+        if ((obs.regions?.sky ?: 0f) >= 0.12f || (obs.regions?.water ?: 0f) >= 0.12f) return false
+        val shares = obs.sceneModel?.shares.orEmpty()
+        return keepSharp.sumOf { (shares[it] ?: 0f).toDouble() } < 0.2
+    }
+
+    /**
+     * The scene whose colours Auto Scene may touch up a little, or null. Colour only, never exposure, and not with
+     * people in view: skin stays as the look renders it. A sky or plant also needs daylight.
+     */
+    fun colourScene(obs: SceneObservation?, subject: SubjectType?, confidence: Float, sceneEv100: Double?): SubjectType? {
+        if (obs == null || subject == null || confidence < COLOUR_CONFIDENCE || people(obs, subject)) return null
+        return subject.takeIf { it == SubjectType.FOOD || (it in outdoors && (sceneEv100 ?: 0.0) >= 8.0) }
+    }
+
+    /** A bright sky washing out: worth the three-exposure merge sooner than a window or a lamp, because the sky is the picture. */
+    fun paleSky(obs: SceneObservation?): Boolean = (obs?.regions?.sky ?: 0f) >= 0.2f && (obs?.stats?.highlightClipFraction ?: 0f) > 0.03f
+
+    private val keepSharp = setOf(SubjectType.LANDSCAPE, SubjectType.CITYSCAPE, SubjectType.BUILDING, SubjectType.WATER, SubjectType.SNOW, SubjectType.SKY,
+        SubjectType.GROUP, SubjectType.EVENT, SubjectType.FOOD, SubjectType.DRINK, SubjectType.SCREEN, SubjectType.FIREWORKS)
+    private val outdoors = setOf(SubjectType.LANDSCAPE, SubjectType.CITYSCAPE, SubjectType.BUILDING, SubjectType.WATER, SubjectType.SKY, SubjectType.PLANT)
+
+    /** A face at least this share of the view: head and shoulders, or closer. */
+    const val PORTRAIT_FACE = 0.02f
+    const val COLOUR_CONFIDENCE = 0.7f
     const val MOON_MAX_EV = 7.0
     const val PEOPLE_REGION = 0.08f
     const val SCREEN_MAX_EV = 8.0

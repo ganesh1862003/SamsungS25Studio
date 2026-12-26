@@ -1078,11 +1078,24 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         // the normal frame wherever things moved, so it would cost a second and gain nothing.
         if ((lastStats?.frameDifference ?: 0f) > 0.06f || (motion.value?.angularVelocity ?: 0f) > 0.35f) return null
         val clip = lastStats?.highlightClipFraction ?: return null
-        return clip.takeIf { it > 0.08f || onSunset(ui) }
+        return clip.takeIf { it > 0.08f || onSunset(ui) || com.s25studio.engine.director.AutoSceneGuard.paleSky(lastObs) }
     }
 
     /** True when a shot right now would first look for the moon and expose for it. */
     fun autoMoon(): Boolean = activeLens()?.let { moonFocal(_ui.value, it) != null } == true
+
+    /** True when a selfie or portrait shot right now would get a softly blurred background. */
+    fun autoPortrait(): Boolean = appSettings.portraitBlur != com.s25studio.engine.imaging.PortraitBlur.OFF && autoPortrait(_ui.value)
+
+    private fun autoPortrait(ui: CameraUiState): Boolean = autoFinishes(ui) && ui.report?.let { com.s25studio.engine.director.AutoSceneGuard.portrait(lastObs, it.subject.value, it.overallConfidence) } == true
+
+    /** Auto Scene adds its own touches only to its own Natural photos: no preset, no other look, one shot. */
+    private fun autoFinishes(ui: CameraUiState): Boolean = appSettings.autoTouches && ui.mode == CameraMode.AUTO_SCENE && ui.preset == null &&
+        ui.settings.look == LookId.NAT && (ui.settings.drive == DriveMode.SINGLE || ui.settings.drive == DriveMode.TIMER)
+
+    /** The scene whose colours get a small touch in this photo, or null. */
+    private fun colourScene(ui: CameraUiState): com.s25studio.core.model.SubjectType? =
+        ui.report?.takeIf { autoFinishes(ui) }?.let { com.s25studio.engine.director.AutoSceneGuard.colourScene(lastObs, it.subject.value, it.overallConfidence, it.sceneEv100) }
 
     /** True when that merge would be for a sunset. */
     fun autoSunset(): Boolean = autoHdrs() && onSunset(_ui.value)
@@ -1156,6 +1169,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             aiLine(),
             "Preset: " + (ui.preset?.let { "${it.name} (${it.category.title})" } ?: "none"),
             "Mode: ${ui.mode.title}" + (scene?.let { " · Scene: $it" } ?: ""),
+            colourScene(ui)?.let { "Auto colours: ${it.label.lowercase()}" },
             lastSeen.ifBlank { null }?.let { "Labels seen: $it" },
             "Asked for: " + listOfNotNull(
                 "ISO " + (st.iso?.toString() ?: "auto"),
@@ -1170,7 +1184,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         return CaptureMeta(ui.mode, ui.preset?.id, lines.joinToString("\n"), appSettings.stripLocation, appSettings.keepOriginals, st.jpegQuality, png = appSettings.capturePng, meteredEv100 = lastMeteredEv,
             digitalZoom = digitalZoomNow(ui),
             finish = com.s25studio.engine.imaging.PortraitFinish.plan(ui.mode, ui.preset?.id, st.drive, st.look, ui.facing == LensFacing.FRONT,
-                appSettings.portraitBlur, appSettings.skinFinish, appSettings.mirrorSelfies))
+                appSettings.portraitBlur, appSettings.skinFinish, appSettings.mirrorSelfies, autoPortrait(ui)),
+            grade = com.s25studio.engine.imaging.SceneColour.grade(colourScene(ui)))
     }
 
     private fun panorama() {

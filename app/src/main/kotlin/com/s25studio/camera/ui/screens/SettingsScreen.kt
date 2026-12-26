@@ -139,6 +139,10 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
                 "at most every 20 seconds, and names the scene. Nothing leaves the phone. It only advises the scene and tips; exposure, focus and " +
                 "shutter stay with the camera's real-time code. Phones without Gemini Nano, or when Android limits its use, keep the usual scene detection.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Toggle("Auto Scene finishing touches", s.autoTouches, enabled = s.smartDirector) { v -> vm.update { it.copy(autoTouches = v) } }
+            Text("On: with the Natural look, Auto Scene softly blurs the background of a selfie or portrait, and makes food, skies, water and plants a little richer. " +
+                "Groups, parties and people in front of a view stay sharp all over. The editor can undo each part.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Section("Live calibration")
             Toggle("Calibrate to the live view", s.liveCalibration) { v -> vm.update { it.copy(liveCalibration = v) } }

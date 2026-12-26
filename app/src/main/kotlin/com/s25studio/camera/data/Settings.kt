@@ -45,6 +45,8 @@ data class AppSettings(
     val aiSceneCheck: Boolean = true,
     /** Auto Scene merges 3 exposures when a bright window or sky would wash out. */
     val autoHdr: Boolean = true,
+    /** Auto Scene blurs the background of selfies and portraits a little and touches up food, sky and plant colours. */
+    val autoTouches: Boolean = true,
     /** Set when this phone was seen ignoring a direct telephoto stream (the S25 does): the Telephoto option is then unavailable. */
     val telephotoIgnored: Boolean = false,
     /** How flash photos are taken (a FlashMethod name), chosen by the self-test on this phone. */
@@ -92,6 +94,7 @@ class SettingsRepository(private val context: Context) {
         val lowLightMerge = booleanPreferencesKey("low_light_merge")
         val aiScene = booleanPreferencesKey("ai_scene_check")
         val autoHdr = booleanPreferencesKey("auto_hdr")
+        val autoTouches = booleanPreferencesKey("auto_touches")
         val telephotoIgnored = booleanPreferencesKey("telephoto_ignored")
         // v2: preview.40's self-test saved the brightest method (the torch, at ISO 785); that choice is dropped.
         val flashMethod = stringPreferencesKey("flash_method_v2")
@@ -131,6 +134,7 @@ class SettingsRepository(private val context: Context) {
             lowLightMerge = p[K.lowLightMerge] ?: d.lowLightMerge,
             aiSceneCheck = p[K.aiScene] ?: d.aiSceneCheck,
             autoHdr = p[K.autoHdr] ?: d.autoHdr,
+            autoTouches = p[K.autoTouches] ?: d.autoTouches,
             telephotoIgnored = p[K.telephotoIgnored] ?: d.telephotoIgnored,
             flashMethod = p[K.flashMethod] ?: d.flashMethod,
             defaultLook = p[K.look]?.let { runCatching { LookId.valueOf(it) }.getOrNull() } ?: d.defaultLook,
@@ -163,7 +167,7 @@ class SettingsRepository(private val context: Context) {
             p[K.look] = n.defaultLook.name; p[K.lookIntensity] = n.defaultLookIntensity; p[K.jpegQuality] = n.jpegQuality
             p[K.keepOriginals] = n.keepOriginals; p[K.stripLocation] = n.stripLocation; p[K.onboarding] = n.onboardingDone
             p[K.processing] = n.processing.name; p[K.ois] = n.opticalStabilization; p[K.png] = n.capturePng
-            p[K.portraitBlur] = n.portraitBlur.name; p[K.skinFinish] = n.skinFinish.name; p[K.mirrorSelfies] = n.mirrorSelfies
+            p[K.autoTouches] = n.autoTouches; p[K.portraitBlur] = n.portraitBlur.name; p[K.skinFinish] = n.skinFinish.name; p[K.mirrorSelfies] = n.mirrorSelfies
             p[K.usage] = n.editorUsage; p[K.pinned] = n.editorPinned
         }
     }
