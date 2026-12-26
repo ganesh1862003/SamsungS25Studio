@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.s25studio.engine.director.SceneModelInput
 import com.s25studio.engine.imaging.FloatPlane
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -16,10 +17,11 @@ import java.nio.FloatBuffer
 import kotlin.math.exp
 
 /**
- * The two bundled on-device models used by the editor (see assets/models/NOTICE.txt):
+ * The bundled on-device models. Two for the editor (see assets/models/NOTICE.txt):
  * - Depth Anything V2 Small: relative depth, returned as 0 (far) .. 1 (near).
  * - SegFormer-B2 sky/water/person: returned as the probability of sky.
- * Both run on the phone's CPU with ONNX Runtime; no image leaves the device.
+ * And one for the live camera: the app's own scene model, which names what the view is of.
+ * All run on the phone's CPU with ONNX Runtime; no image leaves the device.
  */
 class SceneModels(private val context: Context) {
     private val env: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
@@ -91,6 +93,36 @@ class SceneModels(private val context: Context) {
         }
     }
 
+    // The live scene model has its own lock, so it never waits for the much slower sky or depth model.
+    private val sceneLock = Any()
+    private var sceneSession: OrtSession? = null
+    @Volatile private var sceneBroken = false
+
+    /**
+     * The app's own scene model on an upright preview frame: how likely each scene of
+     * [com.s25studio.engine.director.SceneVoteAverager.scenes] is, or null when the model can't run.
+     * Call it from a background thread.
+     */
+    fun scene(bmp: Bitmap): FloatArray? {
+        if (sceneBroken) return null
+        return synchronized(sceneLock) {
+            runCatching {
+                // Two threads: fast enough several times a second, and the camera keeps the other cores.
+                val s = sceneSession ?: open(SCENE_ASSET, maxThreads = 2, reportEngine = false).also { sceneSession = it }
+                val t0 = System.nanoTime()
+                val w = bmp.width; val h = bmp.height
+                val px = IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h) }
+                val n = SceneModelInput.SIZE
+                OnnxTensor.createTensor(env, FloatBuffer.wrap(SceneModelInput.planarRgb(px, w, h)), longArrayOf(1, 3, n.toLong(), n.toLong())).use { t ->
+                    s.run(mapOf("image" to t)).use { r ->
+                        val out = (r[0] as OnnxTensor).floatBuffer
+                        FloatArray(out.remaining()).also { out.get(it) }
+                    }
+                }.also { lastMs["scene"] = (System.nanoTime() - t0) / 1_000_000 }
+            }.onFailure { Log.w(TAG, "scene model failed; the labels decide alone", it); sceneBroken = true }.getOrNull()
+        }
+    }
+
     /** Which engine runs the models on this phone, and the last run times (for the self-test). */
     @Volatile var engine: String = "not loaded"; private set
     val lastMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -99,6 +131,7 @@ class SceneModels(private val context: Context) {
     suspend fun release() = lock.withLock {
         depthSession?.close(); depthSession = null
         skySession?.close(); skySession = null
+        synchronized(sceneLock) { sceneSession?.close(); sceneSession = null }
     }
 
     private suspend fun <T> run(name: String, block: () -> T?): T? = withContext(Dispatchers.Default) {
@@ -112,7 +145,7 @@ class SceneModels(private val context: Context) {
         }
     }
 
-    private fun open(asset: String): OrtSession {
+    private fun open(asset: String, maxThreads: Int = 6, reportEngine: Boolean = true): OrtSession {
         // Copy once to app storage so ONNX Runtime reads the file directly instead of a 50 MB heap array.
         val f = File(context.noBackupFilesDir, "models/$asset")
         if (!f.exists() || f.length() == 0L) {
@@ -121,7 +154,7 @@ class SceneModels(private val context: Context) {
             context.assets.open("models/$asset").use { i -> tmp.outputStream().use { i.copyTo(it, 1 shl 16) } }
             tmp.renameTo(f)
         }
-        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, maxThreads)
         fun base() = OrtSession.SessionOptions().apply {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             setIntraOpNumThreads(threads)
@@ -131,9 +164,9 @@ class SceneModels(private val context: Context) {
         // for it; that is not used yet, so the models run on the CPU cores.
         runCatching {
             val o = base().apply { addXnnpack(mapOf("intra_op_num_threads" to threads.toString())); setIntraOpNumThreads(1) }
-            return env.createSession(f.path, o).also { engine = "XNNPACK, $threads CPU threads" }
+            return env.createSession(f.path, o).also { if (reportEngine) engine = "XNNPACK, $threads CPU threads" }
         }.onFailure { Log.w(TAG, "XNNPACK unavailable, using the default CPU engine", it) }
-        return env.createSession(f.path, base()).also { engine = "CPU, $threads threads" }
+        return env.createSession(f.path, base()).also { if (reportEngine) engine = "CPU, $threads threads" }
     }
 
     /** Resizes to [w]x[h] and returns planar RGB floats (0..1, or ImageNet-normalised). */
@@ -155,6 +188,8 @@ class SceneModels(private val context: Context) {
         private const val TAG = "SceneModels"
         const val DEPTH_ASSET = "depth_anything_v2_small_fp16.onnx"
         const val SKY_ASSET = "sky_segformer_b2_fp16.onnx"
+        /** Bump the number whenever the file changes: the copy in app storage is found by name. */
+        const val SCENE_ASSET = "scene_v1.onnx"
         private const val DEPTH_SIZE = 518
         private const val SKY_SIZE = 384
     }

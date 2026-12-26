@@ -91,9 +91,9 @@ object SceneClassifier {
         val p95 = obs.stats?.p95
         if (p95 != null && p95 < 0.15f && obs.faces.isEmpty()) return rules
         // Sure rules are right about these two at least as often as the weights are (95% or more of the learning photos).
-        if ((rules.value == SubjectType.VEHICLE || rules.value == SubjectType.PLANT) && rules.confidence >= SURE_RULES) return rules
+        if (obs.sceneModel == null && (rules.value == SubjectType.VEHICLE || rules.value == SubjectType.PLANT) && rules.confidence >= SURE_RULES) return rules
         // Hardly any scene stands out: the weights have not learned anything like it, so the rules decide.
-        return SceneWeights.subject(obs, rules, doubts)?.takeIf { it.confidence >= UNFAMILIAR } ?: rules
+        return SceneWeights.subject(obs, rules, doubts)?.takeIf { obs.sceneModel != null || it.confidence >= UNFAMILIAR } ?: rules
     }
 
     /**

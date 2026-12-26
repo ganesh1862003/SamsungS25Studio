@@ -1,5 +1,6 @@
 package com.s25studio.engine.director
 
+import com.s25studio.core.model.SceneAiHint
 import com.s25studio.core.model.SceneObservation
 import com.s25studio.core.model.SubjectType
 import kotlin.math.abs
@@ -70,7 +71,8 @@ internal object SceneWeights {
      */
     fun subject(obs: SceneObservation, rules: Scored<SubjectType>, doubts: Map<SubjectType, Float>): Scored<SubjectType>? {
         val seen = features(obs).filter { (name, f) -> name in rows && f.value > 0f }
-        if (seen.isEmpty()) return null
+        val vote = obs.sceneModel?.shares
+        if (seen.isEmpty() && vote == null) return null
         val s = FloatArray(classes.size)
         for ((name, f) in seen) { val w = rows.getValue(name); for (i in s.indices) s[i] += w[i] * f.value }
         // The on-phone language model's answer, when there is a fresh one: strong evidence, still weighed.
@@ -78,14 +80,15 @@ internal object SceneWeights {
         hint?.let { h -> classes.indexOf(h.subject).takeIf { it >= 0 }?.let { s[it] += HINT_WEIGHT * h.confidence } }
         if (rules.value != SubjectType.GENERAL) classes.indexOf(rules.value).takeIf { it >= 0 }?.let { s[it] += RULES_WEIGHT * rules.confidence }
         for ((t, k) in doubts) classes.indexOf(t).takeIf { it >= 0 }?.let { s[it] += DOUBT_WEIGHT * ln(k.coerceIn(0.01f, 1f)) }
-        val top = s.max()
-        val sum = s.sumOf { exp(it - top).toDouble() }.toFloat()
-        val p = FloatArray(s.size) { exp(s[it] - top) / sum }
+        val p = if (vote == null) softmax(s) else withSceneModel(s, vote, hint)
         // Person and Group share their evidence, so together they compete with the other scenes; the face
         // count then says which of the two it is. One or two faces are never a "group".
         if (obs.faces.isNotEmpty()) {
             val person = classes.indexOf(SubjectType.PERSON); val group = classes.indexOf(SubjectType.GROUP)
-            val name = if (obs.faces.size <= 2 || p[person] >= p[group]) person else group
+            // Three or more people can be in view with only one or two faces found, so a scene model that is
+            // sure of a group is believed.
+            val sureGroup = (vote?.get(SubjectType.GROUP) ?: 0f) >= SURE_GROUP
+            val name = if (!sureGroup && (obs.faces.size <= 2 || p[person] >= p[group])) person else group
             val both = p[person] + p[group]
             p[person] = 0f; p[group] = 0f; p[name] = both
         }
@@ -93,10 +96,30 @@ internal object SceneWeights {
         // Evidence: what pushed this scene up most, compared with the average scene.
         val why = seen.map { (name, f) -> val w = rows.getValue(name); f.why to f.value * (w[best] - w.average().toFloat()) }
             .filter { it.second > 0f }.sortedByDescending { it.second }.map { it.first }.distinct()
-        val hintWhy = listOfNotNull(hint?.takeIf { it.subject == classes[best] }?.let { "On-phone AI (${it.model}): ${it.reason}" })
+        val hintWhy = listOfNotNull(vote?.let { modelWhy(classes[best], it) }, hint?.takeIf { it.subject == classes[best] }?.let { "On-phone AI (${it.model}): ${it.reason}" })
         return Scored(classes[best], p[best].coerceIn(0.05f, 0.99f), (hintWhy + why).take(3), calibrated = true)
     }
 
+    private fun softmax(s: FloatArray): FloatArray {
+        val top = s.max()
+        val sum = s.sumOf { exp(it - top).toDouble() }.toFloat()
+        return FloatArray(s.size) { exp(s[it] - top) / sum }
+    }
+
+    /** The scene model leads; the labels, faces and regions weighed above count as one more voice. */
+    private fun withSceneModel(s: FloatArray, vote: Map<SubjectType, Float>, hint: SceneAiHint?): FloatArray {
+        val p = softmax(s)
+        return softmax(FloatArray(s.size) {
+            MODEL_WEIGHT * ln((vote[classes[it]] ?: 0f) + 0.002f) + LABEL_WEIGHT * ln(p[it] + 0.002f) +
+                (if (hint?.subject == classes[it]) (HINT_WEIGHT * (1f - LABEL_WEIGHT)) * hint.confidence else 0f)
+        })
+    }
+
+    private fun modelWhy(t: SubjectType, vote: Map<SubjectType, Float>) = "Scene model: ${t.label.lowercase()} ${((vote[t] ?: 0f) * 100).toInt()}%"
+
+    private const val MODEL_WEIGHT = 1f
+    private const val LABEL_WEIGHT = 0.5f
+    private const val SURE_GROUP = 0.6f
     private const val HINT_WEIGHT = 3f
     private const val DOUBT_WEIGHT = 3f
     private const val RULES_WEIGHT = 2f

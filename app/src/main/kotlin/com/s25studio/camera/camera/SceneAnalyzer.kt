@@ -28,6 +28,7 @@ data class AssistConfig(val zebra: Boolean, val zebraThreshold: Float, val peaki
  * Scene Analyzer: runs on the camera analysis stream (YUV, ~640x480).
  *  - every frame: luma statistics (histogram, clipping, sharpness, noise, motion)
  *  - ~8 fps: zebra / focus-peaking overlay masks
+ *  - ~5 fps: the app's own scene model, which names what the view is of (see [onFrameForScene])
  *  - ~2.5 fps: on-device ML Kit image labeling, object detection+tracking and face detection
  *    (bundled models; no network). Face detection returns geometry only; no recognition.
  */
@@ -37,9 +38,14 @@ class SceneAnalyzer(
     private val onMl: (MlResult) -> Unit,
     /** Called with an upright preview frame every few seconds, for the segmentation model. */
     private val onFrameForRegions: ((Bitmap) -> Unit)? = null,
+    /** Runs the scene model on an upright preview frame. Called on this class's own thread, one frame at a time. */
+    private val onFrameForScene: ((Bitmap) -> Unit)? = null,
 ) : ImageAnalysis.Analyzer {
     private var lastRegions = 0L
     @Volatile var regionsBusy = false
+    private val sceneThread = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "scene-model").apply { priority = Thread.NORM_PRIORITY - 1; isDaemon = true } }
+    @Volatile private var sceneBusy = false
+    private var lastScene = 0L
     private val stats = FrameStatistics(gridWidth = 160)
     private val labeler = ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.55f).build())
     /**
@@ -100,13 +106,19 @@ class SceneAnalyzer(
         onStats(fs, overlay)
 
         // Segmentation (sky/water/people) every ~3 s: heavier than the labelers, and regions change slowly.
-        if (cfg.ml && onFrameForRegions != null && !regionsBusy && now - lastRegions > 3000) {
-            lastRegions = now
-            runCatching {
-                val bmp = image.toBitmap()
-                val upright = if (rotation == 0) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height,
-                    android.graphics.Matrix().apply { postRotate(rotation.toFloat()) }, true)
-                regionsBusy = true
+        // The scene model is light enough for several frames a second.
+        val wantRegions = cfg.ml && onFrameForRegions != null && !regionsBusy && now - lastRegions > 3000
+        val wantScene = cfg.ml && onFrameForScene != null && !sceneBusy && now - lastScene >= SCENE_GAP_MS
+        if (wantRegions || wantScene) runCatching {
+            val bmp = image.toBitmap()
+            val upright = if (rotation == 0) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height,
+                android.graphics.Matrix().apply { postRotate(rotation.toFloat()) }, true)
+            if (wantScene) {
+                lastScene = now; sceneBusy = true
+                runCatching { sceneThread.execute { try { onFrameForScene?.invoke(upright) } finally { sceneBusy = false } } }.onFailure { sceneBusy = false }
+            }
+            if (wantRegions) {
+                lastRegions = now; regionsBusy = true
                 onFrameForRegions?.invoke(upright)
             }
         }
@@ -185,10 +197,11 @@ class SceneAnalyzer(
     }
 
     fun close() {
-        labeler.close(); objects.close(); faces.close(); facesAccurate.close()
+        labeler.close(); objects.close(); faces.close(); facesAccurate.close(); sceneThread.shutdown()
     }
 
     private companion object {
         const val FACE_HOLD_MS = 1500L
+        const val SCENE_GAP_MS = 200L
     }
 }
