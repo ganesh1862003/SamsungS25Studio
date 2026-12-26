@@ -12,6 +12,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.s25studio.core.model.GridType
 import com.s25studio.core.model.LookId
 import com.s25studio.core.model.ProcessingLevel
+import com.s25studio.engine.imaging.PortraitBlur
+import com.s25studio.engine.imaging.SkinFinish
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -59,6 +61,11 @@ data class AppSettings(
     val opticalStabilization: Boolean = true,
     /** Save captures as lossless PNG instead of JPEG. */
     val capturePng: Boolean = false,
+    /** Portrait mode: how strongly the background is blurred. */
+    val portraitBlur: PortraitBlur = PortraitBlur.MEDIUM,
+    val skinFinish: SkinFinish = SkinFinish.NATURAL,
+    /** Save front-camera photos mirrored, as the preview shows them. */
+    val mirrorSelfies: Boolean = false,
     /** Editor tool use counts and pinned tools, for the Faves row (see engine Faves). */
     val editorUsage: String = "",
     val editorPinned: String = "",
@@ -97,6 +104,9 @@ class SettingsRepository(private val context: Context) {
         val processing = stringPreferencesKey("processing")
         val ois = booleanPreferencesKey("ois")
         val png = booleanPreferencesKey("capture_png")
+        val portraitBlur = stringPreferencesKey("portrait_blur")
+        val skinFinish = stringPreferencesKey("skin_finish")
+        val mirrorSelfies = booleanPreferencesKey("mirror_selfies")
         val usage = stringPreferencesKey("editor_usage")
         val pinned = stringPreferencesKey("editor_pinned")
     }
@@ -132,6 +142,9 @@ class SettingsRepository(private val context: Context) {
             processing = p[K.processing]?.let { runCatching { ProcessingLevel.valueOf(it) }.getOrNull() } ?: d.processing,
             opticalStabilization = p[K.ois] ?: d.opticalStabilization,
             capturePng = p[K.png] ?: d.capturePng,
+            portraitBlur = p[K.portraitBlur]?.let { runCatching { PortraitBlur.valueOf(it) }.getOrNull() } ?: d.portraitBlur,
+            skinFinish = p[K.skinFinish]?.let { runCatching { SkinFinish.valueOf(it) }.getOrNull() } ?: d.skinFinish,
+            mirrorSelfies = p[K.mirrorSelfies] ?: d.mirrorSelfies,
             editorUsage = p[K.usage] ?: d.editorUsage,
             editorPinned = p[K.pinned] ?: d.editorPinned,
         )
@@ -150,6 +163,7 @@ class SettingsRepository(private val context: Context) {
             p[K.look] = n.defaultLook.name; p[K.lookIntensity] = n.defaultLookIntensity; p[K.jpegQuality] = n.jpegQuality
             p[K.keepOriginals] = n.keepOriginals; p[K.stripLocation] = n.stripLocation; p[K.onboarding] = n.onboardingDone
             p[K.processing] = n.processing.name; p[K.ois] = n.opticalStabilization; p[K.png] = n.capturePng
+            p[K.portraitBlur] = n.portraitBlur.name; p[K.skinFinish] = n.skinFinish.name; p[K.mirrorSelfies] = n.mirrorSelfies
             p[K.usage] = n.editorUsage; p[K.pinned] = n.editorPinned
         }
     }

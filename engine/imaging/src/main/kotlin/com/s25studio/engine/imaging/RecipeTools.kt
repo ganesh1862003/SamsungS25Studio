@@ -17,7 +17,7 @@ enum class EditorTool(val label: String, val group: ToolGroup, val description: 
     LOOK("Looks", ToolGroup.LOOKS, "Signature and film looks, your saved looks and imported LUTs"),
     ENHANCE("Enhance", ToolGroup.ADJUST, "One-tap Enhance, Golden Hour, Foliage and face-safe Structure"),
     COACH("AI coach", ToolGroup.ADJUST, "Advice on this photo, and edits you ask for in your own words (Gemini Nano, on this phone)"),
-    PORTRAIT("Portrait", ToolGroup.ADJUST, "Skin smoothing, shine removal and face light (finds skin by colour)"),
+    PORTRAIT("Portrait", ToolGroup.ADJUST, "Skin smoothing, shine removal and face light (finds faces in the photo)"),
     LIGHT("Light", ToolGroup.ADJUST, "Exposure, contrast, highlights and shadows"),
     RELIGHT("Relight", ToolGroup.ADJUST, "Brighten what is near and darken what is far, using on-phone depth"),
     COLOUR("Colour", ToolGroup.ADJUST, "White balance, vibrance and saturation"),

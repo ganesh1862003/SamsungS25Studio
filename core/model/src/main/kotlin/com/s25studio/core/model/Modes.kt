@@ -34,7 +34,7 @@ enum class CameraMode(
     RAW_STUDIO("RAW Studio", ModeGroup.PRO, requirements = setOf(Requirement.RAW), preferred = setOf(Requirement.MANUAL_SENSOR), blurb = "Uncompressed DNG straight from the sensor, with optional JPEG."),
     HDR("HDR", ModeGroup.ESSENTIAL, defaultDrive = DriveMode.HDR_STACK, preferred = setOf(Requirement.MANUAL_SENSOR), blurb = "Bracketed frames fused for highlight and shadow detail."),
     NIGHT("Night", ModeGroup.ESSENTIAL, defaultDrive = DriveMode.NIGHT_STACK, preferred = setOf(Requirement.MANUAL_SENSOR, Requirement.GYROSCOPE), blurb = "Aligned multi-frame stacking to cut noise in low light."),
-    PORTRAIT("Portrait", ModeGroup.GENRE, preferred = setOf(Requirement.TELEPHOTO), blurb = "Flattering focal length, face-priority focus and skin-safe colour."),
+    PORTRAIT("Portrait", ModeGroup.GENRE, preferred = setOf(Requirement.TELEPHOTO), blurb = "Blurs the background behind people as the photo is saved. Change or remove the blur later in the editor."),
     FOOD("Food", ModeGroup.GENRE, preferred = setOf(Requirement.CLOSE_FOCUS), blurb = "Warm, appetising colour and close focus."),
     PRODUCT("Product", ModeGroup.GENRE, preferred = setOf(Requirement.MANUAL_SENSOR), blurb = "Accurate colour, low ISO and even exposure for commercial shots."),
     LANDSCAPE("Landscape", ModeGroup.GENRE, preferred = setOf(Requirement.ULTRA_WIDE), blurb = "Deep focus, highlight protection and rich skies."),

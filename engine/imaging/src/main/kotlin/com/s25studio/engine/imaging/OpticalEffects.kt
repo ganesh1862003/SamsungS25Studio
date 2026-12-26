@@ -25,7 +25,7 @@ object OpticalEffects {
      * Applies the effects in place. [subject] is the person mask in output coordinates (or null);
      * focus areas that need it fall back to a centred ellipse when it is missing.
      */
-    fun apply(img: ArgbImage, lens: LensBlur, motion: MotionBlur, e: Effects, subject: FloatPlane?, depth: FloatPlane? = null) {
+    fun apply(img: ArgbImage, lens: LensBlur, motion: MotionBlur, e: Effects, subject: FloatPlane?, depth: FloatPlane? = null, heads: FloatPlane? = null) {
         if (!needed(lens, motion, e)) return
         val w = img.width; val h = img.height
         val down = max(1, (max(w, h) + PROXY_DIM - 1) / PROXY_DIM)
@@ -35,6 +35,8 @@ object OpticalEffects {
         val long = max(pw, ph).toFloat()
 
         // Sharpness map (1 = keep sharp) shared by lens blur and subject-targeted motion blur.
+        // A portrait has its own path: people from the mask, blur that grows with distance behind them.
+        val portrait = lens.active && lens.focus == FocusArea.SUBJECT && subject != null
         val focusMap: FloatPlane? = if (lens.active || (motion.active && motion.target != BlurTarget.WHOLE)) {
             if (lens.focus == FocusArea.DEPTH && depth != null && lens.active) DepthSky.depthFocus(pw, ph, depth, lens.cx, lens.cy, lens.size, lens.transition)
             else focusWeights(pw, ph, lens, subject, motion.active && !lens.active)
@@ -45,9 +47,15 @@ object OpticalEffects {
         if (lens.active) {
             val sigma = (0.004f + 0.022f * lens.amount) * long
             val fm = focusMap!!
-            val bg = FloatPlane(pw, ph, FloatArray(pw * ph) { 1f - fm.data[it] })
-            blurred = lensBlur(lin, bg, sigma, lens.bokeh)
-            blurWeight = bg
+            val sharp = if (portrait && depth != null) PortraitFocus.keepSharp(fm, depth, heads) else null
+            if (sharp != null) {
+                blurred = PortraitFocus.blur(lin, sharp.person, sharp.distance, sigma, lens.bokeh)
+                blurWeight = FloatPlane(pw, ph, FloatArray(pw * ph) { (1f - sharp.person.data[it]) * ColorMath.smoothstep(0f, 0.12f, sharp.distance.data[it]) })
+            } else {
+                val bg = FloatPlane(pw, ph, FloatArray(pw * ph) { 1f - fm.data[it] })
+                blurred = lensBlur(lin, bg, sigma, lens.bokeh)
+                blurWeight = bg
+            }
         }
         if (motion.active) {
             val src = blurred ?: lin

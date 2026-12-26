@@ -32,12 +32,17 @@ class EditRenderer(private val bandHeight: Int = 256) {
         val depth: FloatPlane? = null,
         /** Sky probability from the on-device sky model (any resolution, source coordinates). */
         val skyMask: FloatPlane? = null,
+        /** Faces found in the photo (normalised source coordinates); empty if none or not looked for. */
+        val faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList(),
     )
 
     fun render(inputs: Inputs, recipe: EditRecipe): ArgbImage {
         var img = GeometryOps.apply(inputs.image, recipe.geometry)
         if (img === inputs.image) img = img.copy()
         val subject = inputs.subjectMask?.let { transformMask(it, inputs.image.width, inputs.image.height, recipe.geometry) }
+        val tr = { m: FloatPlane -> transformMask(m, inputs.image.width, inputs.image.height, recipe.geometry) }
+        // Found on the photo as shot, before any colour change.
+        val regions = if (recipe.needsFaces && inputs.faces.isNotEmpty()) FaceRegions.find(inputs.image, inputs.faces, inputs.subjectMask)?.let { FaceRegions(tr(it.skin), tr(it.light)) } else null
         if (recipe.heals.isNotEmpty()) Healing.apply(img, recipe.heals)
         if (recipe.erases.isNotEmpty()) Erase.apply(img, recipe.erases)
         val depth = if (recipe.needsDepth) inputs.depth?.let { transformMask(it, inputs.image.width, inputs.image.height, recipe.geometry) } else null
@@ -68,7 +73,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
         }
 
         Enhance.applyStructure(img, Enhance.totalStructure(en))
-        Portrait.apply(img, recipe.portrait)
+        Portrait.apply(img, recipe.portrait, regions)
 
         val d = recipe.detail
         // Digital zoom: the look's detail finishing fades out (gone by a 2x crop); the user's own edits stay.
@@ -88,11 +93,19 @@ class EditRenderer(private val bandHeight: Int = 256) {
             halation = (e.halation + lookFinish.halation).coerceIn(0f, 1f),
             bloom = (e.bloom + lookFinish.bloom).coerceIn(0f, 1f),
         )
-        val out = if (needsDetail(detail) || clarityMap != null) detailPass(img, detail, clarityMap) else img
-        if (OpticalEffects.needed(recipe.lensBlur, recipe.motionBlur, effects)) OpticalEffects.apply(out, recipe.lensBlur, recipe.motionBlur, effects, subject, depth)
+        // The look's own finishing, held back on skin: sharpening is for eyes, hair and clothes, not pores.
+        val hold = regions?.skin?.let { SkinHold(it,
+            share(d.clarity, detail.clarity), share(d.texture, detail.texture), share(d.sharpening, detail.sharpening)) }
+        val out = if (needsDetail(detail) || clarityMap != null) detailPass(img, detail, clarityMap, hold) else img
+        if (OpticalEffects.needed(recipe.lensBlur, recipe.motionBlur, effects)) OpticalEffects.apply(out, recipe.lensBlur, recipe.motionBlur, effects, subject, depth, regions?.light)
         if (effects.vignette != 0f || effects.grain > 0f) finishPass(out, effects)
         return out
     }
+
+    /** How much each detail step keeps on full skin (1 = all of it): the user's own part stays, most of the look's goes. */
+    private class SkinHold(val skin: FloatPlane, val clarity: Float, val texture: Float, val sharpening: Float)
+
+    private fun share(own: Float, total: Float): Float = if (total <= 0f || own >= total) 1f else (own.coerceAtLeast(0f) + (total - own.coerceAtLeast(0f)) * 0.2f) / total
 
     private fun applyUserLut(img: ArgbImage, lut: Lut3D, t: Float) {
         Parallel.forRanges(img.pixels.size, minChunk = 65_536) { a, b ->
@@ -109,6 +122,9 @@ class EditRenderer(private val bandHeight: Int = 256) {
     private fun needsDetail(d: Detail) = d.clarity != 0f || d.texture != 0f || d.sharpening > 0f || d.noiseReduction > 0f || d.colorNoiseReduction > 0f
 
     private fun transformMask(m: FloatPlane, srcW: Int, srcH: Int, g: Geometry): FloatPlane {
+        if (g.isIdentity) return m
+        // A mirrored selfie is the common case after that, and needs no resampling either.
+        if (g.copy(flipHorizontal = false).isIdentity) return FloatPlane(m.width, m.height, FloatArray(m.data.size) { m.data[it / m.width * m.width + m.width - 1 - it % m.width] })
         // Resample to source size as grey image, run through the same geometry, back to plane.
         val grey = ArgbImage(srcW, srcH)
         for (y in 0 until srcH) for (x in 0 until srcW) {
@@ -149,7 +165,7 @@ class EditRenderer(private val bandHeight: Int = 256) {
     }
 
     /** Luminance detail + chroma noise reduction, band by band. */
-    private fun detailPass(img: ArgbImage, d: Detail, clarityMap: FloatPlane?): ArgbImage {
+    private fun detailPass(img: ArgbImage, d: Detail, clarityMap: FloatPlane?, hold: SkinHold? = null): ArgbImage {
         val w = img.width; val h = img.height
         val scale = max(w, h) / 4000f
         val sigClarity = (0.012f * max(w, h)).coerceAtLeast(3f)
@@ -216,19 +232,20 @@ class EditRenderer(private val bandHeight: Int = 256) {
                     val i = yy * w + x
                     val lv = l1.data[i]
                     var ln = lv
+                    val sk = hold?.skin?.let { s -> s.sample((x + 0.5f) / w * s.width - 0.5f, (y + 0.5f) / h * s.height - 0.5f) } ?: 0f
                     if (clarityBase != null) {
-                        val amount = d.clarity + (clarityMap?.data?.get(y * w + x) ?: 0f)
+                        val amount = d.clarity * (if (hold != null) 1f - sk * (1f - hold.clarity) else 1f) + (clarityMap?.data?.get(y * w + x) ?: 0f)
                         // Midtone-weighted local contrast; halo-limited by clamping the detail term.
                         val mid = 1f - abs(lv - 0.5f) * 2f
                         val blurred = clarityBase.sample((x + 0.5f) / clarityDown - 0.5f, (y + 0.5f) / clarityDown - 0.5f)
                         val det = (lv - blurred).coerceIn(-0.25f, 0.25f)
                         ln += det * amount * 0.9f * (0.35f + 0.65f * mid)
                     }
-                    if (bt != null && bs1 != null) ln += (bs1.data[i] - bt.data[i]) * d.texture * 1.2f
+                    if (bt != null && bs1 != null) ln += (bs1.data[i] - bt.data[i]) * d.texture * 1.2f * (if (hold != null) 1f - sk * (1f - hold.texture) else 1f)
                     if (bs != null) {
                         val det = lv - bs.data[i]
                         val edge = ColorMath.smoothstep(d.sharpenMasking * 0.02f, d.sharpenMasking * 0.02f + 0.02f, abs(det) * 4f)
-                        ln += det * d.sharpening * 1.6f * edge
+                        ln += det * d.sharpening * 1.6f * edge * (if (hold != null) 1f - sk * (1f - hold.sharpening) else 1f)
                     }
                     var crv = cr.data[i]; var cbv = cb.data[i]
                     if (crB != null && cbB != null) {

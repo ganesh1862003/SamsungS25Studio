@@ -11,7 +11,6 @@ import com.s25studio.camera.processing.AiStatus
 import com.s25studio.camera.processing.BitmapIO
 import com.s25studio.camera.processing.PhotoAi
 import com.s25studio.camera.processing.PhotoAiException
-import com.s25studio.camera.processing.SubjectSegmenter
 import com.s25studio.core.model.LookId
 import com.s25studio.engine.color.Lut3D
 import com.s25studio.engine.color.SignatureLooks
@@ -380,7 +379,9 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
     private var depthMap: FloatPlane? = null
     private var skyMask: FloatPlane? = null
     private var renderJob: Job? = null
-    private val segmenter by lazy { SubjectSegmenter() }
+    /** Faces in the open photo; null until looked for. */
+    private var faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box>? = null
+    private var facesTried = false
     val savedLooks = g.looks.looks
     val luts = g.looks.luts
     private var usage: Map<com.s25studio.engine.imaging.EditorTool, Int> = emptyMap()
@@ -481,6 +482,7 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
         val recipe = runCatching { EditRecipe.fromJson(p.recipeJson) }.getOrDefault(EditRecipe.NONE)
         subjectMask = null
         segmentTried = false
+        faces = null; facesTried = false
         depthMap = null; skyMask = null
         coachJob?.cancel()
         val coach = _ui.value.coach
@@ -492,8 +494,7 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
         } ?: run { _ui.update { it.copy(rendering = false, message = "Cannot open image") }; return@launch }
         proxy = BitmapIO.toArgb(bmp)
         _ui.update { it.copy(original = bmp) }
-        if (recipe.masks.any { m -> m.shape is com.s25studio.engine.imaging.MaskShape.Subject || m.shape is com.s25studio.engine.imaging.MaskShape.Background } ||
-            recipe.lensBlur.active || (recipe.motionBlur.active && recipe.motionBlur.target != com.s25studio.engine.imaging.BlurTarget.WHOLE)) segmentSubject()
+        if (recipe.needsPerson) segmentSubject(quiet = true)
         render()
     }
 
@@ -550,12 +551,25 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
         val bmp = _ui.value.original ?: return
         _ui.update { it.copy(segmenting = true) }
         viewModelScope.launch {
-            val found = segmenter.segment(bmp)
+            val found = g.people.person(bmp)
             if (_ui.value.original !== bmp) return@launch // another photo was opened meanwhile
             subjectMask = found
             _ui.update { it.copy(segmenting = false, subjectMaskReady = subjectMask != null,
                 message = if (subjectMask == null && !quiet) "No person found. Subject masks currently detect people only." else it.message) }
             render()
+        }
+    }
+
+    /** Looks for faces once per photo, so the look and the Portrait tool treat skin as skin. */
+    private fun findFaces() {
+        if (facesTried) return
+        val bmp = _ui.value.original ?: return
+        facesTried = true
+        viewModelScope.launch {
+            val found = g.people.faces(bmp)
+            if (_ui.value.original !== bmp) return@launch // another photo was opened meanwhile
+            faces = found
+            if (found.isNotEmpty()) render()
         }
     }
 
@@ -695,11 +709,12 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
         val recipe = _ui.value.recipe
         if (recipe.needsDepth) runDepth()
         if (recipe.needsSky) runSky()
+        if (recipe.needsFaces) findFaces()
         renderJob?.cancel()
         renderJob = viewModelScope.launch(Dispatchers.Default) {
             delay(30) // coalesce rapid slider changes
             _ui.update { it.copy(rendering = true) }
-            val out = runCatching { renderer.render(EditRenderer.Inputs(img, subjectMask, g.looks.lut(recipe.lut?.id), depthMap, skyMask), recipe) }.getOrNull()
+            val out = runCatching { renderer.render(EditRenderer.Inputs(img, subjectMask, g.looks.lut(recipe.lut?.id), depthMap, skyMask, faces.orEmpty()), recipe) }.getOrNull()
             if (out != null) _ui.update { it.copy(preview = BitmapIO.toBitmap(out), rendering = false) }
             else _ui.update { it.copy(rendering = false, message = "Render failed") }
         }
@@ -716,14 +731,14 @@ class EditorViewModel(private val g: AppGraph, private val ai: PhotoAi = g.photo
         val s = _ui.value; val p = s.photo ?: return@launch
         _ui.update { it.copy(exporting = true) }
         // Full-resolution subject mask is sampled from the proxy mask in normalised coordinates.
-        val r = runCatching { g.exporter.export(p, s.recipe, opts, subjectMask, g.looks.lut(s.recipe.lut?.id), depthMap, skyMask) }
+        val r = runCatching { g.exporter.export(p, s.recipe, opts, subjectMask, g.looks.lut(s.recipe.lut?.id), depthMap, skyMask, faces) }
         _ui.update { it.copy(exporting = false, message = r.fold(
             { res -> "Exported ${res.width}×${res.height}" + if (res.passthrough) " (original file, no recompression)" else "" },
             { e -> "Export failed: ${e.message}" })) }
         r.onSuccess { onDone(it.uri) }
     }
 
-    override fun onCleared() { runCatching { segmenter.close() }; ai.close() }
+    override fun onCleared() { ai.close() }
 
     companion object {
         const val PROXY_DIM = 1600

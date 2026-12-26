@@ -121,6 +121,19 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
                 "(1/50 s, or 1/60 s with people) and merges them, in every mode and preset except Pro Manual, RAW and Astro. The shot takes a moment longer.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+            Section("Selfies and portraits")
+            Choice("Background blur in Portrait mode", com.s25studio.engine.imaging.PortraitBlur.entries, s.portraitBlur, { it.title }) { v -> vm.update { it.copy(portraitBlur = v) } }
+            Text("People stay sharp and the background blurs more the farther it is behind them. The blur is added while the photo is saved, so the live view " +
+                "doesn't show it. You can change or remove it later in the editor, under Lens blur. Bursts, group and pet presets stay sharp throughout.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Choice("Skin", com.s25studio.engine.imaging.SkinFinish.entries, s.skinFinish, { it.title }) { v -> vm.update { it.copy(skinFinish = v) } }
+            Text("Natural keeps skin as it is. Soft evens it out a little and tones down shine, on both cameras. Neither changes the shape of a face.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Toggle("Save selfies as previewed", s.mirrorSelfies) { v -> vm.update { it.copy(mirrorSelfies = v) } }
+            Text("On: front-camera photos are saved mirrored, as you see yourself on the screen, so writing reads backwards. " +
+                "Off: they are saved as other people see you. Ultra HDR and RAW files are never mirrored.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             Section("Telephoto")
             Toggle("Always use the telephoto lens at 3× and above", s.forceTelephoto && !s.telephotoIgnored, enabled = !s.telephotoIgnored) { v -> vm.update { it.copy(forceTelephoto = v) } }
             if (s.telephotoIgnored) Text("Not available on this phone: when the app asked for the telephoto directly, the phone ignored the request " +

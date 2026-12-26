@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
 import com.s25studio.camera.data.MediaRepository
@@ -19,6 +21,7 @@ import com.s25studio.engine.imaging.ExportPlanner
 import com.s25studio.engine.imaging.FloatPlane
 import com.s25studio.engine.imaging.GeometryOps
 import com.s25studio.engine.imaging.Px
+import com.s25studio.engine.imaging.computational.FaceLift
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -34,7 +37,7 @@ class Exporter(private val context: Context, private val media: MediaRepository)
         photo.originalPath?.let { p -> File(p).takeIf { it.exists() }?.readBytes() } ?: BitmapIO.readAll(context, Uri.parse(photo.displayUri))
 
     suspend fun export(photo: PhotoEntity, recipe: EditRecipe, opts: ExportOptions, subjectMask: FloatPlane? = null, lut: com.s25studio.engine.color.Lut3D? = null,
-               depth: FloatPlane? = null, sky: FloatPlane? = null): Result = withContext(Dispatchers.Default) {
+               depth: FloatPlane? = null, sky: FloatPlane? = null, faces: List<FaceLift.Box>? = null): Result = withContext(Dispatchers.Default) {
         val base = media.newBaseName("S25EX")
         if (opts.format == ExportFormat.DNG) {
             val raw = photo.rawUri ?: error("This photo has no RAW file")
@@ -52,8 +55,10 @@ class Exporter(private val context: Context, private val media: MediaRepository)
         // Batch exports have no editor session: run the models here when the recipe needs them.
         val d = depth ?: if (recipe.needsDepth) context.graph.sceneModels.depth(decoded) else null
         val sk = sky ?: if (recipe.needsSky) context.graph.sceneModels.sky(decoded) else null
+        val fc = faces ?: if (recipe.needsFaces || recipe.needsPerson) context.graph.people.faces(decoded) else emptyList()
+        val person = subjectMask ?: if (recipe.needsPerson) context.graph.people.person(decoded, fc) else null
         val img = BitmapIO.toArgb(decoded)
-        var out = renderer.render(EditRenderer.Inputs(img, subjectMask, lut, d, sk), recipe)
+        var out = renderer.render(EditRenderer.Inputs(img, person, lut, d, sk, fc), recipe)
         if (!plan.crop.isFull) out = GeometryOps.crop(out, plan.crop)
         var bmp = BitmapIO.toBitmap(out)
         if (bmp.width != plan.outWidth || bmp.height != plan.outHeight) {
@@ -72,13 +77,31 @@ class Exporter(private val context: Context, private val media: MediaRepository)
 }
 
 /**
- * On-device person segmentation (ML Kit selfie segmenter, bundled model) used for Subject and
- * Background masks in the editor. Works for people; other subjects need a manual mask.
+ * Finds people in a finished photo, on the phone: faces (ML Kit) and a mask of whole people. MODNet
+ * draws the mask, down to the hair; ML Kit's rougher segmenter confirms that there is a person when no
+ * face shows, and stands in if MODNet can't run. Geometry only: nobody is recognised.
  */
-class SubjectSegmenter {
-    private val seg = Segmentation.getClient(SelfieSegmenterOptions.Builder().setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build())
+class PeopleFinder(private val models: SceneModels) {
+    private val seg by lazy { Segmentation.getClient(SelfieSegmenterOptions.Builder().setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build()) }
+    private val detector by lazy { FaceDetection.getClient(FaceDetectorOptions.Builder()
+        .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).setMinFaceSize(0.06f).build()) }
 
-    suspend fun segment(bmp: Bitmap): FloatPlane? = withContext(Dispatchers.Default) {
+    /** Faces in the photo's normalised coordinates; empty if none. */
+    suspend fun faces(bmp: Bitmap): List<FaceLift.Box> = withContext(Dispatchers.Default) {
+        val small = BitmapIO.scaleToLongEdge(bmp, 1024)
+        runCatching { Tasks.await(detector.process(InputImage.fromBitmap(small, 0))) }.getOrDefault(emptyList()).map { f ->
+            val b = f.boundingBox
+            FaceLift.Box(b.left.toFloat() / small.width, b.top.toFloat() / small.height, b.right.toFloat() / small.width, b.bottom.toFloat() / small.height)
+        }
+    }
+
+    /** The people in the photo, or null if there are none. Pass [faces] if they are known already. */
+    suspend fun person(bmp: Bitmap, faces: List<FaceLift.Box>? = null): FloatPlane? {
+        val rough = if (faces.isNullOrEmpty()) rough(bmp) ?: return null else null
+        return models.person(bmp)?.takeIf { p -> p.data.count { it > 0.5f } > p.data.size / 200 } ?: rough ?: rough(bmp)
+    }
+
+    private suspend fun rough(bmp: Bitmap): FloatPlane? = withContext(Dispatchers.Default) {
         val small = BitmapIO.scaleToLongEdge(bmp, 512)
         val mask = runCatching { Tasks.await(seg.process(InputImage.fromBitmap(small, 0))) }.getOrNull() ?: return@withContext null
         val buf = mask.buffer.order(ByteOrder.nativeOrder())
@@ -87,8 +110,6 @@ class SubjectSegmenter {
         val data = FloatArray(w * h) { buf.float }
         FloatPlane(w, h, data).takeIf { p -> p.data.any { it > 0.5f } }
     }
-
-    fun close() = seg.close()
 }
 
 @Suppress("unused")

@@ -20,6 +20,7 @@ import com.s25studio.engine.imaging.ArgbImage
 import com.s25studio.engine.imaging.Detail
 import com.s25studio.engine.imaging.EditRecipe
 import com.s25studio.engine.imaging.EditRenderer
+import com.s25studio.engine.imaging.PortraitFinish
 import com.s25studio.engine.imaging.computational.HdrFusion
 import com.s25studio.engine.imaging.computational.HighlightRecovery
 import com.s25studio.engine.imaging.computational.Panorama
@@ -47,6 +48,8 @@ data class CaptureMeta(
     val meteredEv100: Double? = null,
     /** Zoom beyond the nearest optical lens (1 = optical). */
     val digitalZoom: Float = 1f,
+    /** What people in the photo get as it is saved. */
+    val finish: PortraitFinish = PortraitFinish(),
 )
 
 sealed interface CaptureProgress {
@@ -73,6 +76,8 @@ class CapturePipeline(
     private val media: MediaRepository,
     private val photos: PhotoDao,
     private val motion: MotionSensor,
+    private val people: PeopleFinder,
+    private val models: SceneModels,
 ) {
     private val renderer = EditRenderer()
 
@@ -140,7 +145,7 @@ class CapturePipeline(
         val bytes = jpeg.readBytes()
         jpeg.delete()
         val msg = if (s.format.needsRaw && rawUri == null) "Saved JPEG (RAW not supported by this camera configuration)" else if (rawUri != null) "Saved RAW + JPEG" else "Saved"
-        val thumb = withContext(Dispatchers.Default) { runCatching { BitmapIO.decodeUpright(bytes, 256) }.getOrNull() }
+        val thumb = withContext(Dispatchers.Default) { runCatching { BitmapIO.decodeUpright(bytes, 256).let { if (meta.finish.mirror && s.format != ImageFormat.ULTRA_HDR) BitmapIO.mirror(it) else it } }.getOrNull() }
         val save = saveScope.async {
             saveLock.withLock {
                 val id = processAndSave(bytes, base, s.look, s.lookIntensity, meta, rawUri, passthrough = s.format == ImageFormat.ULTRA_HDR)
@@ -424,7 +429,7 @@ class CapturePipeline(
             val recipe = EditRecipe(look = look, lookIntensity = intensity, digitalZoom = meta.digitalZoom)
             val outBytes: ByteArray
             val w: Int; val h: Int
-            if (passthrough || look == LookId.NONE) {
+            if (passthrough || (look == LookId.NONE && !meta.finish.needsFaces && !meta.finish.mirror)) {
                 // Ultra HDR / no look: keep the camera's encoded file untouched (no recompression).
                 outBytes = bytes
                 val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -434,28 +439,48 @@ class CapturePipeline(
                 // Ultra HDR files are left byte-for-byte, so their gain map can't be disturbed.
                 return@withContext insert(base, outBytes, bytes, original, rawUri, w, h, look, recipe, meta, rewriteExif = !passthrough, inPlace = true)
             }
-            val img = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes))
-            val rendered = renderer.render(EditRenderer.Inputs(img), recipe)
+            val shot = BitmapIO.decodeUpright(bytes)
+            val (inputs, finished) = finish(shot, null, recipe, meta)
+            val rendered = renderer.render(inputs, finished)
             val bmp = BitmapIO.toBitmap(rendered)
             outBytes = if (meta.png) BitmapIO.encodePng(bmp) else BitmapIO.encodeJpeg(bmp, meta.jpegQuality)
             w = bmp.width; h = bmp.height
             bmp.recycle()
-            insert(base, outBytes, bytes, original, rawUri, w, h, look, recipe, meta, rewriteExif = true)
+            insert(base, outBytes, bytes, original, rawUri, w, h, look, finished, noted(meta, finished), rewriteExif = true)
         }
 
     private suspend fun saveProcessed(img: ArgbImage, exifSource: ByteArray, base: String, look: LookId, intensity: Float, meta: CaptureMeta, detail: Detail, note: String): Long =
         withContext(Dispatchers.Default) {
             val recipe = EditRecipe(look = look, lookIntensity = intensity, detail = detail)
-            val rendered = renderer.render(EditRenderer.Inputs(img), recipe)
+            val (inputs, finished) = finish(if (meta.finish.needsFaces) BitmapIO.toBitmap(img) else null, img, recipe, meta)
+            val rendered = renderer.render(inputs, finished)
             val bmp = BitmapIO.toBitmap(rendered)
             val outBytes = if (meta.png) BitmapIO.encodePng(bmp) else BitmapIO.encodeJpeg(bmp, meta.jpegQuality)
             // The merged result becomes the "original" for later re-editing (recipe re-applies only the look).
             val originalBytes = BitmapIO.encodeJpeg(BitmapIO.toBitmap(img), 97)
             val original = if (meta.keepOriginal) media.storeOriginal(base, originalBytes) else null
-            val id = insert(base, outBytes, exifSource, original, null, bmp.width, bmp.height, look, recipe.copy(detail = Detail()), meta.copy(summary = meta.summary + "\nProcessing: " + note), rewriteExif = true)
+            val id = insert(base, outBytes, exifSource, original, null, bmp.width, bmp.height, look, finished.copy(detail = Detail()), noted(meta, finished).let { it.copy(summary = it.summary + "\nProcessing: " + note) }, rewriteExif = true)
             bmp.recycle()
             id
         }
+
+    /** Looks for people in the photo and adds what [CaptureMeta.finish] asks for to the recipe, with the masks to render it. */
+    private suspend fun finish(shot: Bitmap?, pixels: ArgbImage?, base: EditRecipe, meta: CaptureMeta): Pair<EditRenderer.Inputs, EditRecipe> {
+        val f = meta.finish
+        val img = pixels ?: BitmapIO.toArgb(shot!!)
+        if (shot == null || !f.needsFaces) return EditRenderer.Inputs(img) to f.recipe(base, img, emptyList(), null)
+        val small = BitmapIO.scaleToLongEdge(shot, 1600)
+        if (small !== shot) shot.recycle()
+        val faces = people.faces(small)
+        // First without the mask, which takes most of the time: most photos turn out not to need it.
+        val wantsMask = f.blur > 0f || (faces.isNotEmpty() && f.recipe(base, img, faces, null).needsPerson)
+        val person = if (wantsMask) people.person(small, faces) else null
+        val recipe = f.recipe(base, img, faces, person)
+        val depth = if (recipe.needsDepth) models.depth(small) else null
+        return EditRenderer.Inputs(img, person, null, depth, null, faces) to recipe
+    }
+
+    private fun noted(meta: CaptureMeta, r: EditRecipe): CaptureMeta = meta.finish.note(r)?.let { meta.copy(summary = meta.summary + "\nPeople: $it") } ?: meta
 
     private suspend fun insert(base: String, outBytes: ByteArray, exifSource: ByteArray, original: File?, rawUri: Uri?, w: Int, h: Int,
                                look: LookId, recipe: EditRecipe, meta: CaptureMeta, rewriteExif: Boolean, inPlace: Boolean = false): Long {
@@ -475,7 +500,9 @@ class CapturePipeline(
         return photos.insert(PhotoEntity(
             displayUri = uri.toString(), originalPath = original?.absolutePath, rawUri = rawUri?.toString(),
             createdAt = System.currentTimeMillis(), width = w, height = h, mode = meta.mode.name, presetId = meta.presetId,
-            look = look.name, recipeJson = recipe.toJson(), summary = details,
+            look = look.name,
+            // Without a kept original, the saved file already has everything in it: applying it again in the editor would double it.
+            recipeJson = (if (original == null) EditRecipe.NONE else recipe).toJson(), summary = details,
         ))
     }
 

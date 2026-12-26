@@ -17,9 +17,10 @@ import java.nio.FloatBuffer
 import kotlin.math.exp
 
 /**
- * The bundled on-device models. Two for the editor (see assets/models/NOTICE.txt):
+ * The bundled on-device models. For finished photos (see assets/models/NOTICE.txt):
  * - Depth Anything V2 Small: relative depth, returned as 0 (far) .. 1 (near).
  * - SegFormer-B2 sky/water/person: returned as the probability of sky.
+ * - MODNet: cuts people out of a photo, with hair, for portrait blur and person masks.
  * And one for the live camera: the app's own scene model, which names what the view is of.
  * All run on the phone's CPU with ONNX Runtime; no image leaves the device.
  */
@@ -28,6 +29,7 @@ class SceneModels(private val context: Context) {
     private val lock = Mutex()
     private var depthSession: OrtSession? = null
     private var skySession: OrtSession? = null
+    private var personSession: OrtSession? = null
 
     /** Depth map at 518x518 (stretched to the photo's aspect when sampled), or null if the model fails. */
     suspend fun depth(bmp: Bitmap): FloatPlane? = run("depth") {
@@ -44,6 +46,27 @@ class SceneModels(private val context: Context) {
                 val span = (hi - lo).takeIf { it > 1e-6f } ?: return@use null
                 for (i in d.indices) d[i] = ((d[i] - lo) / span).coerceIn(0f, 1f)
                 FloatPlane(n, n, d)
+            }
+        }
+    }
+
+    /**
+     * How much of each pixel belongs to a person (0..1, soft at hair), or null if the model fails. It
+     * always picks out something, so ask only when a person was found (see [PeopleFinder]).
+     */
+    suspend fun person(bmp: Bitmap): FloatPlane? = run("person") {
+        val s = personSession ?: open(PERSON_ASSET).also { personSession = it }
+        // Short side 512 and both sides a multiple of 32, as the model was trained; very long photos are capped.
+        val k = PERSON_SIZE.toFloat() / minOf(bmp.width, bmp.height)
+        fun side(v: Int) = (Math.round(v * k / 32f) * 32).coerceIn(32, 1024)
+        val w = side(bmp.width); val h = side(bmp.height)
+        val input = chw(bmp, w, h, normalise = false)
+        for (i in input.indices) input[i] = input[i] * 2f - 1f
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 3, h.toLong(), w.toLong())).use { t ->
+            s.run(mapOf("input" to t)).use { r ->
+                val a = FloatArray(w * h); (r[0] as OnnxTensor).floatBuffer.get(a)
+                for (i in a.indices) a[i] = a[i].coerceIn(0f, 1f)
+                FloatPlane(w, h, a)
             }
         }
     }
@@ -132,6 +155,7 @@ class SceneModels(private val context: Context) {
     suspend fun release() = lock.withLock {
         depthSession?.close(); depthSession = null
         skySession?.close(); skySession = null
+        personSession?.close(); personSession = null
         synchronized(sceneLock) { sceneSession?.close(); sceneSession = null }
     }
 
@@ -189,6 +213,8 @@ class SceneModels(private val context: Context) {
         private const val TAG = "SceneModels"
         const val DEPTH_ASSET = "depth_anything_v2_small_fp16.onnx"
         const val SKY_ASSET = "sky_segformer_b2_fp16.onnx"
+        const val PERSON_ASSET = "person_modnet_fp16.onnx"
+        private const val PERSON_SIZE = 512
         /** Bump the number whenever the file changes: the copy in app storage is found by name. */
         const val SCENE_ASSET = "scene_v1.onnx"
         private const val DEPTH_SIZE = 518

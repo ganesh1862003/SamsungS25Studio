@@ -24,3 +24,10 @@ Fine-tuned for this app (see tools/scene-model) from timm's mobilenetv3_large_10
 Training photos: Open Images V7, listed as CC BY 2.0; every photo, author and licence is in tools/scene-model/credits.csv.gz and tools/auto-scene-score.
 SHA-256: 0bbb85cc7fe4ed8f913dbf1a58b75f3d4244214eccebe3dd83b6d50ee2c64ae9
 Used for: naming the scene in the live camera. Runs fully on-device.
+
+person_modnet_fp16.onnx
+MODNet portrait matting (6.5M parameters): how much of each pixel belongs to a person. Input: RGB -1..1, short side 512, sides a multiple of 32.
+Source: onnx/model_fp16.onnx from https://huggingface.co/Xenova/modnet (Apache License 2.0).
+Original model: https://github.com/ZHKKKe/MODNet (Apache License 2.0).
+SHA-256: 25f165da9bfd30830a575f1f0490f1acd995975cb349bc02f3d79332e1fe5cf6
+Used for: background blur in Portrait mode, person masks and the Portrait tool. Runs fully on-device.
