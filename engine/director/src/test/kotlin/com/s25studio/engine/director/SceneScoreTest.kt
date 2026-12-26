@@ -5,7 +5,9 @@ import com.s25studio.core.model.CaptureSettings
 import com.s25studio.core.model.ManualLocks
 import com.s25studio.core.model.ModeCompatibility
 import com.s25studio.core.model.SceneObservation
+import com.s25studio.core.model.SceneModelVote
 import com.s25studio.core.model.SensorReadout
+import com.s25studio.core.model.SubjectType
 import com.s25studio.core.model.TestDevices
 import com.s25studio.engine.preset.PresetEngine
 import com.s25studio.engine.preset.PresetLibrary
@@ -28,6 +30,11 @@ class SceneScoreTest {
         val dir = System.getenv("S25_SCENE_OBS"); val out = System.getenv("S25_SCENE_OUT")
         assumeTrue("no recordings given", dir != null && out != null)
         val photos = File(System.getenv("S25_SCENE_MANIFEST")).readLines().drop(1).associate { l -> l.split(",").let { it[0] to it } }
+        // What the scene model said about each photo, when S25_SCENE_VOTES names its file (id, then one share per scene).
+        val votes = System.getenv("S25_SCENE_VOTES")?.let { f ->
+            val lines = File(f).readLines(); val scenes = lines[0].split(",").drop(1).map { SubjectType.valueOf(it) }
+            lines.drop(1).associate { l -> l.split(",").let { c -> c[0] to SceneModelVote(scenes.zip(c.drop(1).map { it.toFloat() }).toMap()) } }
+        }.orEmpty()
         val engine = PresetEngine(TestDevices.flagship, ModeCompatibility(TestDevices.flagship, true))
         File(out!!).printWriter().use { w ->
             w.println("id,ev_shift,subject,confidence,shown,overall,lighting,evidence")
@@ -39,7 +46,7 @@ class SceneScoreTest {
                 // The photos carry no exposure data, so the light level was judged by eye (the colour of the
                 // light follows from it); the shifts show how much that matters.
                 for (shift in listOf(0.0, -2.0, 2.0)) {
-                    val seen = obs.copy(meteredEv100 = photo[4].toDouble() + shift, sensor = SensorReadout(awbCct = LIGHT_KELVIN.getValue(photo[3])))
+                    val seen = obs.copy(meteredEv100 = photo[4].toDouble() + shift, sensor = SensorReadout(awbCct = LIGHT_KELVIN.getValue(photo[3])), sceneModel = votes[id] ?: obs.sceneModel)
                     val s = SceneClassifier.subject(seen)
                     val r = SmartDirector({ PresetLibrary.all }, engine).analyze(seen, CaptureSettings(), ManualLocks(), CameraMode.AUTO_SCENE)
                     // Same test as the camera card: below this it says "Scene unclear" and suggests nothing.

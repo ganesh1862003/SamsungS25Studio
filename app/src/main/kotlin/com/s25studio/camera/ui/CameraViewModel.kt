@@ -136,7 +136,13 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         onStats = { s, ov -> lastStats = s; _ui.update { it.copy(stats = s, overlay = ov ?: if (appSettings.zebra || appSettings.focusPeaking) it.overlay else null) } },
         onMl = { r -> lastMl = r; _ui.update { it.copy(mlLatencyMs = r.latencyMs) }; trackSubject(r); zoomCentreFocus(r) },
         onFrameForRegions = { bmp -> regionsFrom(bmp) },
+        onFrameForScene = { bmp -> g.sceneModels.scene(bmp)?.let { p -> sceneVotes.add(p, System.currentTimeMillis())?.let { lastSceneVote = it } } },
+        needImageNet = { g.sceneModels.sceneBroken },
     )
+
+    /** The scene model's answers, averaged over the last frames. */
+    private val sceneVotes = com.s25studio.engine.director.SceneVoteAverager()
+    @Volatile private var lastSceneVote: com.s25studio.core.model.SceneModelVote? = null
 
     /** Latest sky/water/people shares from the on-device segmentation model. */
     @Volatile private var lastRegions: com.s25studio.core.model.SceneRegions? = null
@@ -577,8 +583,10 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 val probe = android.graphics.Bitmap.createBitmap(640, 480, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF6080A0.toInt()) }
                 g.sceneModels.regions(probe) // first run loads the model
                 val t0 = System.nanoTime(); g.sceneModels.regions(probe); val ms = (System.nanoTime() - t0) / 1_000_000
-                "INFO  On-device scene model: $ms ms per frame on ${g.sceneModels.engine}" +
-                    g.sceneModels.lastMs.filterKeys { it != "regions" }.entries.joinToString("") { (k, v) -> "; last $k run $v ms" }
+                val scene = List(6) { g.sceneModels.scene(probe); g.sceneModels.lastMs["scene"] }.drop(1).filterNotNull().minOrNull()
+                "INFO  On-device scene models: scene name ${scene?.let { "$it ms" } ?: "failed to run"} per frame (2 CPU threads); sky and people regions $ms ms on ${g.sceneModels.engine}; " +
+                    "labels and faces ${_ui.value.mlLatencyMs} ms" +
+                    g.sceneModels.lastMs.filterKeys { it != "regions" && it != "scene" }.entries.joinToString("") { (k, v) -> "; last $k run $v ms" }
             }.getOrElse { "INFO  On-device scene model failed to run: ${it.message}" }
             // Controls this camera can't use, as the screen shows them (instead of controls that do nothing).
             val unavailable = com.s25studio.core.model.ControlAvailability.of(start.settings.copy(zoomRatio = 1f, iso = null, shutterNs = null, drive = DriveMode.SINGLE), lens, g.device, null)
@@ -898,12 +906,14 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             regions = lastRegions?.takeIf { System.currentTimeMillis() - it.timestampMs < 10_000 },
             // The AI's answer is about the view it saw: drop it once the phone swings to a new one.
             aiHint = lastAiHint?.takeIf { System.currentTimeMillis() - it.timestampMs < sceneAi.freshMs && (motion.value?.angularVelocity ?: 0f) < 0.4f && _ui.value.mode == CameraMode.AUTO_SCENE },
+            sceneModel = lastSceneVote?.takeIf { System.currentTimeMillis() - it.timestampMs < 2_000 },
         )
         lastObs = obs
         if ((motion.value?.angularVelocity ?: 0f) >= 0.4f) lastAiHint = null
         val report = runCatching { director.analyze(obs, _ui.value.settings, _ui.value.locks, _ui.value.mode) }.getOrNull() ?: return
         // What the on-device models actually saw, recorded with each photo so a wrong scene can be traced.
-        lastSeen = (obs.labels.sortedByDescending { it.confidence }.take(8).map { (if (it.source.startsWith("EfficientNet")) it.source.substringAfter(": ") else it.text) + " ${(it.confidence * 100).toInt()}%" } +
+        lastSeen = (obs.sceneModel?.shares.orEmpty().entries.sortedByDescending { it.value }.take(2).filter { it.value >= 0.1f }
+            .map { (t, v) -> "scene model: ${t.label.lowercase()} ${(v * 100).toInt()}%" } + obs.labels.sortedByDescending { it.confidence }.take(8).map { (if (it.source.startsWith("EfficientNet")) it.source.substringAfter(": ") else it.text) + " ${(it.confidence * 100).toInt()}%" } +
             obs.faces.size.takeIf { it > 0 }?.let { listOf("$it face(s)") }.orEmpty() +
             obs.regions?.let { rg -> listOf("regions sky %d%% water %d%% people %d%%".format((rg.sky * 100).toInt(), (rg.water * 100).toInt(), (rg.person * 100).toInt())) }.orEmpty()).joinToString(", ")
         _ui.update { it.copy(report = report) }

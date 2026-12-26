@@ -75,7 +75,7 @@ def load():
     for f in ('observations.jsonl.gz', 'observations-2.jsonl.gz'):
         for l in gzip.open(f'{HERE}/{f}', 'rt') if os.path.exists(f'{HERE}/{f}') else ():
             x = json.loads(l)
-            if x['id'] in T and not T[x['id']]['set'].startswith('test-'): O[x['id']] = {**x['obs'], 'ev': float(T[x['id']]['ev'])}
+            if x['id'] in T and not T[x['id']]['set'].startswith(('test-', 'fresh-')): O[x['id']] = {**x['obs'], 'ev': float(T[x['id']]['ev'])}
     return O
 
 

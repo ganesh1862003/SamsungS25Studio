@@ -132,6 +132,13 @@ data class SceneRegions(val sky: Float, val water: Float, val person: Float, val
 @Serializable
 data class SceneAiHint(val subject: SubjectType, val confidence: Float, val reason: String, val model: String, val timestampMs: Long = 0L, val latencyMs: Long = 0L)
 
+/**
+ * How likely each scene is, from the app's own scene model (trained on this camera's scene list), averaged
+ * over the last few preview frames. The shares add up to 1.
+ */
+@Serializable
+data class SceneModelVote(val shares: Map<SubjectType, Float>, val timestampMs: Long = 0L)
+
 /** Everything Smart Director knows about a moment in time. */
 @Serializable
 data class SceneObservation(
@@ -154,4 +161,6 @@ data class SceneObservation(
     val regions: SceneRegions? = null,
     /** A recent answer from the on-phone language model, when one is fresh. */
     val aiHint: SceneAiHint? = null,
+    /** The app's own scene model, when it has run recently. */
+    val sceneModel: SceneModelVote? = null,
 )

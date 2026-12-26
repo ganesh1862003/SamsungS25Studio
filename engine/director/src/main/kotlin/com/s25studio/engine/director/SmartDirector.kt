@@ -109,8 +109,11 @@ class SmartDirector(
         val ev = SceneClassifier.sceneEv(obs)
 
         // EMA on subject evidence so a single noisy frame doesn't flip the scene.
-        subjectEma.keys.toList().forEach { subjectEma[it] = subjectEma[it]!! * 0.7f }
-        subjectEma[rawSubject.value] = (subjectEma[rawSubject.value] ?: 0f) + rawSubject.confidence * 0.3f
+        // The scene model's vote is already averaged over about a second of frames, so it needs less of this.
+        val averaged = obs.sceneModel != null
+        val keep = if (averaged) 0.5f else 0.7f
+        subjectEma.keys.toList().forEach { subjectEma[it] = subjectEma[it]!! * keep }
+        subjectEma[rawSubject.value] = (subjectEma[rawSubject.value] ?: 0f) + rawSubject.confidence * (1f - keep)
         val emaBest = subjectEma.maxBy { it.value }
 
         // Hysteresis: change only after N consistent frames.
@@ -118,7 +121,7 @@ class SmartDirector(
         if (emaBest.key != stableSubject || rawLighting.value != stableLighting) {
             if (emaBest.key == candidateSubject && rawLighting.value == candidateLighting) candidateCount++
             else { candidateSubject = emaBest.key; candidateLighting = rawLighting.value; candidateCount = 1 }
-            if (candidateCount >= stabilityFrames || stableSubject == null) {
+            if (candidateCount >= (if (averaged) minOf(2, stabilityFrames) else stabilityFrames) || stableSubject == null) {
                 changed = stableSubject != null
                 stableSubject = candidateSubject; stableLighting = candidateLighting; candidateCount = 0
             }

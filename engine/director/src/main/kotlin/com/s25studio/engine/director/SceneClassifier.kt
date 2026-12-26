@@ -2,6 +2,7 @@ package com.s25studio.engine.director
 
 import com.s25studio.core.model.EnvironmentProfile
 import com.s25studio.core.model.LightingProfile
+import com.s25studio.core.model.SceneLabel
 import com.s25studio.core.model.SceneObservation
 import com.s25studio.core.model.SubjectType
 import com.s25studio.engine.color.ColorMath
@@ -91,9 +92,9 @@ object SceneClassifier {
         val p95 = obs.stats?.p95
         if (p95 != null && p95 < 0.15f && obs.faces.isEmpty()) return rules
         // Sure rules are right about these two at least as often as the weights are (95% or more of the learning photos).
-        if ((rules.value == SubjectType.VEHICLE || rules.value == SubjectType.PLANT) && rules.confidence >= SURE_RULES) return rules
+        if (obs.sceneModel == null && (rules.value == SubjectType.VEHICLE || rules.value == SubjectType.PLANT) && rules.confidence >= SURE_RULES) return rules
         // Hardly any scene stands out: the weights have not learned anything like it, so the rules decide.
-        return SceneWeights.subject(obs, rules, doubts)?.takeIf { it.confidence >= UNFAMILIAR } ?: rules
+        return SceneWeights.subject(obs, rules, doubts)?.takeIf { obs.sceneModel != null || it.confidence >= UNFAMILIAR } ?: rules
     }
 
     /**
@@ -167,8 +168,9 @@ object SceneClassifier {
         val darkRoomBrightPicture = ev != null && ev < 7.0 && st0 != null && (st0.surroundToCenterRatio < 0.5f || (st0.p05 < 0.04f && st0.p95 > 0.5f))
         val screenLabel = obs.labels.firstOrNull { it.confidence >= (if (it.source.startsWith("EfficientNet")) 0.2f else 0.5f) && screenWords.any { w -> matches(it.text.lowercase(), w) } }
         val pictureLabel = obs.labels.firstOrNull { it.confidence >= 0.5f && artworkWords.any { w -> matches(it.text.lowercase(), w) } }
-        if (darkRoomBrightPicture && (screenLabel != null || pictureLabel != null)) {
-            val l = screenLabel ?: pictureLabel!!
+        val screenVote = obs.sceneModel?.shares?.get(SubjectType.SCREEN)?.takeIf { it >= 0.4f }?.let { SceneLabel("Screen", it, "Scene model") }
+        val l = screenLabel ?: pictureLabel ?: screenVote
+        if (darkRoomBrightPicture && l != null) {
             add(SubjectType.SCREEN, 1.3f, "A bright picture in a dark room ('${l.text}' ${(l.confidence * 100).toInt()}%, EV100 ${"%.1f".format(ev)})")
             for (t in listOf(SubjectType.PERSON, SubjectType.GROUP)) scores[t]?.let { v -> scores[t] = v * 0.2f; evidence[t]?.add("discounted: the people are on a screen") }
         }
