@@ -9,7 +9,7 @@ Selfies, food, travel, sky, moon, sun, nature and parties, checked from the ligh
 - **Dark areas keep their detail.** The Natural look took very dark grey (12 of 255) to 3, so the land in sunsets and the dark side of party photos went solid black. This changes the other looks a little too.
 - **People moving in dim light** get 1/100 s frames instead of 1/50 s, unless it is so dark that this would cost too much noise.
 
-# Also in the next build: better selfies and portraits
+# S25 Camera Studio 0.9.0-preview.43: better selfies and portraits
 
 - **Portrait mode blurs the background**, on the front and back cameras. Until now it only changed the colours. People are cut out down to the hair by a new on-phone model (MODNet, 13 MB), and the depth model makes the blur grow with distance: things a person holds and the ground at their feet stay sharp, and lights open into discs. Groups keep every face sharp. The blur is added while the photo is saved, not in the live view. It is part of the photo's edits, so Lens blur in the editor can change or remove it. Settings > Selfies and portraits sets the strength (Off, Light, Medium, Strong).
 - **Backlit faces are brightened** when the background is much brighter than the face. Dark skin in even light is left as it is.
