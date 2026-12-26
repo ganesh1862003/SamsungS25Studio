@@ -465,7 +465,6 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         }
         return out
     }
-    }
 
     /** Asks the camera screen to run the self-test as soon as the camera is bound. */
     fun requestSelfTest() = _ui.update { it.copy(selfTest = it.selfTest.copy(pending = true, results = emptyList())) }
