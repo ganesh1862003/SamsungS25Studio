@@ -20,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -56,12 +57,13 @@ class SceneScoreRecorder {
         if (done.isNotEmpty()) out.appendText("\n") // in case the crash cut the last line short
         val results = LinkedBlockingQueue<MlResult>()
         val stats = AtomicReference<FrameStats>()
+        val models = SceneModels(ctx)
         val analyzer = SceneAnalyzer(
             config = { AssistConfig(zebra = false, zebraThreshold = 0.95f, peaking = false, ml = true) },
             onStats = { s, _ -> stats.set(s) },
             onMl = { results.add(it) },
+            needImageNet = { models.sceneBroken },
         )
-        val models = SceneModels(ctx)
         val failed = mutableListOf<String>()
         for ((n, photo) in photos.withIndex()) {
             val id = photo.nameWithoutExtension
@@ -88,12 +90,14 @@ class SceneScoreRecorder {
             val ml = last
             if (ml == null) { failed += photo.name; continue }
             val regions = runBlocking { models.regions(bmp) }
-            val obs = SceneObservation(timestampMs = 0L, labels = ml.labels, objects = ml.objects, faces = ml.faces, stats = stats.get(), regions = regions)
+            val vote = models.scene(bmp)?.let { com.s25studio.engine.director.SceneVoteAverager().add(it, 0L) }
+            val obs = SceneObservation(timestampMs = 0L, labels = ml.labels, objects = ml.objects, faces = ml.faces, stats = stats.get(), regions = regions, sceneModel = vote)
             out.appendText("{\"id\":\"$id\",\"obs\":${Json.encodeToString(obs)}}\n")
             bmp.recycle()
             if (n % 20 == 0) { Log.i("SceneScore", "$n of ${photos.size}"); inst.sendStatus(0, Bundle().apply { putString("sceneScore", "$n of ${photos.size}") }) }
         }
         analyzer.close()
+        assertFalse("the scene model did not run", models.sceneBroken)
         assertEquals("photos without a model answer", emptyList<String>(), failed)
     }
 

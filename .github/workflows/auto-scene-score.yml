@@ -3,7 +3,7 @@ name: Auto Scene score
 # Records what the app's scene models see in openly licensed test photos (tools/auto-scene-score).
 # Slow and only needed when the models or the photo list change, so it is not part of Android CI.
 on:
-  workflow_dispatch: # to record everything again after a model change, delete observations-2.jsonl.gz first
+  workflow_dispatch: # to record everything again after a model change, delete observations-3.jsonl.gz first
   push:
     branches: [ claude/project-thread-xjlv7j ]
     paths:
@@ -98,11 +98,11 @@ jobs:
           path: /tmp/recordings
       - name: Commit the recordings
         run: |
-          f=tools/auto-scene-score/observations-2.jsonl.gz
+          f=tools/auto-scene-score/observations-3.jsonl.gz
           { if [ -f $f ]; then zcat $f; fi; cat /tmp/recordings/*/*.jsonl; } | sort -u > /tmp/all.jsonl
           gzip -n9 < /tmp/all.jsonl > $f
-          zcat tools/auto-scene-score/observations-2.jsonl.gz | wc -l
-          git add tools/auto-scene-score/observations-2.jsonl.gz
+          zcat tools/auto-scene-score/observations-3.jsonl.gz | wc -l
+          git add tools/auto-scene-score/observations-3.jsonl.gz
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Auto Scene score: new recordings"

@@ -17,3 +17,10 @@ SegFormer-B2 sky/water/person segmentation (classes: background, sky, water, per
 Source: skywater_segformer_b2_fp16.onnx from https://huggingface.co/Realcat/skywater_seg (MIT License).
 SHA-256: a4f518e6ace87b3ee473ea2578d00f0fb5f7bf8e4e6a3a49ae368c048c4e47c3
 Used for: the Sky mask and sky replacement in the editor. Runs fully on-device.
+
+scene_v1.onnx
+The app's own scene model: MobileNetV3-Large (4.2M parameters), 224x224 RGB 0..1, one probability per camera scene.
+Fine-tuned for this app (see tools/scene-model) from timm's mobilenetv3_large_100.miil_in21k weights (https://huggingface.co/timm/mobilenetv3_large_100.miil_in21k, Apache License 2.0).
+Training photos: Open Images V7, listed as CC BY 2.0; every photo, author and licence is in tools/scene-model/credits.csv.gz and tools/auto-scene-score.
+SHA-256: 0bbb85cc7fe4ed8f913dbf1a58b75f3d4244214eccebe3dd83b6d50ee2c64ae9
+Used for: naming the scene in the live camera. Runs fully on-device.

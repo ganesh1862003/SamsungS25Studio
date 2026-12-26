@@ -137,6 +137,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         onMl = { r -> lastMl = r; _ui.update { it.copy(mlLatencyMs = r.latencyMs) }; trackSubject(r); zoomCentreFocus(r) },
         onFrameForRegions = { bmp -> regionsFrom(bmp) },
         onFrameForScene = { bmp -> g.sceneModels.scene(bmp)?.let { p -> sceneVotes.add(p, System.currentTimeMillis())?.let { lastSceneVote = it } } },
+        needImageNet = { g.sceneModels.sceneBroken },
     )
 
     /** The scene model's answers, averaged over the last frames. */

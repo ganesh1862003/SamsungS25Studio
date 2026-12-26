@@ -65,6 +65,11 @@ class SceneModelTest {
         assertEquals(SubjectType.GENERAL, SceneClassifier.subject(obs(vote(SubjectType.SKY to 0.9f)).copy(stats = dark)).value)
     }
 
+    @Test fun aScreenInADarkRoomIsRecognisedFromTheModelAlone() {
+        val room = FrameStats(0.2f, List(64) { 1f / 64 }, 0f, 0f, 0.01f, 0.1f, 0.8f, 0.3f, 0.01f, 0.2f, 0.2f, 0.2f, 0.3f, 1f, 0f)
+        assertEquals(SubjectType.SCREEN, SceneClassifier.subject(obs(vote(SubjectType.SCREEN to 0.6f), "Room 60", ev = 4.0).copy(stats = room)).value)
+    }
+
     @Test fun theShownNameFollowsARealChangeWithinTwoSecondsAndIgnoresABlip() {
         val d = SmartDirector({ PresetLibrary.all }, PresetEngine(TestDevices.flagship, ModeCompatibility(TestDevices.flagship, true)))
         var t = 0L

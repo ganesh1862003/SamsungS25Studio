@@ -118,7 +118,7 @@ internal object SceneWeights {
     private fun modelWhy(t: SubjectType, vote: Map<SubjectType, Float>) = "Scene model: ${t.label.lowercase()} ${((vote[t] ?: 0f) * 100).toInt()}%"
 
     private const val MODEL_WEIGHT = 1f
-    private const val LABEL_WEIGHT = 0.5f
+    private const val LABEL_WEIGHT = 0.4f
     private const val SURE_GROUP = 0.6f
     private const val HINT_WEIGHT = 3f
     private const val DOUBT_WEIGHT = 3f

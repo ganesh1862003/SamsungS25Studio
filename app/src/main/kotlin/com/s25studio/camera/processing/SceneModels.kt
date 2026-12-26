@@ -96,7 +96,8 @@ class SceneModels(private val context: Context) {
     // The live scene model has its own lock, so it never waits for the much slower sky or depth model.
     private val sceneLock = Any()
     private var sceneSession: OrtSession? = null
-    @Volatile private var sceneBroken = false
+    /** True once the scene model failed to load or run; the labels then name the scene as before. */
+    @Volatile var sceneBroken = false; private set
 
     /**
      * The app's own scene model on an upright preview frame: how likely each scene of

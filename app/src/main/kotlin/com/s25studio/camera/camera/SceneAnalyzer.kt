@@ -40,6 +40,8 @@ class SceneAnalyzer(
     private val onFrameForRegions: ((Bitmap) -> Unit)? = null,
     /** Runs the scene model on an upright preview frame. Called on this class's own thread, one frame at a time. */
     private val onFrameForScene: ((Bitmap) -> Unit)? = null,
+    /** The ImageNet labeler is only a stand-in for the scene model: with both, the scores hardly change. */
+    private val needImageNet: () -> Boolean = { true },
 ) : ImageAnalysis.Analyzer {
     private var lastRegions = 0L
     @Volatile var regionsBusy = false
@@ -49,16 +51,16 @@ class SceneAnalyzer(
     private val stats = FrameStatistics(gridWidth = 160)
     private val labeler = ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.55f).build())
     /**
-     * Second opinion from a stronger on-device model: EfficientNet-Lite2 (ImageNet, 1000 classes,
+     * Stand-in for the scene model, for a phone that can't run it: EfficientNet-Lite2 (ImageNet, 1000 classes,
      * int8, bundled in the APK, Apache 2.0). It knows "laptop", "monitor", "desktop computer",
      * dog breeds, dishes and so on, which ML Kit's ~400-label base model does not. Runs locally
      * through ML Kit's custom-model labeler; no network.
      */
-    private val sceneModel = runCatching {
+    private val imageNet by lazy { runCatching {
         val model = com.google.mlkit.common.model.LocalModel.Builder().setAssetFilePath("models/scene_imagenet_efficientnet_lite2_int8.tflite").build()
         ImageLabeling.getClient(com.google.mlkit.vision.label.custom.CustomImageLabelerOptions.Builder(model)
             .setConfidenceThreshold(0.15f).setMaxResultCount(5).build())
-    }.getOrNull()
+    }.getOrNull() }
     private val objects = ObjectDetection.getClient(
         ObjectDetectorOptions.Builder().setDetectorMode(ObjectDetectorOptions.STREAM_MODE).enableMultipleObjects().enableClassification().build())
     private val faces = FaceDetection.getClient(
@@ -133,7 +135,7 @@ class SceneAnalyzer(
             val tl: Task<List<com.google.mlkit.vision.label.ImageLabel>> = labeler.process(input)
             val to: Task<List<com.google.mlkit.vision.objects.DetectedObject>> = objects.process(input)
             val tf: Task<List<com.google.mlkit.vision.face.Face>> = faces.process(input)
-            val tn: Task<List<com.google.mlkit.vision.label.ImageLabel>> = sceneModel?.process(input) ?: Tasks.forResult(emptyList())
+            val tn: Task<List<com.google.mlkit.vision.label.ImageLabel>> = (if (needImageNet()) imageNet else null)?.process(input) ?: Tasks.forResult(emptyList())
             Tasks.whenAllComplete(tl, to, tf, tn).addOnCompleteListener {
                 try {
                     val labels = (if (tl.isSuccessful) tl.result else emptyList()).map { SceneLabel(it.text, it.confidence, "ML Kit image labeling") } +
