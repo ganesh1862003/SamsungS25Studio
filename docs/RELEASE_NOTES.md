@@ -1,4 +1,4 @@
-# Next build: the photos taken most
+# S25 Camera Studio 0.9.0-preview.44: the photos taken most, selfies and portraits
 
 Selfies, food, travel, sky, moon, sun, nature and parties, checked from the light in the scene to the saved photo.
 
@@ -13,7 +13,7 @@ Selfies, food, travel, sky, moon, sun, nature and parties, checked from the ligh
 
 - **The camera menu and Settings are easier to find your way around.** The top-left menu lists Library, Editor, Presets and Looks, most used first, then Settings after a divider. Settings are grouped by task: Shutter; Low light and bright backgrounds; Selfies and portraits; Telephoto; Processing; Auto Scene (the on-phone AI check now sits here); Live calibration; Viewfinder; Capture and storage; Appearance. Grid, look and preset names are in plain words (for example "Rule of thirds" and "Natural DSLR", not "Thirds" and "NAT"). Reset settings asks first and keeps what the self-test learned about the phone.
 
-# S25 Camera Studio 0.9.0-preview.43: better selfies and portraits
+## Also in preview.44: better selfies and portraits (prepared as preview.43, which was not published)
 
 - **Portrait mode blurs the background**, on the front and back cameras. Until now it only changed the colours. People are cut out down to the hair by a new on-phone model (MODNet, 13 MB), and the depth model makes the blur grow with distance: things a person holds and the ground at their feet stay sharp, and lights open into discs. Groups keep every face sharp. The blur is added while the photo is saved, not in the live view. It is part of the photo's edits, so Lens blur in the editor can change or remove it. Settings > Selfies and portraits sets the strength (Off, Light, Medium, Strong).
 - **Backlit faces are brightened** when the background is much brighter than the face. Dark skin in even light is left as it is.
