@@ -7,6 +7,6 @@ D = os.path.dirname(os.path.abspath(__file__)) + "/"
 f = D + "observations-3.jsonl.gz"
 done = {json.loads(l)["id"] for l in gzip.open(f, "rt")} if os.path.exists(f) else set()
 rows = list(csv.reader(open(D + "manifest-2.csv")))
-left = [r for r in rows[1:] if r[0] not in done and r[1].startswith(("test-", "fresh-"))]
+left = [r for r in rows[1:] if r[0] not in done and r[1].startswith(("test-", "fresh-", "round3-"))]
 csv.writer(open(D + "todo.csv", "w", newline=""), lineterminator="\n").writerows([rows[0]] + left)
 print(f"{len(left)} photos to record")

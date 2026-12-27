@@ -4,21 +4,14 @@ from head import C,Yof,rep
 torch.set_num_threads(4)
 import argparse
 a=argparse.ArgumentParser();a.add_argument('--model',default='mobilenetv3_large_100.miil_in21k');a.add_argument('--size',type=int,default=224);a.add_argument('--epochs',type=int,default=8);a.add_argument('--bs',type=int,default=64);a.add_argument('--lr',type=float,default=1e-3)
-a.add_argument('--out',default='student');a.add_argument('--dev',type=int,default=0);a.add_argument('--labrep',type=int,default=2);a=a.parse_args()
+a.add_argument('--out',default='student');a.add_argument('--dev',type=int,default=0);a.add_argument('--init');a.add_argument('--labrep',type=int,default=2);a=a.parse_args()
 rng=np.random.default_rng(0);torch.manual_seed(0)
-c_lab=np.load('c_lab.npy',mmap_mode='r');c_pool=np.load('c_pool.npy',mmap_mode='r')
-lab=[str(x) for x in np.load('ids_lab.npy')];pos={i:k for k,i in enumerate(lab)}
-teach=np.load('teacher.npz');Tl=dict(zip(teach['ids_lab'],teach['p_lab']));Tp=teach['p_pool']
-learn=sorted({str(i).removesuffix('-dim') for i in np.load('ids_learn.npy')});dev=sorted({str(i).removesuffix('-dim') for i in np.load('ids_dev.npy')})
-use=learn+(dev if a.dev else [])
-def tgt(i):  # by-eye answer; which of several accepted scenes is up to the teacher
-    y=Yof([i])[0];t=Tl[i]*y;t=t/t.sum() if t.sum()>1e-3 else y/y.sum();return .5*t+.5*y/y.sum()
-Yl=np.stack([tgt(i) for i in use]).astype(np.float32)
-items=[(0,pos[i],k) for k,i in enumerate(use)]*a.labrep+[(1,k,k) for k in range(len(Tp)) if Tp[k].max()>=.35]
-Y=lambda s,k:Yl[k] if s==0 else Tp[k]
-S=np.stack([Y(s,k) for s,_,k in items]);w=(S/np.sqrt(S.sum(0,keepdims=True))).sum(1);w/=w.mean();w=np.clip(w,.4,3);w=np.where([s==0 for s,_,_ in items],w*1.5,w).astype(np.float32)
+t3=np.load('teacher3.npz');nl=len(t3['ids_lab']);cache=np.load('c_all3.npy',mmap_mode='r')
+Tp=t3['p_pool'];items=list(range(nl))*a.labrep+[nl+k for k in range(len(Tp)) if Tp[k].max()>=.35]
+S=np.stack([t3['y_lab'][j] if j<nl else Tp[j-nl] for j in items]);w=(S/np.sqrt(S.sum(0,keepdims=True))).sum(1);w/=w.mean();w=np.clip(w,.4,3);w=np.where([j<nl for j in items],w*1.5,w).astype(np.float32)
 print(len(items),'items',dict(zip(C,S.sum(0).round().astype(int))),flush=True)
 m=timm.create_model(a.model,pretrained=True,num_classes=len(C),drop_rate=.2,drop_path_rate=.05)
+if a.init:m.load_state_dict(torch.load(a.init))
 cfg=timm.data.resolve_model_data_config(m);mean=torch.tensor(cfg['mean']).view(1,3,1,1);std=torch.tensor(cfg['std']).view(1,3,1,1)
 m=m.to(memory_format=torch.channels_last)
 def aug(x):  # x uint8 NHWC -> normalised NCHW, like frames from a phone: other framing, light, colour, noise, blur
@@ -42,7 +35,7 @@ def ev(net,ids):
         for k in range(0,len(ids),64):
             x=torch.stack([load('lab/'+i.removesuffix('-dim')+'.jpg',a.size,np.array(cfg['mean'],np.float32),np.array(cfg['std'],np.float32),i.endswith('-dim')) for i in ids[k:k+64]]);o.append(net(x).softmax(1).numpy())
     return np.concatenate(o)
-devids=[str(i) for i in np.load('ids_dev.npy')]
+devids=[str(i) for i in t3['dev']]
 head=[p for n,p in m.named_parameters() if 'classifier' in n];hid={id(p) for p in head};body=[p for p in m.parameters() if id(p) not in hid]
 opt=torch.optim.AdamW([{'params':body,'lr':a.lr*.3},{'params':head,'lr':a.lr}],weight_decay=.03);base=[g['lr'] for g in opt.param_groups]
 N=len(items)//a.bs;tot=N*a.epochs;ema=timm.utils.ModelEmaV2(m,decay=.998);st=0;t0=time.time()
@@ -50,7 +43,7 @@ ln=torch.nn.BatchNorm2d
 for ep in range(a.epochs):
     m.train();P=rng.permutation(len(items));L=0
     for k in range(N):
-        b=np.sort(P[k*a.bs:(k+1)*a.bs]);x=torch.from_numpy(np.stack([(c_lab if items[j][0]==0 else c_pool)[items[j][1]] for j in b]));y=torch.from_numpy(S[b]);ww=torch.from_numpy(w[b])
+        b=np.sort(P[k*a.bs:(k+1)*a.bs]);x=torch.from_numpy(np.stack([cache[items[j]] for j in b]));y=torch.from_numpy(S[b]);ww=torch.from_numpy(w[b])
         f=min(1,(st+1)/200)*(.5*(1+np.cos(np.pi*st/tot))*.98+.02)
         for g,l in zip(opt.param_groups,base):g['lr']=l*f
         lo=torch.log_softmax(m(aug(x)),1);loss=(-(y*lo).sum(1)*ww).mean();opt.zero_grad();loss.backward();torch.nn.utils.clip_grad_norm_(m.parameters(),2.);opt.step();ema.update(m);L+=loss.item();st+=1

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scores the scenes the app picked. Usage: report.py <scenes.csv> [--new | --all]
+"""Scores the scenes the app picked. Usage: report.py <scenes.csv> [--new | --fresh | --round3 | --all]
 Only the "test-" photos count, which nothing was learned from. --new scores the "test-new-" photos instead, chosen after
 the first score had pointed at people, vehicles and plants. --all adds the photos the weights were learned from.
 right   = the camera card names exactly a scene that was judged by eye to be in the photo
@@ -25,6 +25,7 @@ def main():
     def counts(set_):
         if "--all" in sys.argv: return True
         if "--fresh" in sys.argv: return set_.startswith("fresh-")
+        if "--round3" in sys.argv: return set_.startswith("round3-")
         return set_.startswith("test-") and set_.startswith("test-new-") == ("--new" in sys.argv)
     rows = [r for r in csv.DictReader(open(path)) if r["id"] in truth and counts(truth[r["id"]]["set"])]
     for shift, dim in (("0.0", False), ("-2.0", False), ("2.0", False), ("0.0", True)):
