@@ -176,6 +176,7 @@ class SceneModels(private val context: Context) {
         if (!f.exists() || f.length() == 0L) {
             f.parentFile?.mkdirs()
             val tmp = File(f.path + ".tmp")
+            OLD_ASSETS.forEach { File(context.noBackupFilesDir, "models/$it").delete() }
             context.assets.open("models/$asset").use { i -> tmp.outputStream().use { i.copyTo(it, 1 shl 16) } }
             tmp.renameTo(f)
         }
@@ -216,7 +217,9 @@ class SceneModels(private val context: Context) {
         const val PERSON_ASSET = "person_modnet_fp16.onnx"
         private const val PERSON_SIZE = 512
         /** Bump the number whenever the file changes: the copy in app storage is found by name. */
-        const val SCENE_ASSET = "scene_v1.onnx"
+        const val SCENE_ASSET = "scene_v2.onnx"
+        /** Earlier scene models, whose unpacked copies an updated app removes from the phone. */
+        val OLD_ASSETS = listOf("scene_v1.onnx")
         private const val DEPTH_SIZE = 518
         private const val SKY_SIZE = 384
     }

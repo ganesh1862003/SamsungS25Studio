@@ -1,6 +1,6 @@
 # The app's own scene model
 
-`app/src/main/assets/models/scene_v1.onnx` names what the camera is looking at: one probability for each of the app's 25
+`app/src/main/assets/models/scene_v2.onnx` names what the camera is looking at: one probability for each of the app's 25
 scenes (`SubjectType`). It runs on the phone, several times a second, on the live preview.
 
 - Network: MobileNetV3-Large (4.2 million weights), 224 x 224 RGB. Started from timm's `mobilenetv3_large_100.miil_in21k`
