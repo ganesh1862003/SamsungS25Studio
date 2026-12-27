@@ -1,5 +1,6 @@
 package com.s25studio.engine.director
 
+import com.s25studio.core.model.LightSpot
 import com.s25studio.core.model.LightingProfile
 import com.s25studio.core.model.SceneObservation
 import com.s25studio.core.model.SubjectType
@@ -38,14 +39,26 @@ object AutoSceneGuard {
      * The moon may be in view, so the shot starts with a frame exposed for it. Only a reason to look: that
      * frame then has to show a shape of the moon's exact size (MoonShot.find), or the shot carries on as usual.
      */
-    fun maybeMoon(obs: SceneObservation?, subject: SubjectType?, sceneEv100: Double?): Boolean {
+    fun maybeMoon(obs: SceneObservation?, subject: SubjectType?, sceneEv100: Double?, focalEq35: Double? = null): Boolean {
         val st = obs?.stats ?: return false
+        // A light of the moon's size, alone in a dark patch of the view, blown out or not, whatever else is lit.
+        if ((sceneEv100 ?: 99.0) < MOON_MAX_EV && st.p50 < 0.45f && obs.faces.none { it.area >= PORTRAIT_FACE } && moonSpots(obs, focalEq35).isNotEmpty()) return true
         if (obs.faces.isNotEmpty() || st.p50 >= 0.3f || (sceneEv100 ?: 99.0) >= MOON_MAX_EV || st.highlightClipFraction > 0.06f) return false
         if (obs.labels.any { it.confidence >= 0.4f && it.text.equals("moon", true) }) return true
         if (st.highlightClipFraction <= 0f) return false
         val nightSky = subject == SubjectType.NIGHT_SKY || (obs.sceneModel?.shares?.get(SubjectType.NIGHT_SKY) ?: 0f) >= 0.25f
         // One small bright spot in the upper part of a dark view.
         return nightSky || (st.brightSpotY in 0f..0.6f && st.p50 < 0.2f && st.brightSpotBox < 0.006f)
+    }
+
+    /** The lights in view that are as big as the moon is at [focalEq35] mm, with nothing but even sky around them, evenest first: leaves
+     *  in lamp light and windows are the same size, but never stand alone (S25, 27 Dec: the moon 0.014-0.018, 38 other lights 0.036 up). */
+    fun moonSpots(obs: SceneObservation?, focalEq35: Double?): List<LightSpot> {
+        val want = (focalEq35 ?: return emptyList()) * MOON_SHARE_PER_MM
+        // At 1x and 2x it is a dot in the live view, too small to measure.
+        if (want < 0.012) return emptyList()
+        return obs?.stats?.spots.orEmpty().filter { it.size >= want * 0.6 - VIEW_CELL && it.size <= want * 1.4 + 2 * VIEW_CELL && it.y < 0.75f && it.around < 0.42f &&
+            it.clutter < (if (it.peak >= 0.95f) 0.08f else 0.05f) }.sortedBy { it.clutter }.take(2)
     }
 
     /**
@@ -103,6 +116,10 @@ object AutoSceneGuard {
     const val PORTRAIT_FACE = 0.02f
     const val COLOUR_CONFIDENCE = 0.7f
     const val MOON_MAX_EV = 7.0
+    /** The moon's width (0.52 degrees) as a share of a 4:3 picture's long edge, per mm of focal length. */
+    private const val MOON_SHARE_PER_MM = 0.0002623
+    /** One cell of the live view's measuring grid, as a share of the long edge. */
+    private const val VIEW_CELL = 1.0 / 160
     const val PEOPLE_REGION = 0.08f
     const val SCREEN_MAX_EV = 8.0
 }
