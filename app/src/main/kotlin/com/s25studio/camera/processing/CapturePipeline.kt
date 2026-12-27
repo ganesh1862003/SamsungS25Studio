@@ -100,8 +100,8 @@ class CapturePipeline(
                         autoHdrClip: Float? = null,
                         /** Faces seen in the live view (normalised, upright), so an exposure merge can keep them bright. */
                         faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList(),
-                        /** The moon may be in view: the 35 mm focal length in use, which says how big it must be. */
-                        moonFocal: Double? = null,
+                        /** The moon may be in view. */
+                        moonHint: MoonHint? = null,
                         /** The auto HDR is for a sunset: only for what the photo's record and the message say. */
                         sunset: Boolean = false,
                         /** The auto HDR is for the daytime sun in the sky: one darker frame for the clouds, one brighter for the ground. */
@@ -111,7 +111,7 @@ class CapturePipeline(
         }
         // Single focus (AF-S) holds its distance until told to focus: without this, a photo kept the last one, close or far.
         camera.focusForShot()
-        if (moonFocal != null) moon(s, lens, meta, night, moonFocal, progress)?.let { return it }
+        if (moonHint != null) moon(s, lens, meta, night, moonHint, progress)?.let { return it }
         return when (s.drive) {
             DriveMode.SINGLE, DriveMode.TIMER -> if (night != null) {
                 stack(s.copy(stackFrames = night.frames), lens, meta.copy(summary = meta.summary + "\nLow light: ${night.note}"), progress,
@@ -167,14 +167,17 @@ class CapturePipeline(
         return CaptureOutcome(emptyList(), msg, thumb, save)
     }
 
+    /** Where the moon may be: the 35 mm focal length in use, which says how big it must be, and the lights in the live view of that size. */
+    data class MoonHint(val focalEq35: Double, val spots: List<com.s25studio.core.model.LightSpot>)
+
     /**
      * The moon at its own exposure (see [MoonShot]): a first frame checks that it really is the moon, more of
      * them are merged. With only sky around it that is the photo; with roofs or a street in view, the moon goes
      * into the normal night merge. Null when the first frame doesn't show the moon; the shot then goes on as usual.
      */
     private suspend fun moon(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, night: com.s25studio.engine.exposure.HandheldNight.Plan?,
-                             focalEq35: Double, progress: (CaptureProgress) -> Unit): CaptureOutcome? {
-        val (iso, t0) = ExposureEngine.moonExposure(lens) ?: return null
+                             hint: MoonHint, progress: (CaptureProgress) -> Unit): CaptureOutcome? {
+        val focalEq35 = hint.focalEq35
         val r = camera.state.value.readout
         val nightExposure = night?.let { it.iso to it.shutterNs } ?: r.iso?.let { i -> r.exposureNs?.let { i to it } }
         suspend fun frame(): Pair<ByteArray, ArgbImage> {
@@ -183,27 +186,46 @@ class CapturePipeline(
             val bytes = f.readBytes(); f.delete()
             return bytes to withContext(Dispatchers.Default) { BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096)) }
         }
-        suspend fun find(img: ArgbImage) = withContext(Dispatchers.Default) { MoonShot.find(img, focalEq35) }
-        var t = t0
+        val looks = ExposureEngine.moonLooks(lens, hint.spots, r.iso?.let { i -> r.exposureNs?.let { i * (it / 1e9) } })
+        var iso = 0; var t = 0L
         val parts = mutableListOf<Pair<ArgbImage, MoonShot.Found>>()
         var first: Triple<ByteArray, ArgbImage, MoonShot.Found>? = null
         val foreground: Boolean
         try {
             progress(CaptureProgress.Processing("Checking for the moon"))
-            camera.setExposureOverride(iso, t)
-            delay(400)
-            val probe = frame()
-            val at = find(probe.second) ?: return null
+            var found: Pair<Pair<ByteArray, ArgbImage>, MoonShot.Found>? = null
+            var light = 0.0
+            // A longer exposure is tried only while the frame stays dark there; anything else seen isn't the moon.
+            val givenUp = mutableSetOf<com.s25studio.core.model.LightSpot?>()
+            var tried = 0
+            for (l in looks) {
+                if (l.spot in givenUp) continue
+                if (tried++ == MAX_MOON_LOOKS) break
+                val (i, ns) = ExposureEngine.moonFrame(lens, l.light) ?: return null
+                iso = i; t = ns; light = l.light
+                camera.setExposureOverride(iso, t)
+                delay(400)
+                val p = frame()
+                val look = withContext(Dispatchers.Default) { MoonShot.look(p.second, focalEq35, l.spot?.let { it.x to it.y }) }
+                if (look.moon?.let { p to it }.also { found = it } != null) break
+                if (!look.dark) givenUp += l.spot
+            }
+            val (probe, at) = found ?: return null
+            // From here on it is looked for where it was just seen.
+            var last = at
+            suspend fun find(img: ArgbImage) = withContext(Dispatchers.Default) { MoonShot.find(img, focalEq35, last.cx / img.width to last.cy / img.height) }?.also { last = it }
             // A low or hazy moon is dimmer than a high one: set the exposure by the moon just measured.
             val ev = MoonShot.correctionEv(at)
             if (abs(ev) > 0.3) {
-                t = (t0 * Math.pow(2.0, ev)).toLong()
+                val next = ExposureEngine.moonFrame(lens, light * Math.pow(2.0, ev)) ?: return null
+                iso = next.first; t = next.second
                 camera.setExposureOverride(iso, t)
                 delay(400)
             } else { first = Triple(probe.first, probe.second, at); parts += MoonShot.crop(probe.second, at) }
             var tries = 0
-            while (parts.size < MoonShot.FRAMES && tries++ < MoonShot.FRAMES + 2) {
-                progress(CaptureProgress.Frames(parts.size, MoonShot.FRAMES, "Moon"))
+            val want = MoonShot.frames(iso)
+            while (parts.size < want && tries++ < want + 2) {
+                progress(CaptureProgress.Frames(parts.size, want, "Moon"))
                 val (bytes, img) = frame()
                 val f = find(img) ?: continue
                 if (first == null) first = Triple(bytes, img, f)
@@ -219,10 +241,17 @@ class CapturePipeline(
         } finally { camera.apply(s) }
         val (bytes, img, at) = first ?: return null
         val patch = withContext(Dispatchers.Default) { MoonShot.merge(parts) }
+        val moonLight = iso * (t / 1e9)
         val note = "moon: ${parts.size} frames at its own exposure, ISO $iso, 1/${(1e9 / t).toInt()} s"
+        // A moon in haze needs nearly the night's own exposure. The sky around it then comes from a merge as well:
+        // at the moon's exposure when there is only sky, so it stays dark instead of a lifted, noisy grey.
+        val dim = nightExposure != null && kotlin.math.log2(nightExposure.first * (nightExposure.second / 1e9) * Math.pow(2.0, night?.gainEv ?: 0.0) / moonLight) < MoonShot.DIM_STOPS
+        if (!foreground && iso >= MoonShot.NOISY_ISO) return stack(s.copy(stackFrames = 4), lens, meta.copy(summary = meta.summary + "\nLow light: $note"), progress,
+            Stacker.Mode.DENOISE, frameExposure = iso to t, moon = MoonPatch(at, patch, focalEq35, dim = true))
+            .copy(message = "Moon: merged ${parts.size} frames at its own exposure")
         if (foreground) return stack(s.copy(stackFrames = night?.frames ?: s.stackFrames.coerceIn(4, 8)), lens,
             meta.copy(summary = meta.summary + "\nLow light: $note"), progress, Stacker.Mode.DENOISE,
-            frameExposure = nightExposure, gainEv = night?.gainEv ?: 0.0, moon = at to patch)
+            frameExposure = nightExposure, gainEv = night?.gainEv ?: 0.0, moon = MoonPatch(at, patch, focalEq35, dim))
             .copy(message = "Moon and night scene: each at its own exposure")
         progress(CaptureProgress.Processing("Merging the moon"))
         val out = withContext(Dispatchers.Default) { MoonShot.alone(img, at, patch) }
@@ -318,11 +347,14 @@ class CapturePipeline(
         return saveProcessed(fused, sources[sources.size / 2], media.newBaseName("S25HDR"), LookId.NONE, 1f, meta, Detail(), note)
     }
 
+    /** [dim]: the merged photo's exposure is close to the moon's own, so it shows no white disc. */
+    private class MoonPatch(val at: MoonShot.Found, val patch: MoonShot.Patch, val focalEq35: Double, val dim: Boolean)
+
     private suspend fun stack(
         s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, mode: Stacker.Mode,
         align: Boolean = true, frameExposure: Pair<Int, Long>? = null, gainEv: Double = 0.0,
         /** The moon, already merged from frames at its own exposure, and where it was in them. */
-        moon: Pair<MoonShot.Found, MoonShot.Patch>? = null,
+        moon: MoonPatch? = null,
     ): CaptureOutcome {
         val n = s.stackFrames.coerceIn(2, Stacker.MAX_SUPPORTED_FRAMES)
         val stacker = Stacker(mode, align = align, noiseSigma = 0.03f, maxFrames = n)
@@ -384,7 +416,7 @@ class CapturePipeline(
         val result = withContext(Dispatchers.Default) {
             stacker.result().also { out ->
                 com.s25studio.engine.imaging.computational.Gain.apply(out, gainEv)
-                moon?.let { (at, patch) -> MoonShot.into(out, at, patch) }
+                moon?.let { MoonShot.into(out, it.at, it.patch, it.focalEq35, it.dim) }
                 shortFrame?.let { sb ->
                     val short = BitmapIO.toArgb(BitmapIO.decodeUpright(sb, 4096))
                     if (short.width == out.width && short.height == out.height) HighlightRecovery.blend(out, short, shortStops + gainEv.toFloat())
@@ -612,3 +644,6 @@ class CapturePipeline(
 
 /** Long exposure used when the mode has no shutter time set: 2 s smooths water and crowds. */
 private const val DEFAULT_LONG_EXPOSURE_NS = 2_000_000_000L
+
+/** Frames spent on looking for the moon before the shot goes on as a normal night photo. Each takes most of a second. */
+private const val MAX_MOON_LOOKS = 3

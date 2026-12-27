@@ -3,6 +3,7 @@ package com.s25studio.engine.director
 import com.s25studio.core.model.FaceBox
 import com.s25studio.core.model.FrameStats
 import com.s25studio.core.model.LensInfo
+import com.s25studio.core.model.LightSpot
 import com.s25studio.core.model.LightingProfile
 import com.s25studio.core.model.LookId
 import com.s25studio.core.model.SceneLabel
@@ -51,23 +52,37 @@ class FavouritePhotosTest {
     }
     private fun natural(im: ArgbImage) = EditRenderer().render(EditRenderer.Inputs(im), EditRecipe(look = LookId.NAT))
 
-    /** What CapturePipeline.moon does, frame by frame. Null when the first frame doesn't show the moon. */
+    /** What CapturePipeline.moon does, frame by frame. Null when no frame shows the moon. */
     private fun moonPhoto(scene: SimScene, zoom: Float): ArgbImage? {
         val lens = lensAt(zoom); val cam = SimCamera(lens); val focal = 22.5 * zoom
-        val (iso, t0) = ExposureEngine.moonExposure(lens)!!
-        val at = MoonShot.find(cam.shoot(scene, iso, t0), focal) ?: return null
-        val t = (t0 * 2.0.pow(MoonShot.correctionEv(at))).toLong()
-        val shots = (0 until MoonShot.FRAMES).map { cam.shoot(scene, iso, t, it % 3, -(it % 2)) }.mapNotNull { im -> MoonShot.find(im, focal)?.let { im to it } }
-        assertEquals("the moon is found in every frame", MoonShot.FRAMES, shots.size)
-        val patch = MoonShot.merge(shots.map { (im, f) -> MoonShot.crop(im, f) })
         val (ai, an) = cam.auto(scene)
+        val spots = AutoSceneGuard.moonSpots(obs(FrameStatistics().analyzeArgb(cam.shoot(scene, ai, an)), null), focal)
+        val looks = ExposureEngine.moonLooks(lens, spots, ai * (an / 1e9))
+        var got: Pair<MoonShot.Found, Double>? = null; val givenUp = mutableSetOf<LightSpot?>(); var tried = 0
+        for (l in looks) {
+            if (l.spot in givenUp) continue
+            if (tried++ == 3) break
+            val (i, t) = ExposureEngine.moonFrame(lens, l.light)!!
+            val look = MoonShot.look(cam.shoot(scene, i, t), focal, l.spot?.let { it.x to it.y })
+            if (look.moon != null) { got = look.moon!! to l.light; break }
+            if (!look.dark) givenUp += l.spot
+        }
+        val (at, light) = got ?: return null
+        val (iso, t) = ExposureEngine.moonFrame(lens, light * 2.0.pow(MoonShot.correctionEv(at)))!!
+        val n = MoonShot.frames(iso)
+        val shots = (0 until n).map { cam.shoot(scene, iso, t, it % 3, -(it % 2)) }.mapNotNull { im -> MoonShot.find(im, focal, at.cx / im.width to at.cy / im.height)?.let { im to it } }
+        assertEquals("the moon is found in every frame", n, shots.size)
+        val patch = MoonShot.merge(shots.map { (im, f) -> MoonShot.crop(im, f) })
         val plan = HandheldNight.plan(ai, an, lens, false, focal)!!
-        val frames = (0 until plan.frames).map { cam.shoot(scene, plan.iso, plan.shutterNs, 4 + it % 3, it % 2) }
-        if (!MoonShot.hasForeground(frames[0], shots[0].second)) return natural(MoonShot.alone(shots[0].first, shots[0].second, patch))
+        val town = MoonShot.hasForeground(cam.shoot(scene, plan.iso, plan.shutterNs, 4), shots[0].second)
+        if (!town && iso < MoonShot.NOISY_ISO) return natural(MoonShot.alone(shots[0].first, shots[0].second, patch))
+        val (ni, nt) = if (town) plan.iso to plan.shutterNs else iso to t
+        val gain = if (town) plan.gainEv else 0.0
         val st = Stacker(Stacker.Mode.DENOISE, noiseSigma = 0.03f, maxFrames = plan.frames)
-        frames.forEach(st::add)
-        val night = st.result(); Gain.apply(night, plan.gainEv)
-        assertTrue("the moon's white disc is found in the night photo", MoonShot.into(night, shots[0].second, patch))
+        (0 until plan.frames).map { cam.shoot(scene, ni, nt, 4 + it % 3, it % 2) }.forEach(st::add)
+        val night = st.result(); Gain.apply(night, gain)
+        val dim = kotlin.math.log2(ni * nt * 2.0.pow(gain) / (iso.toDouble() * t)) < MoonShot.DIM_STOPS
+        assertTrue("the moon's disc is found in the night photo", MoonShot.into(night, shots[0].second, patch, focal, dim))
         return natural(night)
     }
 
@@ -100,10 +115,52 @@ class FavouritePhotosTest {
         }
     }
 
+    /** The user's low orange moon: seen in the live view, found, and with detail, colour and a dark sky in the photo. */
+    @Test fun aLowOrangeMoonIsSeenAndKeepsItsColour() {
+        for (zoom in listOf(3f, 10f)) for (street in listOf(false, true)) for (ev in listOf(3.6, 4.6, 7.0)) {
+            val name = "${zoom.toInt()}x, street $street, EV $ev"
+            val scene = SimScenes.lowMoon(zoom, street, ev); val cam = SimCamera(lensAt(zoom)); val (iso, t) = cam.auto(scene)
+            val view = cam.shoot(scene, iso, t); val st = FrameStatistics().analyzeArgb(view)
+            save("low-${zoom.toInt()}x-$street-$ev-view", view)
+            assertTrue("$name: seen without any label; spots ${st.spots}", AutoSceneGuard.maybeMoon(obs(st, null), SubjectType.STREET, cam.evOf(iso, t), 22.5 * zoom))
+            val out = moonPhoto(scene, zoom); assertNotNull("$name: recognised", out)
+            save("low-${zoom.toInt()}x-$street-$ev", out!!)
+            // The lit part of the disc, a little below its middle.
+            val r = SimScenes.moonWidth(zoom) * out.height / 2 * 0.45f; var red = 0.0; var green = 0.0; var blue = 0.0; var full = 0; var n = 0; var s = 0.0; var s2 = 0.0
+            val cx = 0.49f * out.width - 4; val cy = 0.49f * out.height + r * 0.6f
+            for (y in 0 until out.height) for (x in 0 until out.width) if (hypot(x - cx, y - cy) < r) { val p = out[x, y]; n++; red += Px.r(p); green += Px.g(p); blue += Px.b(p); if (Px.r(p) >= 253) full++; val l = Px.luma(p).toDouble(); s += l; s2 += l * l }
+            assertTrue("$name: orange, ${red / n} ${green / n} ${blue / n}", red > green * 1.15 && green > blue * 1.1)
+            assertTrue("$name: bright, ${red / n}", red / n > 140)
+            assertTrue("$name: $full of $n pixels have lost their red", full < n * 0.1)
+            assertTrue("$name: seas show, %.3f".format(sqrt(s2 / n - s / n * s / n)), sqrt(s2 / n - s / n * s / n) > 0.03)
+        }
+    }
+
+    /** Lights measured in the user's own street view at 3x (27 Dec): leaves, lamps and windows of the moon's size, and the moon. */
+    @Test fun leavesInLampLightAreNotTheMoon() {
+        val moon = LightSpot(0.617f, 0.531f, 0.0167f, 0.72f, 0.84f, 0.25f, 0.014f)
+        val others = listOf(LightSpot(0.669f, 0.040f, 0.0125f, 0.41f, 0.46f, 0.14f, 0.082f), LightSpot(0.669f, 0.085f, 0.0125f, 0.46f, 0.46f, 0.20f, 0.075f),
+            LightSpot(0.336f, 0.277f, 0.0125f, 0.41f, 0.42f, 0.21f, 0.055f), LightSpot(0.464f, 0.335f, 0.0125f, 0.41f, 0.42f, 0.21f, 0.052f), LightSpot(0.304f, 0.624f, 0.0208f, 0.80f, 0.95f, 0.33f, 0.128f), LightSpot(0.407f, 0.678f, 0.0208f, 1f, 1f, 0.22f, 0.228f))
+        val dark = FrameStatistics().analyzeArgb(ArgbImage(160, 120, IntArray(160 * 120) { Px.packF(255, 0.2f, 0.2f, 0.2f) }))
+        assertEquals(listOf(moon), AutoSceneGuard.moonSpots(obs(dark.copy(spots = others + moon), null), 68.0))
+        assertTrue(AutoSceneGuard.moonSpots(obs(dark.copy(spots = others), null), 68.0).isEmpty())
+        assertFalse(AutoSceneGuard.maybeMoon(obs(dark.copy(spots = others), null), SubjectType.STREET, 3.0, 68.0))
+        assertTrue("at 1x it is too small to measure", AutoSceneGuard.moonSpots(obs(dark.copy(spots = listOf(moon.copy(size = 0.006f))), null), 22.5).isEmpty())
+    }
+
+    /** Streets without a moon: a lamp may cost a look or two, but the photo must not fail or take long. */
+    @Test fun aStreetWithoutTheMoonCostsFewLooks() {
+        for (zoom in listOf(3f, 10f)) {
+            val scene = SimScenes.lowMoon(zoom, true, moonEv = -9.0); val cam = SimCamera(lensAt(zoom)); val (iso, t) = cam.auto(scene)
+            val spots = AutoSceneGuard.moonSpots(obs(FrameStatistics().analyzeArgb(cam.shoot(scene, iso, t)), null), 22.5 * zoom)
+            assertTrue("${zoom}x: $spots", spots.size <= 2)
+        }
+    }
+
     @Test fun lampsAndWindowsAreNotTheMoon() {
         for (zoom in listOf(3f, 10f)) {
             for (size in listOf(0.3f, 2f, 5f)) assertNull("a lamp $size times the moon's size at ${zoom}x", moonPhoto(SimScenes.lamp(zoom, size, 14.0), zoom))
-            assertNull("a dim lamp of the moon's size at ${zoom}x", moonPhoto(SimScenes.lamp(zoom, 1f, 6.0), zoom))
+            // A lamp of exactly the moon's size can't be told from a low orange moon. It gets its own exposure too, which only does it good.
         }
     }
 

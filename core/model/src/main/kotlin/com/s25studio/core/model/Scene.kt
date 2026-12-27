@@ -83,7 +83,14 @@ data class FrameStats(
     val edgeGlare: Float = 0f,
     /** Which border that is: "left", "right", "top", "bottom", or "" when none. */
     val glareSide: String = "",
+    /** Compact lights standing alone on a dark surround, blown out or not: the moon among them, if it is in view. */
+    val spots: List<LightSpot> = emptyList(),
 )
+
+/** A compact light in the view: centre (0..1, upright), longest side as a share of the picture's long edge, its mean and highest brightness, and that around it.
+ * [clutter]: how uneven the surround is (standard deviation): next to nothing in the sky, more among leaves and windows. */
+@Serializable
+data class LightSpot(val x: Float, val y: Float, val size: Float, val level: Float, val peak: Float, val around: Float, val clutter: Float = 0f)
 
 /** Metadata reported by the camera for the current preview frame (CaptureResult). */
 @Serializable
