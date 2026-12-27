@@ -628,7 +628,10 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         updateSettings { it.copy(zoomRatio = r) }
     }
 
-    fun tapFocus(x: Float, y: Float) { lastTapMs = System.currentTimeMillis(); g.camera.focusAt(x, y, _ui.value.settings.metering) }
+    fun tapFocus(x: Float, y: Float) { lastTapMs = System.currentTimeMillis(); g.camera.focusAt(x, y, _ui.value.settings.metering, fromView = true) }
+
+    /** See CameraController.viewPoint. */
+    fun setViewPoint(f: ((Float, Float, Float) -> androidx.camera.core.MeteringPoint?)?) { g.camera.viewPoint = f }
     @Volatile private var lastTapMs = 0L
     private var lastZoomFocusMs = 0L
     private var lastZoomFocus: Pair<Float, Float>? = null

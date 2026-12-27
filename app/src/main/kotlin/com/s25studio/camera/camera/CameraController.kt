@@ -360,13 +360,30 @@ class CameraController(private val context: Context, private val device: () -> D
      * Only the automatic loops that are actually running are touched: a manual focus distance,
      * manual exposure or manual white balance is never overridden by a tap.
      */
-    fun focusAt(x: Float, y: Float, metering: MeteringMode, persistent: Boolean = false) {
+    /**
+     * Turns a tap on the viewfinder (0..1 of its width and height) into a focus point; set by the camera
+     * screen from its PreviewView, which knows the sensor's rotation, the front camera's mirroring and the
+     * bars around the picture. Called on the main thread.
+     */
+    @Volatile var viewPoint: ((x: Float, y: Float, size: Float) -> androidx.camera.core.MeteringPoint?)? = null
+
+    /**
+     * Focus and meter at ([x], [y]). With [fromView] it is a tap on the viewfinder; otherwise a point of the
+     * upright analysis picture (faces and objects from ML Kit), which is turned to the sensor's orientation
+     * here. Before preview.46 both went to the camera as if they were sensor coordinates, so on the S25
+     * (sensor turned 90 degrees) a tap off the centre focused somewhere else.
+     */
+    fun focusAt(x: Float, y: Float, metering: MeteringMode, persistent: Boolean = false, fromView: Boolean = false) {
         val cam = camera ?: return
         val s = lastSettings
-        if (!persistent) lastPoint = Triple(x, y, System.currentTimeMillis())
-        val factory = SurfaceOrientedMeteringPointFactory(1f, 1f)
-        val size = if (metering == MeteringMode.SPOT) 0.05f else 0.15f
-        val point = factory.createPoint(x, y, size)
+        fun at(size: Float): androidx.camera.core.MeteringPoint {
+            if (fromView) viewPoint?.invoke(x, y, size)?.let { return it }
+            val rotation = runCatching { cam.cameraInfo.getSensorRotationDegrees(targetRotation) }.getOrDefault(0)
+            val (u, v) = com.s25studio.core.model.FocusPoint.toSensor(x, y, rotation)
+            return SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(u, v, size)
+        }
+        val point = at(if (metering == MeteringMode.SPOT) 0.05f else 0.15f)
+        if (!persistent) lastPoint = Triple(at(0.05f), at(0.15f), System.currentTimeMillis())
         var flags = 0
         if (s == null || s.focus is FocusStrategy.Continuous || s.focus is FocusStrategy.Single || s.focus is FocusStrategy.SubjectTracking) flags = flags or FocusMeteringAction.FLAG_AF
         if (s == null || !s.isManualExposure) flags = flags or FocusMeteringAction.FLAG_AE
@@ -377,17 +394,19 @@ class CameraController(private val context: Context, private val device: () -> D
         cam.cameraControl.startFocusAndMetering(builder.build())
     }
 
-    @Volatile private var lastPoint: Triple<Float, Float, Long>? = null
+    /** The last focus point, as a spot and as a wider area, with when it was set. */
+    @Volatile private var lastPoint: Triple<androidx.camera.core.MeteringPoint, androidx.camera.core.MeteringPoint, Long>? = null
 
-    /** Focus once at the last tapped point (the centre if there was no tap in the last 10 s); metering only moves along when it follows a point. */
     private fun startSingleFocus(s: CaptureSettings): com.google.common.util.concurrent.ListenableFuture<androidx.camera.core.FocusMeteringResult>? {
         val cam = camera ?: return null
-        val (x, y) = lastPoint?.takeIf { System.currentTimeMillis() - it.third < 10_000 }?.let { it.first to it.second } ?: (0.5f to 0.5f)
+        val last = lastPoint?.takeIf { System.currentTimeMillis() - it.third < 10_000 }
         val spot = s.metering != MeteringMode.MATRIX
         var flags = FocusMeteringAction.FLAG_AF
         if (spot && !s.isManualExposure) flags = flags or FocusMeteringAction.FLAG_AE
         if (spot && s.whiteBalance == WhiteBalance.Auto) flags = flags or FocusMeteringAction.FLAG_AWB
-        val point = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(x, y, if (s.metering == MeteringMode.SPOT) 0.05f else 0.15f)
+        val spotSize = s.metering == MeteringMode.SPOT
+        val point = last?.let { if (spotSize) it.first else it.second }
+            ?: SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f, if (spotSize) 0.05f else 0.15f)
         return cam.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point, flags).disableAutoCancel().build())
     }
 

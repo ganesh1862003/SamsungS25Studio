@@ -132,7 +132,9 @@ fun CameraScreen(
 
     DisposableEffect(owner) {
         vm.bind(owner, previewView.surfaceProvider)
-        onDispose { vm.unbind() }
+        // Taps go through the preview's own factory: it knows the sensor's rotation, the front camera's mirroring and the bars around the picture.
+        vm.setViewPoint { x, y, size -> if (previewView.width > 0 && previewView.height > 0) previewView.meteringPointFactory.createPoint(x * previewView.width, y * previewView.height, size) else null }
+        onDispose { vm.setViewPoint(null); vm.unbind() }
     }
     // Viewfinder stays portrait (no sideways preview); icons turn with the phone and photos are saved upright.
     val iconAngle = portraitLockedIconRotation { vm.setDeviceRotation(it) }

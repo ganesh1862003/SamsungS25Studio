@@ -1,4 +1,4 @@
-# S25 Camera Studio: next preview, a minimal redesign
+# S25 Camera Studio 0.9.0-preview.46: a minimal redesign
 
 - **The picture is no longer covered.** On the S25 the modes and the shutter now sit under the 4:3 picture, and the dark band over its lower part is gone.
 - **A quieter camera screen.** The top row is the menu, one button with the current look, flash and manual controls. That button opens Photo style, which holds look, strength, processing and file format together. ISO, shutter and colour stay in one small line; the rest of the readout appears with the manual controls.
@@ -8,7 +8,7 @@
 - **The level** shows only when the phone is nearly level. The histogram is off on a new install; Settings > Viewfinder turns it on.
 - **Settings are short.** Seven groups of plain rows, each with one sentence instead of a paragraph. Choices such as Grid or Theme open a small list. Nothing was removed.
 - **Library, Presets, Looks and Editor** share the same calm style: black background, neutral greys that don't tint the photo, one accent colour, no outlines or divider lines. In Presets, favourites moved into each preset's menu.
-- **Tap to focus** now lines up with the picture vertically; before, the black bars above and below it were counted as part of it.
+- **Tap to focus focuses where you tap.** The tapped point was sent to the camera as if the picture were turned the way the sensor is (90 degrees from portrait on the S25), so a tap away from the centre focused somewhere else, and the black bars above and below the picture were counted as part of it. Taps now go through the preview's own conversion, which also handles the front camera's mirror image. Following a face or the subject at high zoom gets the same correction.
 
 # S25 Camera Studio 0.9.0-preview.45: sky and sun
 
