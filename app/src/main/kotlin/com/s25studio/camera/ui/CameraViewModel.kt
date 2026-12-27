@@ -967,7 +967,9 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             val outcome = runCatching {
                 g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens), autoHdrClip(ui, lens),
                     lastMl?.faces.orEmpty().map { com.s25studio.engine.imaging.computational.FaceLift.Box(it.left, it.top, it.right, it.bottom) },
-                    moonFocal(ui, lens)?.let { f -> CapturePipeline.MoonHint(f, com.s25studio.engine.director.AutoSceneGuard.moonSpots(lastObs, f)) }, onSunset(ui), sunInSky(ui))
+                    moonFocal(ui, lens)?.let { f -> CapturePipeline.MoonHint(f, com.s25studio.engine.director.AutoSceneGuard.moonSpots(lastObs, f)) }, onSunset(ui), sunInSky(ui),
+                    if (onSunset(ui) || sunInSky(ui)) com.s25studio.engine.director.AutoSceneGuard.sunBracket(lastObs, focalInUse(lens), ground = sunInSky(ui) && (ui.report?.sceneEv100 ?: 0.0) >= 11.0) else listOf(-2f, -1f, 0f),
+                    dayMoon(ui, lens))
             }
             outcome.onSuccess { o ->
                 val pending = o.pendingSave
@@ -1084,7 +1086,20 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     /** True when that merge would be for the daytime sun in the sky. */
     fun autoSunInSky(): Boolean = autoHdrs() && sunInSky(_ui.value)
 
-    private fun sunInSky(ui: CameraUiState): Boolean = !onSunset(ui) && com.s25studio.engine.director.AutoSceneGuard.sunInSky(lastObs, ui.report?.sceneEv100)
+    private fun sunInSky(ui: CameraUiState): Boolean = !onSunset(ui) && com.s25studio.engine.director.AutoSceneGuard.sunInSky(lastObs, ui.report?.sceneEv100, activeLens()?.let { focalInUse(it) })
+
+    /** The 35 mm focal length of the picture right now, zoom included. */
+    private fun focalInUse(lens: LensInfo): Double? = (lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio).takeIf { it > 0 }
+
+    /** True when the pale moon of a daytime sky will get more contrast. */
+    fun autoDayMoon(): Boolean = activeLens()?.let { dayMoon(_ui.value, it) != null } == true
+
+    private fun dayMoon(ui: CameraUiState, lens: LensInfo): CapturePipeline.MoonHint? {
+        val s = ui.settings
+        if (!autoFinishes(ui) || ui.facing != LensFacing.BACK || s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
+        val focal = focalInUse(lens) ?: return null
+        return com.s25studio.engine.director.AutoSceneGuard.paleMoon(lastObs, ui.report?.sceneEv100, focal)?.let { CapturePipeline.MoonHint(focal, listOf(it)) }
+    }
 
     /** True when a selfie or portrait shot right now would get a softly blurred background. */
     fun autoPortrait(): Boolean = appSettings.portraitBlur != com.s25studio.engine.imaging.PortraitBlur.OFF && autoPortrait(_ui.value)
@@ -1115,7 +1130,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val single = s.drive == DriveMode.SINGLE || s.drive == DriveMode.TIMER
         if (!(ui.mode == CameraMode.AUTO_SCENE && single) && !(ui.mode == CameraMode.NIGHT && s.drive == DriveMode.NIGHT_STACK)) return null
         if (ui.facing != LensFacing.BACK || !autoMayChoose(ui, lens) || onScreen(ui)) return null
-        val focal = (lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio).takeIf { it > 0 } ?: return null
+        val focal = focalInUse(lens) ?: return null
         return focal.takeIf { com.s25studio.engine.director.AutoSceneGuard.maybeMoon(lastObs, ui.report?.subject?.value, ui.report?.sceneEv100, focal) }
     }
 

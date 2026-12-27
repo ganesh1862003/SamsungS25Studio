@@ -608,6 +608,19 @@ class CameraController(private val context: Context, private val device: () -> D
         runCatching { Camera2CameraControl.from(cam.cameraControl).addCaptureRequestOptions(b.build()).await() }
     }
 
+    /**
+     * Frames of the moon: the lens at infinity ([infinity] true), where autofocus (false) may hunt in a black sky, or as it is (null), and sunlight's white
+     * balance ([daylight]), because the moon is lit by the sun and auto would turn an orange one grey. [apply] ends both.
+     */
+    suspend fun moonOverride(infinity: Boolean?, daylight: Boolean) {
+        val cam = camera ?: return
+        val b = CaptureRequestOptions.Builder()
+        if (infinity == true) manualFocus(b, 0f)
+        else if (infinity == false) b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+        if (daylight) b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, awbConst(AwbMode.DAYLIGHT))
+        runCatching { Camera2CameraControl.from(cam.cameraControl).addCaptureRequestOptions(b.build()).await() }.onFailure { Log.w(TAG, "moon focus failed", it) }
+    }
+
     /** Set exposure compensation in EV (auto-exposure path for bracketing without manual sensor). */
     suspend fun setEv(ev: Float) {
         val cam = camera ?: return

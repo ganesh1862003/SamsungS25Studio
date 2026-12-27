@@ -158,7 +158,7 @@ class FrameStatistics(private val gridWidth: Int = 160) {
             frameDifference = diff,
             brightSpotX = spotX, brightSpotY = spotY, brightSpotBox = spotBox, glow = glow,
             edgeGlare = worst.second, glareSide = if (worst.second > 0f) worst.first else "",
-            spots = if (median < 0.45f) spots(grid, w, h, median) else emptyList(),
+            spots = if (median < 0.62f) spots(grid, w, h, median) else emptyList(),
         )
     }
 
@@ -169,11 +169,11 @@ class FrameStatistics(private val gridWidth: Int = 160) {
      * light and surround gives the size.
      */
     private fun spots(grid: FloatArray, w: Int, h: Int, median: Float): List<LightSpot> {
-        val long = maxOf(w, h); val maxSide = (long * 0.14f).toInt()
+        val long = maxOf(w, h); val maxSide = (long * 0.3f).toInt()
         val found = ArrayList<Pair<LightSpot, Float>>()
         val stack = IntArray(w * h)
-        for (step in SPOT_STEPS) {
-            val thr = median + step; if (thr > 0.97f) break
+        // The last step is for a sun or moon washed out in a glow that is itself bright.
+        for (thr in SPOT_STEPS.map { median + it }.filter { it < 0.9f } + 0.93f) {
             val seen = BooleanArray(w * h)
             for (i0 in grid.indices) if (!seen[i0] && grid[i0] >= thr) {
                 var sp = 0; stack[sp++] = i0; seen[i0] = true
@@ -182,11 +182,12 @@ class FrameStatistics(private val gridWidth: Int = 160) {
                     val i = stack[--sp]; val x = i % w; val y = i / w; val v = grid[i]
                     n++; sx += x; sy += y; sum += v; if (v > peak) peak = v
                     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
-                    for (oy in -1..1) for (ox in -1..1) { val nx = x + ox; val ny = y + oy
+                    // Reaching over one cell: a thin crescent breaks up on this grid.
+                    for (oy in -2..2) for (ox in -2..2) { val nx = x + ox; val ny = y + oy
                         if (nx in 0 until w && ny in 0 until h) { val j = ny * w + nx; if (!seen[j] && grid[j] >= thr) { seen[j] = true; stack[sp++] = j } } }
                 }
                 val bw = x1 - x0 + 1; val bh = y1 - y0 + 1; val side = maxOf(bw, bh)
-                if (n < 3 || side > maxSide || side > minOf(bw, bh) * 3 || n < bw * bh * 0.5f) continue
+                if (n < 3 || side > maxSide || side > minOf(bw, bh) * 5 || n < bw * bh * 0.1f) continue
                 if (x0 == 0 || y0 == 0 || x1 == w - 1 || y1 == h - 1) continue
                 // The ring starts one cell out, past the blurred edge.
                 val reach = side + 1; var ring = 0; var lit = 0; var ringSum = 0f; var ringSq = 0f
@@ -195,8 +196,10 @@ class FrameStatistics(private val gridWidth: Int = 160) {
                     ring++; ringSum += grid[y * w + x]; ringSq += grid[y * w + x] * grid[y * w + x]; if (grid[y * w + x] >= thr) lit++
                 }
                 val around = ringSum / maxOf(1, ring); val level = sum / n
-                if (lit > ring * 0.05f || level - around < 0.15f) continue
-                val spot = LightSpot((sx / n + 0.5f) / w, (sy / n + 0.5f) / h, side.toFloat() / long, level, peak, around, sqrt(maxOf(0f, ringSq / maxOf(1, ring) - around * around)))
+                val clutter = sqrt(maxOf(0f, ringSq / maxOf(1, ring) - around * around)); val step = level - around
+                // By day the moon is only a little paler than the sky, so the sky has to be that much smoother.
+                if (lit > ring * 0.05f || !(step >= 0.15f || (step >= 0.04f && clutter < step * 0.4f))) continue
+                val spot = LightSpot((sx / n + 0.5f) / w, (sy / n + 0.5f) / h, side.toFloat() / long, level, peak, around, clutter)
                 val off = abs(thr - (around + peak) / 2)
                 val same = found.indexOfFirst { abs(it.first.x - spot.x) * w < side && abs(it.first.y - spot.y) * h < side }
                 if (same < 0) found += spot to off else if (off < found[same].second) found[same] = spot to off
@@ -206,7 +209,7 @@ class FrameStatistics(private val gridWidth: Int = 160) {
     }
 
     private companion object {
-        val SPOT_STEPS = floatArrayOf(0.12f, 0.2f, 0.3f, 0.42f, 0.55f, 0.7f)
+        val SPOT_STEPS = floatArrayOf(0.03f, 0.06f, 0.12f, 0.2f, 0.3f, 0.42f, 0.55f, 0.7f)
         const val MAX_SPOTS = 24
     }
 

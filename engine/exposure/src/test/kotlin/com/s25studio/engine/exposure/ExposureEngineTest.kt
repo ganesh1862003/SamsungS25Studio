@@ -69,6 +69,13 @@ class ExposureEngineTest {
         assertEquals(listOf(2_500_000L, 10_000_000L, 40_000_000L), b)
     }
 
+    @Test fun aBracketTakesNoFrameTwiceAtTheFastestShutter() {
+        val fastest = lens.exposureTimeRangeNs!!.lower; val evs = listOf(-4f, -2f, -1f, 0f)
+        assertEquals(evs, ExposureEngine.distinctBracket(10_000_000L, evs, lens))
+        assertEquals(listOf(-2f, -1f, 0f), ExposureEngine.distinctBracket(fastest * 4, evs, lens))
+        assertEquals(listOf(0f), ExposureEngine.distinctBracket(fastest, evs, lens))
+    }
+
     @Test fun snapping() {
         assertEquals(1600, ExposureEngine.snapIso(1500))
         assertTrue(abs(ExposureEngine.snapShutterS(0.0041) - 1.0 / 250) < 1e-9)

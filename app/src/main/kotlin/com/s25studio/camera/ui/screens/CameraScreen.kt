@@ -276,12 +276,13 @@ fun CameraScreen(
                 val seen = if (unsure) "Scene unclear" else rep.subject.value.label
                 // A warning, a tip, or what Auto will do with this shot. Nothing to say: no second line.
                 val message = warn?.message ?: tip?.message ?: if (mooning) "This may be the moon: it gets its own exposure"
-                    else if (sunsetting) "Sunset: Auto will merge 3 exposures to keep the sky's colours"
+                    else if (sunsetting) "Sunset: Auto will merge several exposures to keep the colours of the sky and the sun"
                     else if (merging) "Low light: several short frames will be merged for a sharp photo"
-                    else if (hdring && vm.autoSunInSky()) "Sun in the sky: Auto will merge 3 exposures to keep the clouds and the ground"
+                    else if (hdring && vm.autoSunInSky()) "Bright sun or moon: Auto will merge several exposures to keep it and the sky around it"
                     else if (hdring) "Bright background: Auto will merge 3 exposures to keep it, and the face bright"
                     else if (freezing) (if (rep.subject.value == com.s25studio.core.model.SubjectType.SCREEN) "Screen: one frame at about 1/50 s so the picture stays sharp" else "Faces: a faster shutter will be used to keep them sharp")
                     else if (vm.autoPortrait()) "Portrait: the background will be softly blurred as the photo is saved"
+                    else if (vm.autoDayMoon()) "Moon by day: it will get a little more contrast"
                     else null
                 val suggestion = rep.preset?.name?.takeIf { message == null && !settings.directorAutoApply }
                 val title = if (suggestion != null) "$seen · try $suggestion" else "$seen · ${rep.lighting.value.label}"

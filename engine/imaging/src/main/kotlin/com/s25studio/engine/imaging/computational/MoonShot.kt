@@ -34,7 +34,7 @@ object MoonShot {
     /** Long edge of a 4:3 picture with the diagonal of 35 mm film. */
     private const val LONG_EDGE_MM = 34.6
 
-    /** What a frame shows where the moon should be. [dark]: nothing at all, so a longer exposure may still show it. */
+    /** What a frame shows where the moon should be. [dark]: nothing, or something faint, so a longer exposure may still show it. */
     data class Look(val moon: Found?, val dark: Boolean)
 
     fun find(frame: ArgbImage, focalEq35: Double, near: Pair<Float, Float>? = null): Found? = look(frame, focalEq35, near).moon
@@ -43,7 +43,7 @@ object MoonShot {
      * Looks for the moon in [frame], taken at an exposure for it. [near]: where the live view showed it (0..1). Then
      * only that part is searched and other lights there don't matter: a street under the moon is full of them.
      */
-    fun look(frame: ArgbImage, focalEq35: Double, near: Pair<Float, Float>? = null): Look {
+    fun look(frame: ArgbImage, focalEq35: Double, near: Pair<Float, Float>? = null, minStep: Float = 0.12f): Look {
         val w = frame.width; val h = frame.height
         val want = expectedSize(maxOf(w, h), focalEq35)
         if (want < MIN_PIXELS) return Look(null, false)
@@ -58,14 +58,14 @@ object MoonShot {
         val v = FloatArray(cw * ch)
         for (y in 0 until ch) for (x in 0 until cw) {
             var s = 0f; var n = 0
-            val st = maxOf(1, cell / 4)
+            val st = if (near == null) maxOf(1, cell / 4) else maxOf(1, cell / 10)
             var yy = wy0 + y * cell
             while (yy < wy0 + (y + 1) * cell) { var xx = wx0 + x * cell; while (xx < wx0 + (x + 1) * cell) { s += Px.luma(frame.pixels[yy * w + xx]); n++; xx += st }; yy += st }
             v[y * cw + x] = s / n
         }
         val peak = v.max(); val sky = v.sortedArray()[v.size / 2]
         // A moon in haze needs an exposure at which the sky glows too: judge by the step above the sky.
-        if (peak - sky < 0.12f) return Look(null, true)
+        if (peak - sky < minStep) return Look(null, true)
         val thr = sky + (peak - sky) * 0.4f
         val seen = BooleanArray(v.size); val stack = IntArray(v.size)
         val shapes = ArrayList<IntArray>()
@@ -75,7 +75,8 @@ object MoonShot {
             while (sp > 0) {
                 val i = stack[--sp]; val x = i % cw; val y = i / cw
                 n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
-                for (oy in -1..1) for (ox in -1..1) {
+                // Over a gap of one cell: noise breaks up a thin crescent.
+                for (oy in -2..2) for (ox in -2..2) {
                     val nx = x + ox; val ny = y + oy
                     if (nx in 0 until cw && ny in 0 until ch) { val j = ny * cw + nx; if (!seen[j] && v[j] >= thr) { seen[j] = true; stack[sp++] = j } }
                 }
@@ -92,12 +93,12 @@ object MoonShot {
         val b = if (near == null) {
             // Anywhere in the picture: it must be alone at its brightness, or this is a lit street or a screen.
             val best = shapes.maxBy { it[4] }
-            if (shapes.sumOf { it[4] } - best[4] > best[4] * 0.25f) return Look(null, false)
+            if (shapes.sumOf { it[4] } - best[4] > best[4] * 0.25f) return Look(null, peak < FAINT)
             best.takeIf(::moonLike)
         } else {
             val mx = (near.first * w - wx0) / cell; val my = (near.second * h - wy0) / cell
             shapes.filter(::moonLike).minByOrNull { kotlin.math.hypot((it[0] + it[2]) / 2f - mx, (it[1] + it[3]) / 2f - my) }
-        } ?: return Look(null, false)
+        } ?: return Look(null, peak < FAINT)
         val size = maxOf(b[2] - b[0] + 1, b[3] - b[1] + 1) * cell.toFloat()
         val px0 = maxOf(0, wx0 + (b[0] - 1) * cell); val py0 = maxOf(0, wy0 + (b[1] - 1) * cell)
         val px1 = minOf(w, wx0 + (b[2] + 2) * cell); val py1 = minOf(h, wy0 + (b[3] + 2) * cell)
@@ -112,6 +113,9 @@ object MoonShot {
         lit.sort()
         return Look(Found((sx / sw).toFloat(), (sy / sw).toFloat(), size, lit[(lit.size * 0.9f).toInt().coerceAtMost(lit.size - 1)], px0, py0, px1, py1), false)
     }
+
+    /** Below this brightness only the brightest part of a thin crescent may stand out, so its size says nothing yet. */
+    private const val FAINT = 0.4f
 
     /** Smallest moon worth its own frames: at 1x in a 12 MP photo it is 24 pixels wide. */
     private const val MIN_PIXELS = 12.0
@@ -138,13 +142,38 @@ object MoonShot {
         return out to f.copy(cx = f.cx - x0, cy = f.cy - y0, x0 = f.x0 - x0, y0 = f.y0 - y0, x1 = f.x1 - x0, y1 = f.y1 - y0)
     }
 
+    /**
+     * How far [b]'s moon is from where its centre says, against [a]'s, in pixels. The centre of a thin crescent wanders
+     * with the noise by a pixel or two, enough to draw it twice.
+     */
+    private fun refine(a: Pair<ArgbImage, Found>, b: Pair<ArgbImage, Found>): Pair<Float, Float> {
+        val (ia, fa) = a; val (ib, fb) = b
+        val half = (fa.size * 0.6f).toInt() + 2; val st = maxOf(1, half / 40)
+        fun l(im: ArgbImage, x: Float, y: Float): Float {
+            val x0 = kotlin.math.floor(x).toInt(); val y0 = kotlin.math.floor(y).toInt(); val u = x - x0; val v = y - y0
+            fun p(i: Int, j: Int) = Px.luma(im.pixels[j.coerceIn(0, im.height - 1) * im.width + i.coerceIn(0, im.width - 1)])
+            return (p(x0, y0) * (1 - u) + p(x0 + 1, y0) * u) * (1 - v) + (p(x0, y0 + 1) * (1 - u) + p(x0 + 1, y0 + 1) * u) * v
+        }
+        val m = 2 * half / st + 1
+        val ref = FloatArray(m * m) { l(ia, fa.cx - half + (it % m) * st, fa.cy - half + (it / m) * st) }
+        fun cost(dx: Float, dy: Float): Double { var s = 0.0; for (i in ref.indices) { val d = ref[i] - l(ib, fb.cx + dx - half + (i % m) * st, fb.cy + dy - half + (i / m) * st); s += d * d }; return s }
+        var bx = 0f; var by = 0f; var best = cost(0f, 0f); var step = maxOf(1f, fa.size * 0.02f)
+        while (step >= 0.24f) {
+            var moved = false
+            for ((dx, dy) in listOf(step to 0f, -step to 0f, 0f to step, 0f to -step)) { val c = cost(bx + dx, by + dy); if (c < best) { best = c; bx += dx; by += dy; moved = true } }
+            if (!moved || kotlin.math.hypot(bx, by) > fa.size * 0.1f) step /= 2
+        }
+        return bx to by
+    }
+
     fun merge(frames: List<Pair<ArgbImage, Found>>): Patch {
         require(frames.isNotEmpty())
         val d = frames[0].second.size
         val n = ((d * 3f).toInt() / 2 * 2 + 1).coerceAtLeast(17)
         val r = FloatArray(n * n); val g = FloatArray(n * n); val b = FloatArray(n * n)
         for ((img, f) in frames) {
-            val ox = f.cx - n / 2; val oy = f.cy - n / 2
+            val (sx, sy) = if (img === frames[0].first) 0f to 0f else refine(frames[0], img to f)
+            val ox = f.cx + sx - n / 2; val oy = f.cy + sy - n / 2
             for (y in 0 until n) for (x in 0 until n) {
                 // The frames are lined up on the moon itself, to a fraction of a pixel.
                 val fx = x + ox; val fy = y + oy
@@ -229,11 +258,24 @@ object MoonShot {
         val got = maxOf(x1 - x0 + 1, y1 - y0 + 1)
         if (got < near.size * 0.4f || got > near.size * 2.5f) return false
         val glare = Blur.gaussianApprox(moon.lit, near.size * 0.25f)
-        // The glare around the disc was blown white too: bring it down to a glow that fades into the sky.
-        place(night, (sx / seen.size).toFloat(), (sy / seen.size).toFloat(), moon, moon.cover, 1f) { p, i ->
-            val cap = 1f - 0.5f * (glare.data[i] * 2f).coerceIn(0f, 1f)
-            val l = maxOf(Px.r(p), Px.g(p), Px.b(p)) * Px.INV255
-            if (l <= cap) p else { val k = cap / l; Px.packF(255, Px.r(p) * Px.INV255 * k, Px.g(p) * Px.INV255 * k, Px.b(p) * Px.INV255 * k) }
+        // The glare around the disc was blown white too: bring it down to a glow that fades into the sky, or at dusk to the
+        // sky's own blue (grey there drew lines beside a crescent).
+        val cx = (sx / seen.size).toFloat(); val cy = (sy / seen.size).toFloat(); val rim = List(3) { ArrayList<Int>() }
+        for (a in 0 until 64) { val x = (cx + near.size * 1.3f * kotlin.math.cos(a * 0.0982)).toInt(); val y = (cy + near.size * 1.3f * kotlin.math.sin(a * 0.0982)).toInt()
+            if (x in 0 until w && y in 0 until h) { val p = night.pixels[y * w + x]; rim[0] += Px.r(p); rim[1] += Px.g(p); rim[2] += Px.b(p) } }
+        val sky = FloatArray(3) { c -> rim[c].sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] * Px.INV255 } }
+        val bright = 0.2126f * sky[0] + 0.7152f * sky[1] + 0.0722f * sky[2] > 0.3f
+        place(night, cx, cy, moon, moon.cover, 1f) { p, i ->
+            val g = (glare.data[i] * 2f).coerceIn(0f, 1f)
+            if (bright) {
+                val k = smooth(0f, 0.25f, g)
+                fun c(v: Int, s: Float) = (v * Px.INV255).let { if (it <= s) it else it + (s - it) * k }
+                Px.packF(255, c(Px.r(p), sky[0]), c(Px.g(p), sky[1]), c(Px.b(p), sky[2]))
+            } else {
+                val cap = 1f - 0.5f * g
+                val l = maxOf(Px.r(p), Px.g(p), Px.b(p)) * Px.INV255
+                if (l <= cap) p else { val k = cap / l; Px.packF(255, Px.r(p) * Px.INV255 * k, Px.g(p) * Px.INV255 * k, Px.b(p) * Px.INV255 * k) }
+            }
         }
         return true
     }
@@ -261,6 +303,59 @@ object MoonShot {
     /** From this ISO the moon's own frames are noisy, so more of them are merged and the sky comes from a merge too. */
     const val NOISY_ISO = 400
     fun frames(iso: Int) = if (iso >= NOISY_ISO) FRAMES + 2 else FRAMES
+
+    /**
+     * By day the moon is exposed right but pale, a little lighter than the blue around it. Its difference from the sky is
+     * doubled, inside the disc only, so the seas show and the sky stays as it is. False when it isn't found.
+     */
+    fun pale(img: ArgbImage, focalEq35: Double, near: Pair<Float, Float>): Boolean {
+        val at = look(img, focalEq35, near, 0.04f).moon ?: return false
+        val half = (at.size * 0.75f).toInt() + 2; val x0 = at.cx.toInt() - half; val y0 = at.cy.toInt() - half; val n = 2 * half + 1
+        if (x0 < 0 || y0 < 0 || x0 + n > img.width || y0 + n > img.height) return false
+        val ch = Array(3) { c -> FloatPlane(n, n, FloatArray(n * n) { i -> ((img.pixels[(y0 + i / n) * img.width + x0 + i % n] shr (16 - 8 * c)) and 0xFF) * Px.INV255 }) }
+        val sky = FloatArray(3) { c -> val rim = FloatArray(4 * n) { i -> val k = i / 4; when (i % 4) { 0 -> ch[c].data[k]; 1 -> ch[c].data[(n - 1) * n + k]; 2 -> ch[c].data[k * n]; else -> ch[c].data[k * n + n - 1] } }; rim.sort(); rim[rim.size / 2] }
+        val skyL = 0.2126f * sky[0] + 0.7152f * sky[1] + 0.0722f * sky[2]
+        val step = Blur.gaussianApprox(FloatPlane(n, n, FloatArray(n * n) { 0.2126f * ch[0].data[it] + 0.7152f * ch[1].data[it] + 0.0722f * ch[2].data[it] - skyL }), maxOf(0.8f, at.size * 0.015f))
+        val top = step.data.sortedArray().let { it[(it.size * 0.99f).toInt()] }
+        if (top < 0.03f) return false
+        // Never to white: it stays a day moon.
+        val gain = minOf(1f, (0.9f - skyL) / top - 1f).coerceAtLeast(0f)
+        for (i in step.data.indices) {
+            val k = gain * smooth(0.1f, 0.35f, step.data[i] / top)
+            if (k <= 0f) continue
+            fun c(j: Int): Float { val v = ch[j].data[i]; return (v + (v - sky[j]) * k).coerceIn(0f, 1f) }
+            img.pixels[(y0 + i / n) * img.width + x0 + i % n] = Px.packF(255, c(0), c(1), c(2))
+        }
+        return true
+    }
+
+    /** How sharp the moon is in [img]: its steepest brightness steps, as a share of its brightness. Shaken or out of focus frames are low. */
+    fun sharpness(img: ArgbImage, f: Found): Float {
+        val w = img.width; val x0 = maxOf(2, f.x0); val y0 = maxOf(2, f.y0); val x1 = minOf(w - 2, f.x1); val y1 = minOf(img.height - 2, f.y1)
+        if (x1 - x0 < 4 || y1 - y0 < 4) return 0f
+        // Over two pixels and averaged across three, so noise doesn't count as detail.
+        fun l(x: Int, y: Int) = Px.luma(img.pixels[y * w + x])
+        val g = FloatArray((x1 - x0) * (y1 - y0)); var i = 0
+        for (y in y0 until y1) for (x in x0 until x1) {
+            val h = (l(x + 1, y - 1) + l(x + 1, y) + l(x + 1, y + 1) - l(x - 1, y - 1) - l(x - 1, y) - l(x - 1, y + 1)) / 3
+            val v = (l(x - 1, y + 1) + l(x, y + 1) + l(x + 1, y + 1) - l(x - 1, y - 1) - l(x, y - 1) - l(x + 1, y - 1)) / 3
+            g[i++] = kotlin.math.hypot(h, v)
+        }
+        g.sort()
+        return g[(g.size * 0.95f).toInt()] / f.level.coerceAtLeast(0.05f)
+    }
+
+    /** The frames worth merging: those nearly as sharp as the sharpest, at least three of them. */
+    fun sharpest(frames: List<Pair<ArgbImage, Found>>): List<Pair<ArgbImage, Found>> {
+        val s = frames.map { it to sharpness(it.first, it.second) }.sortedByDescending { it.second }
+        return s.filterIndexed { i, f -> i < 3 || f.second >= s[0].second * 0.75f }.map { it.first }
+    }
+
+    /** True when the night frame's sky is bright itself (dusk, a city's glow): the photo keeps that sky instead of a black one. */
+    fun skyWorthKeeping(night: ArgbImage): Boolean {
+        val s = FloatArray(4000) { Px.luma(night.pixels[(it.toLong() * night.pixels.size / 4000).toInt()]) }.also { it.sort() }
+        return s[2000] > 0.3f
+    }
 
     /** True when the night frame shows something lit besides the moon: roofs, windows, a street worth keeping. */
     fun hasForeground(night: ArgbImage, moon: Found): Boolean {

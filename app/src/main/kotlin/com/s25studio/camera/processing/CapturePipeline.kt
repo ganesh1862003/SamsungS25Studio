@@ -104,8 +104,12 @@ class CapturePipeline(
                         moonHint: MoonHint? = null,
                         /** The auto HDR is for a sunset: only for what the photo's record and the message say. */
                         sunset: Boolean = false,
-                        /** The auto HDR is for the daytime sun in the sky: one darker frame for the clouds, one brighter for the ground. */
-                        sunInSky: Boolean = false): CaptureOutcome {
+                        /** The auto HDR is for the sun (or the moon at dusk) in the sky: only for the record and the message. */
+                        sunInSky: Boolean = false,
+                        /** The auto HDR's exposures, in stops from the normal one. */
+                        autoEvs: List<Float> = listOf(-2f, -1f, 0f),
+                        /** The pale moon in a daytime sky: exposed as it is, with more contrast on its disc. */
+                        dayMoon: MoonHint? = null): CaptureOutcome {
         if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
             for (i in s.timerSeconds downTo 1) { progress(CaptureProgress.Countdown(i)); delay(1000) }
         }
@@ -122,16 +126,16 @@ class CapturePipeline(
                 // shorter shutters, so nothing gets more blur than the normal frame), fused, with deghosting.
                 // With people in view, the normal frame uses the faster face shutter too (and the darker
                 // frames are shorter still), so faces are as sharp as without the merge.
-                bracket(s.copy(bracketEvs = if (sunInSky) listOf(-2f, 0f, 2f) else listOf(-2f, -1f, 0f)), lens,
-                    meta.copy(summary = meta.summary + "\nProcessing: auto HDR, " + (if (sunset) "sunset" else if (sunInSky) "the sun in the sky" else "${(autoHdrClip * 100).toInt()}% of the view was washed out to white") +
-                        (people?.let { "; ${it.note}" } ?: "")), progress, fuse = true, faces = faces, base = people?.let { it.iso to it.shutterNs })
-                    .let { it.copy(message = if (sunset) "Sunset: merged 3 exposures to keep the sky's colours" else if (sunInSky) "Sun in the sky: merged 3 exposures to keep the clouds and the ground" else "Bright background: merged 3 exposures to keep it") }
+                bracket(s.copy(bracketEvs = autoEvs), lens,
+                    meta.copy(summary = meta.summary + "\nProcessing: auto HDR, " + (if (sunset) "sunset" else if (sunInSky) "the sun or a bright moon in the sky" else "${(autoHdrClip * 100).toInt()}% of the view was washed out to white") +
+                        (people?.let { "; ${it.note}" } ?: "")), progress, fuse = true, faces = faces, base = people?.let { it.iso to it.shutterNs }, dayMoon = dayMoon)
+                    .let { it.copy(message = if (sunset) "Sunset: merged several exposures to keep the colours of the sky and the sun" else if (sunInSky) "Bright sun or moon: merged several exposures to keep it and the sky around it" else "Bright background: merged 3 exposures to keep it") }
             } else if (people != null) {
                 // One frame at a faster shutter and higher ISO, then back to auto.
                 camera.setExposureOverride(people.iso, people.shutterNs)
                 delay(300)
                 try { single(s, meta.copy(summary = meta.summary + "\nProcessing: ${people.note}")) } finally { camera.apply(s) }
-            } else single(s, meta)
+            } else single(s, meta, dayMoon)
             DriveMode.BURST -> burst(s, meta, progress)
             DriveMode.BRACKET -> bracket(s, lens, meta, progress, fuse = false)
             DriveMode.HDR_STACK -> bracket(s.copy(bracketEvs = listOf(-2f, 0f, 2f)), lens, meta, progress, fuse = true, faces = faces)
@@ -141,7 +145,7 @@ class CapturePipeline(
         }
     }
 
-    private suspend fun single(s: CaptureSettings, meta: CaptureMeta): CaptureOutcome {
+    private suspend fun single(s: CaptureSettings, meta: CaptureMeta, dayMoon: MoonHint? = null): CaptureOutcome {
         val base = media.newBaseName()
         val jpeg = File(media.tempDir(), "$base.jpg")
         var rawUri: Uri? = null
@@ -160,7 +164,9 @@ class CapturePipeline(
         val thumb = withContext(Dispatchers.Default) { runCatching { BitmapIO.decodeUpright(bytes, 256).let { if (meta.finish.mirror && s.format != ImageFormat.ULTRA_HDR) BitmapIO.mirror(it) else it } }.getOrNull() }
         val save = saveScope.async {
             saveLock.withLock {
-                val id = processAndSave(bytes, base, s.look, s.lookIntensity, meta, rawUri, passthrough = s.format == ImageFormat.ULTRA_HDR)
+                val moon = dayMoon?.let { BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096)).takeIf { img -> liftDayMoon(img, dayMoon) } }
+                val id = if (moon != null) saveProcessed(moon, bytes, base, s.look, s.lookIntensity, meta, Detail(), "day moon: more contrast on its disc", meta.digitalZoom)
+                    else processAndSave(bytes, base, s.look, s.lookIntensity, meta, rawUri, passthrough = s.format == ImageFormat.ULTRA_HDR)
                 CaptureOutcome(listOf(id), msg)
             }
         }
@@ -169,6 +175,9 @@ class CapturePipeline(
 
     /** Where the moon may be: the 35 mm focal length in use, which says how big it must be, and the lights in the live view of that size. */
     data class MoonHint(val focalEq35: Double, val spots: List<com.s25studio.core.model.LightSpot>)
+
+    private fun liftDayMoon(img: ArgbImage, hint: MoonHint): Boolean =
+        hint.spots.firstOrNull()?.let { MoonShot.pale(img, hint.focalEq35, it.x to it.y) } == true
 
     /**
      * The moon at its own exposure (see [MoonShot]): a first frame checks that it really is the moon, more of
@@ -191,7 +200,11 @@ class CapturePipeline(
         val parts = mutableListOf<Pair<ArgbImage, MoonShot.Found>>()
         var first: Triple<ByteArray, ArgbImage, MoonShot.Found>? = null
         val foreground: Boolean
+        // The user's own focus distance or white balance stays.
+        val daylight = s.whiteBalance == com.s25studio.core.model.WhiteBalance.Auto
+        val chooseFocus = lens.supportsManualFocus && s.focus !is com.s25studio.core.model.FocusStrategy.Manual
         try {
+            camera.moonOverride(infinity = if (chooseFocus) true else null, daylight = daylight)
             progress(CaptureProgress.Processing("Checking for the moon"))
             var found: Pair<Pair<ByteArray, ArgbImage>, MoonShot.Found>? = null
             var light = 0.0
@@ -201,7 +214,7 @@ class CapturePipeline(
             for (l in looks) {
                 if (l.spot in givenUp) continue
                 if (tried++ == MAX_MOON_LOOKS) break
-                val (i, ns) = ExposureEngine.moonFrame(lens, l.light) ?: return null
+                val (i, ns) = ExposureEngine.moonFrame(lens, l.light, focalEq35) ?: return null
                 iso = i; t = ns; light = l.light
                 camera.setExposureOverride(iso, t)
                 delay(400)
@@ -217,30 +230,39 @@ class CapturePipeline(
             // A low or hazy moon is dimmer than a high one: set the exposure by the moon just measured.
             val ev = MoonShot.correctionEv(at)
             if (abs(ev) > 0.3) {
-                val next = ExposureEngine.moonFrame(lens, light * Math.pow(2.0, ev)) ?: return null
+                val next = ExposureEngine.moonFrame(lens, light * Math.pow(2.0, ev), focalEq35) ?: return null
                 iso = next.first; t = next.second
                 camera.setExposureOverride(iso, t)
                 delay(400)
             } else { first = Triple(probe.first, probe.second, at); parts += MoonShot.crop(probe.second, at) }
             var tries = 0
             val want = MoonShot.frames(iso)
-            while (parts.size < want && tries++ < want + 2) {
+            var autofocus = false; var compared = !chooseFocus
+            while (parts.size < want && tries++ < want + 3) {
+                // One frame with autofocus: where the lens' infinity mark is off, it is the sharper way, and the rest use it.
+                if (!compared && parts.size == 1) { autofocus = true; compared = true; camera.moonOverride(infinity = false, daylight = daylight); delay(700) }
                 progress(CaptureProgress.Frames(parts.size, want, "Moon"))
                 val (bytes, img) = frame()
-                val f = find(img) ?: continue
-                if (first == null) first = Triple(bytes, img, f)
-                parts += MoonShot.crop(img, f)
+                val f = find(img)
+                if (f != null) { if (first == null) first = Triple(bytes, img, f); parts += MoonShot.crop(img, f) }
+                if (autofocus && parts.size <= 2 && (f == null || MoonShot.sharpness(parts[1].first, parts[1].second) < MoonShot.sharpness(parts[0].first, parts[0].second) * 1.1f)) {
+                    autofocus = false; camera.moonOverride(infinity = true, daylight = daylight); delay(400)
+                }
             }
             val f = first ?: return null
             foreground = if (nightExposure == null) false else {
                 camera.setExposureOverride(nightExposure.first, nightExposure.second)
                 delay(400)
                 val dark = frame().second
-                withContext(Dispatchers.Default) { MoonShot.hasForeground(dark, f.third) }
+                withContext(Dispatchers.Default) { MoonShot.hasForeground(dark, f.third) || MoonShot.skyWorthKeeping(dark) }
             }
-        } finally { camera.apply(s) }
+        } finally {
+            camera.apply(s)
+            // The next frames may show a street close by: let the lens come back from infinity first.
+            if (chooseFocus) { camera.focusForShot(); delay(600) }
+        }
         val (bytes, img, at) = first ?: return null
-        val patch = withContext(Dispatchers.Default) { MoonShot.merge(parts) }
+        val patch = withContext(Dispatchers.Default) { MoonShot.merge(MoonShot.sharpest(parts)) }
         val moonLight = iso * (t / 1e9)
         val note = "moon: ${parts.size} frames at its own exposure, ISO $iso, 1/${(1e9 / t).toInt()} s"
         // A moon in haze needs nearly the night's own exposure. The sky around it then comes from a merge as well:
@@ -280,12 +302,14 @@ class CapturePipeline(
 
     private suspend fun bracket(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, fuse: Boolean,
                                 faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList(),
-                                base: Pair<Int, Long>? = null): CaptureOutcome {
-        val evs = s.bracketEvs.ifEmpty { listOf(-2f, 0f, 2f) }
+                                base: Pair<Int, Long>? = null, dayMoon: MoonHint? = null): CaptureOutcome {
+        val asked = s.bracketEvs.ifEmpty { listOf(-2f, 0f, 2f) }
         val readout = camera.state.value.readout
         val baseIso = base?.first ?: s.iso ?: readout.iso
         val baseT = base?.second ?: s.shutterNs ?: readout.exposureNs
         val manual = lens.supportsManualSensor && baseIso != null && baseT != null
+        // In bright light the fastest shutter stops the darkest frames from being any darker: each exposure is taken once.
+        val evs = if (fuse && manual) ExposureEngine.distinctBracket(baseT!!, asked, lens) else asked
         val frames = mutableListOf<Pair<String, ByteArray>>()
         try {
             evs.forEachIndexed { i, ev ->
@@ -318,6 +342,7 @@ class CapturePipeline(
                 val normal = imgs[normalAt.takeIf { it >= 0 } ?: (imgs.size / 2)]
                 val g = com.s25studio.engine.imaging.computational.FaceLift.apply(out, normal, faces)
                 if (g < 0.999) faceNote = ", faces lifted to their normal brightness"
+                dayMoon?.let { liftDayMoon(out, it) }
             }
         }
         val id = saveProcessed(fused, frames[frames.size / 2].second, media.newBaseName("S25HDR"), s.look, s.lookIntensity,
@@ -560,9 +585,9 @@ class CapturePipeline(
             insert(base, outBytes, bytes, original, rawUri, w, h, look, finished, noted(meta, finished), rewriteExif = true)
         }
 
-    private suspend fun saveProcessed(img: ArgbImage, exifSource: ByteArray, base: String, look: LookId, intensity: Float, meta: CaptureMeta, detail: Detail, note: String): Long =
+    private suspend fun saveProcessed(img: ArgbImage, exifSource: ByteArray, base: String, look: LookId, intensity: Float, meta: CaptureMeta, detail: Detail, note: String, digitalZoom: Float = 1f): Long =
         withContext(Dispatchers.Default) {
-            val recipe = EditRecipe(look = look, lookIntensity = intensity, detail = detail, grade = meta.grade)
+            val recipe = EditRecipe(look = look, lookIntensity = intensity, detail = detail, digitalZoom = digitalZoom, grade = meta.grade)
             val (inputs, finished) = finish(if (meta.finish.needsFaces) BitmapIO.toBitmap(img) else null, img, recipe, meta)
             val rendered = renderer.render(inputs, finished)
             val bmp = BitmapIO.toBitmap(rendered)

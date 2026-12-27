@@ -178,13 +178,15 @@ object ExposureEngine {
 
     /**
      * One frame for the moon that gathers [light] ISO-seconds. A high moon needs base ISO and a very fast shutter;
-     * a low one in haze up to 10 stops more, and then the ISO rises, because past 1/100 s the hand blurs it.
+     * a low one in haze up to 10 stops more, and then the ISO rises, because past 1/100 s the hand blurs it. Only when
+     * the ISO runs out (an eclipse) the shutter goes to what a stabilised lens of [focalEq35] mm can hold, 1/50 s at most.
      */
-    fun moonFrame(lens: LensInfo, light: Double): Pair<Int, Long>? {
+    fun moonFrame(lens: LensInfo, light: Double, focalEq35: Double = 230.0): Pair<Int, Long>? {
         val isoR = lens.isoRange ?: return null
         val tR = lens.exposureTimeRangeNs ?: return null
         val base = isoR.clamp(100)
-        val t = (light / base).coerceIn(tR.lower / 1e9, minOf(MOON_MAX_SHUTTER_S, tR.upper / 1e9))
+        val slowest = (light / 3200).coerceIn(MOON_MAX_SHUTTER_S, (4.0 / focalEq35).coerceIn(MOON_MAX_SHUTTER_S, 0.02))
+        val t = (light / base).coerceIn(tR.lower / 1e9, minOf(slowest, tR.upper / 1e9))
         val iso = kotlin.math.round(light / t).toInt().coerceIn(base, maxOf(base, minOf(isoR.upper, 6400)))
         return iso to (t * 1e9).toLong()
     }
@@ -263,5 +265,11 @@ object ExposureEngine {
             val t = (baseNs * 2.0.pow(ev.toDouble())).toLong()
             r?.clamp(t) ?: t
         }
+    }
+
+    /** [evSteps] (darkest first) without those the lens can't tell apart: past its fastest shutter they would all be the same frame. */
+    fun distinctBracket(baseNs: Long, evSteps: List<Float>, lens: LensInfo): List<Float> {
+        val t = bracketShutters(baseNs, evSteps, lens)
+        return evSteps.filterIndexed { i, ev -> ev == 0f || t.indices.none { j -> j != i && (j > i || evSteps[j] == 0f) && abs(log2(t[j].toDouble() / t[i])) < 0.3 } }
     }
 }
