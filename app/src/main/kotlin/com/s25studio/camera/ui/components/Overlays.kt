@@ -160,17 +160,21 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
 @Composable
 fun ZoomTray(options: List<Pair<String, String?>>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val t = LocalStudio.current
-    androidx.compose.foundation.layout.Row(modifier.clip(RoundedCornerShape(50)).background(t.overlayScrim).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        options.forEachIndexed { i, (label, detail) ->
-            val sel = i == selectedIndex
-            Box(Modifier.size(48.dp).clickable(role = Role.Button) { onSelect(i) }
-                .semantics { selected = sel; contentDescription = listOfNotNull("Zoom $label", detail).joinToString(", ") },
-                contentAlignment = Alignment.Center) {
-                Box(Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(if (sel) Color.White else Color.Transparent), contentAlignment = Alignment.Center) {
-                    Text(label, color = if (sel) Color.Black else Color.White, maxLines = 1, softWrap = false,
-                        style = MaterialTheme.typography.labelMedium)
+    // Large fonts: buttons and labels grow together by up to a quarter. More would push the tray off
+    // a small screen, and a label that outgrows its button is cut off.
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val grow = d.fontScale.coerceIn(1f, 1.25f)
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale.coerceAtMost(1.25f))) {
+        Row(modifier.clip(RoundedCornerShape(50)).background(t.overlayScrim).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            options.forEachIndexed { i, (label, detail) ->
+                val sel = i == selectedIndex
+                Box(Modifier.size(48.dp * grow).clickable(role = Role.Button) { onSelect(i) }
+                    .semantics { selected = sel; contentDescription = listOfNotNull("Zoom $label", detail).joinToString(", ") },
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(38.dp * grow).clip(CircleShape).background(if (sel) Color.White else Color.Transparent), contentAlignment = Alignment.Center) {
+                        Text(label, color = if (sel) Color.Black else Color.White, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }

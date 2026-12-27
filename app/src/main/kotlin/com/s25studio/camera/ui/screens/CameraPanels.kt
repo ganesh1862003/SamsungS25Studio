@@ -273,7 +273,7 @@ fun PermissionScreen(denied: Boolean, onRequest: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Icon(Icons.Outlined.PhotoCamera, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
             Text("S25 Camera Studio", style = MaterialTheme.typography.titleLarge)
-            Text("Allow the camera to take photos. Everything runs on this phone; nothing is uploaded.",
+            Text("Camera access is needed to take photos. Everything runs on this phone; nothing is uploaded.",
                 style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             if (denied) Text("Permission was denied. You can grant it in system Settings > Apps > S25 Camera Studio > Permissions.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             Button(onClick = onRequest) { Text("Allow camera") }

@@ -146,7 +146,7 @@ fun DirectorCard(icon: ImageVector, iconTint: Color, title: String, message: Str
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(icon, null, tint = iconTint, modifier = Modifier.size(18.dp))
         Column(Modifier.weight(1f, fill = false).padding(vertical = 8.dp)) {
-            Text(title, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (message != null) Text(message, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         action?.invoke()
