@@ -115,6 +115,20 @@ class UiStandardsTest {
         compose.onNodeWithContentDescription("Manual controls").performClick()
     }
 
+    @Test fun textDialogsNameTheirFields() {
+        compose.enableAccessibilityChecks(
+            AccessibilityValidator().setRunChecksFromRootView(true).setThrowExceptionFor(AccessibilityCheckResultType.ERROR)
+        )
+        compose.tab("Presets").performClick()
+        compose.onNodeWithContentDescription("Import, export and restore").performClick()
+        waitForText("Import preset code")
+        check("presets_menu")
+        compose.onNodeWithText("Import preset code").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasSetTextAction() and hasText("Code, starts with S25P1:")).fetchSemanticsNodes().isNotEmpty() }
+        check("import_code")
+        compose.onNodeWithText("Cancel").performClick()
+    }
+
     /** The title sits right under the status bar: no second gap, and nothing under the clock. */
     @Test fun appBarsSitDirectlyUnderTheStatusBar() {
         fun statusBar(a: Activity) = ViewCompat.getRootWindowInsets(a.window.decorView)!!.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()).top / a.resources.displayMetrics.density
