@@ -211,6 +211,7 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             monkey.txt
+            anr.txt
             startup.txt
             emulator-shots/
       # Same as screenshots-to-branch, for the real screens with system bars, sheets and keyboard.
