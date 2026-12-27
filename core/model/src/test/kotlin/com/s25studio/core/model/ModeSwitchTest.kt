@@ -30,4 +30,13 @@ class ModeSwitchTest {
         assertFalse(ModeSwitch.start(food, CameraMode.AUTO_SCENE, ManualLocks(), LookId.NAT, 1f, leavingFlash = true).flash)
         assertEquals(400, ModeSwitch.start(food, CameraMode.PRO_MANUAL, ManualLocks(), LookId.NAT, 1f).iso)
     }
+
+    @Test fun onlySingleFocusOnALensThatMovesIsFocusedBeforeTheShot() {
+        val s25 = TestDevices.GalaxyS25
+        fun needs(f: FocusStrategy, zoom: Float = 1f, flash: Boolean = false) = FocusRange.needsFocusBeforeShot(f, FocusRange.at(s25.device, s25.logical, zoom, SensorReadout()), flash)
+        for (z in listOf(1f, 2f, 3f, 10f)) assertTrue("$z", needs(FocusStrategy.Single, z))
+        assertFalse("the ultra-wide has fixed focus", needs(FocusStrategy.Single, 0.6f))
+        assertFalse("the flash focuses itself", needs(FocusStrategy.Single, flash = true))
+        for (f in listOf(FocusStrategy.Continuous, FocusStrategy.SubjectTracking, FocusStrategy.Infinity, FocusStrategy.Hyperfocal, FocusStrategy.Manual(2f))) assertFalse("$f", needs(f))
+    }
 }

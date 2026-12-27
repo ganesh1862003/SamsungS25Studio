@@ -31,6 +31,13 @@ object FocusRange {
         val reason: String?,
     )
 
+    /**
+     * True when the lens has to be told to focus before a shot: single focus holds its distance until then.
+     * Not on a fixed-focus lens, and not when the flash's own pre-metering focuses as well ([flashFocuses]).
+     */
+    fun needsFocusBeforeShot(focus: FocusStrategy, range: Range, flashFocuses: Boolean): Boolean =
+        focus == FocusStrategy.Single && range.maxDiopters > 0f && !flashFocuses
+
     fun at(device: DeviceCapabilities?, base: LensInfo, zoomRatio: Float, readout: SensorReadout?): Range {
         val phys = physicalLens(device, base, zoomRatio, readout)
         val lens = phys ?: base

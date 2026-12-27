@@ -397,8 +397,10 @@ class CameraController(private val context: Context, private val device: () -> D
      */
     suspend fun focusForShot() {
         val s = lastSettings ?: return
-        if (s.focus != FocusStrategy.Single) return
-        runCatching { kotlinx.coroutines.withTimeoutOrNull(FOCUS_WAIT_MS) { startSingleFocus(s)?.await() } }
+        val range = com.s25studio.core.model.FocusRange.at(device(), lens ?: return, _state.value.zoomRatio, _state.value.readout)
+        if (!com.s25studio.core.model.FocusRange.needsFocusBeforeShot(s.focus, range, flashFocuses = flashWanted && flashMethod == FlashMethod.PRE_FLASH)) return
+        // As during the shot itself, a settings change waits: it would restart the camera's request and lose the focus.
+        runCatching { whileCapturing { kotlinx.coroutines.withTimeoutOrNull(FOCUS_WAIT_MS) { startSingleFocus(s)?.await() } } }
             .onFailure { if (it is kotlinx.coroutines.CancellationException && it !is androidx.camera.core.CameraControl.OperationCanceledException) throw it; Log.w(TAG, "focus before the shot failed", it) }
     }
 
