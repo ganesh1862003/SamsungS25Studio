@@ -1,3 +1,13 @@
+# Next build: sky and sun
+
+After a preview.44 sky photo that came out soft, with a white patch around the sun:
+
+- **Single focus now focuses.** Eight presets, Food mode's among them, used single focus, which moves the lens only at a tap. Without a tap the photo kept whatever distance the lens was at, so a whole sky came out blurred. Presets now focus continuously, and AF-S in the Tune panel focuses when chosen and again just before each shot.
+- **A mode's look no longer follows you.** Going from Food (or any preset) to another mode goes back to your own default look, automatic focus and normal format. Before, Food's Vibrant look stayed on in Auto Scene. Anything you set by hand stays.
+- **The sun in a daytime sky** makes Auto Scene merge a darker, a normal and a brighter frame, so the clouds around the sun and the buildings below keep more detail. The S25's fastest shutter limits how much darker the first frame can be.
+- **The card tells you when the mode doesn't fit**, such as a sky in Food mode, with a button for Auto Scene.
+- **A sky now suggests the new "Sky & Clouds" preset**, not "Mountains & Valleys".
+
 # S25 Camera Studio 0.9.0-preview.44: the photos taken most, selfies and portraits
 
 Selfies, food, travel, sky, moon, sun, nature and parties, checked from the light in the scene to the saved photo.

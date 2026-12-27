@@ -103,10 +103,14 @@ class CapturePipeline(
                         /** The moon may be in view: the 35 mm focal length in use, which says how big it must be. */
                         moonFocal: Double? = null,
                         /** The auto HDR is for a sunset: only for what the photo's record and the message say. */
-                        sunset: Boolean = false): CaptureOutcome {
+                        sunset: Boolean = false,
+                        /** The auto HDR is for the daytime sun in the sky: one darker frame for the clouds, one brighter for the ground. */
+                        sunInSky: Boolean = false): CaptureOutcome {
         if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
             for (i in s.timerSeconds downTo 1) { progress(CaptureProgress.Countdown(i)); delay(1000) }
         }
+        // Single focus (AF-S) holds its distance until told to focus: without this, a photo kept the last one, close or far.
+        camera.focusForShot()
         if (moonFocal != null) moon(s, lens, meta, night, moonFocal, progress)?.let { return it }
         return when (s.drive) {
             DriveMode.SINGLE, DriveMode.TIMER -> if (night != null) {
@@ -118,10 +122,10 @@ class CapturePipeline(
                 // shorter shutters, so nothing gets more blur than the normal frame), fused, with deghosting.
                 // With people in view, the normal frame uses the faster face shutter too (and the darker
                 // frames are shorter still), so faces are as sharp as without the merge.
-                bracket(s.copy(bracketEvs = listOf(-2f, -1f, 0f)), lens,
-                    meta.copy(summary = meta.summary + "\nProcessing: auto HDR, " + (if (sunset) "sunset" else "${(autoHdrClip * 100).toInt()}% of the view was washed out to white") +
+                bracket(s.copy(bracketEvs = if (sunInSky) listOf(-2f, 0f, 2f) else listOf(-2f, -1f, 0f)), lens,
+                    meta.copy(summary = meta.summary + "\nProcessing: auto HDR, " + (if (sunset) "sunset" else if (sunInSky) "the sun in the sky" else "${(autoHdrClip * 100).toInt()}% of the view was washed out to white") +
                         (people?.let { "; ${it.note}" } ?: "")), progress, fuse = true, faces = faces, base = people?.let { it.iso to it.shutterNs })
-                    .let { it.copy(message = if (sunset) "Sunset: merged 3 exposures to keep the sky's colours" else "Bright background: merged 3 exposures to keep it") }
+                    .let { it.copy(message = if (sunset) "Sunset: merged 3 exposures to keep the sky's colours" else if (sunInSky) "Sun in the sky: merged 3 exposures to keep the clouds and the ground" else "Bright background: merged 3 exposures to keep it") }
             } else if (people != null) {
                 // One frame at a faster shutter and higher ISO, then back to auto.
                 camera.setExposureOverride(people.iso, people.shutterNs)

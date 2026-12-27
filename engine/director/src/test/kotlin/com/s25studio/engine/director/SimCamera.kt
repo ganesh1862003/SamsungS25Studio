@@ -142,6 +142,20 @@ object SimScenes {
         } else { val t = fbm(x * 30f, y * 30f, 77); val l = SimScene.ev(7.0) * (0.5f + t); o[0] = l * 1.05f; o[1] = l; o[2] = l * 0.7f }
     }.withGlare(if (sun) 0.002f else 0.004f)
 
+    /** The midday sun behind thin clouds, over a shaded building (left) and trees: 5 stops between the sky and the wall. */
+    fun cloudySun(w: Int = 750, h: Int = 1000): SimScene = SimScene.of(w, h) { x, y, o ->
+        val dist = hypot(x - 0.47f, (y - 0.45f) * h / w)
+        val roof = x < 0.24f && y > 0.33f + 0.6f * x; val trees = y > 0.8f + 0.12f * noise(x * 14f, 3f, 8) && x < 0.6f
+        if (roof || trees) {
+            val tex = if (roof) (if (((x * 60).toInt() + (y * 40).toInt()) % 5 == 0) 0.4f else 1f) else 0.3f + fbm(x * 40f, y * 40f, 61)
+            val l = SimScene.ev(if (roof) 11.3 else 10.8) * tex; o[0] = l * 1.02f; o[1] = l * (if (roof) 1f else 1.15f); o[2] = l * (if (roof) 0.95f else 0.6f)
+        } else {
+            val cloud = fbm(x * 5f, y * 6f, 47); val c = smooth(0.35f, 0.7f, cloud)
+            val l = SimScene.ev(15.2 + 1.3 * c + 4.2 * exp(-dist * 9f) * (0.55 + 0.9 * cloud))
+            o[0] = l * (0.8f + 0.25f * c); o[1] = l * (0.95f + 0.05f * c); o[2] = l * (1.3f - 0.3f * c)
+        }
+    }.withGlare(0.003f)
+
     /** A street lamp (or, much bigger, a lit window) in a dark sky: [size] times as wide as the moon would be. */
     fun lamp(zoom: Float, size: Float, ev: Double, w: Int = 1000, h: Int = 750): SimScene = SimScene.of(w, h) { x, y, o ->
         val d = moonWidth(zoom) / 2 * size

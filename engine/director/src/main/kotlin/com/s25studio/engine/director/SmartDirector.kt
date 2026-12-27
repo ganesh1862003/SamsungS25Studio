@@ -269,7 +269,8 @@ class SmartDirector(
         val (proposed, skipped) = resolved?.let { applyLocks(it.capture, current, locks) } ?: (null to emptyList())
 
         lastTs = obs.timestampMs
-        val expert = runCatching { ExpertAdvisor.advise(obs, subject.value, lighting.value, env.value, ev, current, subjectSpeed, currentMode) }.getOrDefault(emptyList())
+        val expert = (listOfNotNull(ModeFit.tip(currentMode, obs, subject.value, conf)) +
+            runCatching { ExpertAdvisor.advise(obs, subject.value, lighting.value, env.value, ev, current, subjectSpeed, currentMode) }.getOrDefault(emptyList()))
             // The manual-exposure moon warning above already offers the same fix.
             .filterNot { t -> warnings.any { it.action != null && it.action == t.action } }
         return DirectorReport(obs.timestampMs, subject, lighting, env, ev, preset, resolved, recs, warnings, tips, proposed, skipped, changed, conf, expert)

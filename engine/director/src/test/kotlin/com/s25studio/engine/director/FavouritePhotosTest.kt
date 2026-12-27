@@ -130,6 +130,23 @@ class FavouritePhotosTest {
         }
     }
 
+    @Test fun theDaytimeSunKeepsItsCloudsAndTheGround() {
+        val scene = SimScenes.cloudySun(); val lens = s25.logical; val cam = SimCamera(lens)
+        val (iso, t) = cam.auto(scene); val normal = cam.shoot(scene, iso, t); val st = FrameStatistics().analyzeArgb(normal); val ev = cam.evOf(iso, t)
+        assertTrue(AutoSceneGuard.sunInSky(obs(st, null, sky = 0.7f), ev))
+        assertFalse("no sky (a lamp, a window)", AutoSceneGuard.sunInSky(obs(st, "Sky", sky = 0.1f), ev))
+        assertFalse("dim", AutoSceneGuard.sunInSky(obs(st, "Sky", sky = 0.7f), 7.0))
+        assertFalse("a face", AutoSceneGuard.sunInSky(obs(st, "Sky", sky = 0.7f, faces = listOf(FaceBox(0.4f, 0.3f, 0.6f, 0.6f))), ev))
+        assertFalse("nothing washed out", AutoSceneGuard.sunInSky(obs(st.copy(highlightClipFraction = 0f), "Sky", sky = 0.7f), ev))
+        val merged = HdrFusion.fuse(ExposureEngine.bracketShutters(t, listOf(-2f, 0f, 2f), lens).map { cam.shoot(scene, iso, it) }, normal = 1)
+        save("sun-single", natural(normal)); save("sun-merged", natural(merged))
+        fun white(im: ArgbImage) = im.pixels.count { Px.luma(it) > 0.97f }.toDouble() / im.pixels.size
+        assertTrue("white patch %.4f, was %.4f".format(white(merged), white(normal)), white(merged) < white(normal) * 0.4)
+        val wall = mean(merged, 0.02f, 0.2f, 0.6f, 0.95f); val was = mean(normal, 0.02f, 0.2f, 0.6f, 0.95f)
+        assertTrue("wall %.3f, was %.3f".format(wall, was), wall > was * 1.2)
+        assertEquals("the sky stays as bright", mean(normal, 0.7f, 0.95f, 0.7f, 0.95f), mean(merged, 0.7f, 0.95f, 0.7f, 0.95f), 0.06)
+    }
+
     private fun obs(stats: FrameStats, label: String?, sky: Float = 0.5f, faces: List<FaceBox> = emptyList()) = SceneObservation(0,
         labels = listOfNotNull(label?.let { SceneLabel(it, 0.8f, "ML Kit image labeling") }), faces = faces, stats = stats, regions = SceneRegions(sky, 0f, 0f))
 

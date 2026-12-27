@@ -701,29 +701,21 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val cur = _ui.value.settings
         val readout = cameraState.value.readout
         val locks = _ui.value.locks
-        var s = cur.copy(drive = target.defaultDrive, timerSeconds = 0)
-        // A new mode starts from automatic colour and metering, so a previous preset's Kelvin
-        // (e.g. 3200K) or spot metering does not leak into it. Locked settings are kept.
-        if (target != CameraMode.PRO_MANUAL) {
-            if (!locks.whiteBalance) s = s.copy(whiteBalance = WhiteBalance.Auto)
-            if (!locks.metering) s = s.copy(metering = com.s25studio.core.model.MeteringMode.MATRIX)
-            if (!locks.ev) s = s.copy(exposureCompensationEv = 0f)
-        }
+        // A new mode starts from automatic colour, focus and exposure and the user's own look, so nothing of
+        // the previous preset (3200K, spot metering, Food's look) leaks into it. Locked settings are kept.
+        var s = com.s25studio.core.model.ModeSwitch.start(cur, target, locks, appSettings.defaultLook, appSettings.defaultLookIntensity,
+            leavingFlash = _ui.value.preset?.capture?.flash == true)
         var preset: Preset? = null
         when (target) {
-            CameraMode.AUTO_SCENE -> s = s.copy(
-                iso = if (locks.iso) s.iso else null,
-                shutterNs = if (locks.shutter) s.shutterNs else null,
-                focus = if (locks.focus) s.focus else FocusStrategy.Continuous)
             CameraMode.PRO_MANUAL -> s = s.copy(iso = readout.iso ?: 100, shutterNs = readout.exposureNs ?: 8_000_000L)
             CameraMode.RAW_STUDIO -> s = s.copy(format = ImageFormat.RAW_PLUS_JPEG)
             CameraMode.TIMER -> s = s.copy(timerSeconds = 3)
             CameraMode.INTERVAL -> s = s.copy(intervalSeconds = 5, intervalCount = 20)
-            CameraMode.HDR, CameraMode.NIGHT, CameraMode.BURST, CameraMode.BRACKETING, CameraMode.PANORAMA -> {}
+            CameraMode.AUTO_SCENE, CameraMode.HDR, CameraMode.NIGHT, CameraMode.BURST, CameraMode.BRACKETING, CameraMode.PANORAMA -> {}
             else -> preset = defaultPresetFor(target)
         }
         _ui.update { it.copy(mode = target, settings = s, message = msg, preset = null, presetNotes = emptyList()) }
-        if (preset != null) applyPreset(preset) else scheduleApply()
+        if (preset != null) applyPreset(preset) else { scheduleApply(); refreshLut() }
         if (owner != null && sp != null && g.camera.needsRebind(_ui.value.settings.format)) bind(owner, sp)
     }
 
@@ -970,7 +962,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             val outcome = runCatching {
                 g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens), autoHdrClip(ui, lens),
                     lastMl?.faces.orEmpty().map { com.s25studio.engine.imaging.computational.FaceLift.Box(it.left, it.top, it.right, it.bottom) },
-                    moonFocal(ui, lens), onSunset(ui))
+                    moonFocal(ui, lens), onSunset(ui), sunInSky(ui))
             }
             outcome.onSuccess { o ->
                 val pending = o.pendingSave
@@ -1078,11 +1070,16 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         // the normal frame wherever things moved, so it would cost a second and gain nothing.
         if ((lastStats?.frameDifference ?: 0f) > 0.06f || (motion.value?.angularVelocity ?: 0f) > 0.35f) return null
         val clip = lastStats?.highlightClipFraction ?: return null
-        return clip.takeIf { it > 0.08f || onSunset(ui) || com.s25studio.engine.director.AutoSceneGuard.paleSky(lastObs) }
+        return clip.takeIf { it > 0.08f || onSunset(ui) || sunInSky(ui) || com.s25studio.engine.director.AutoSceneGuard.paleSky(lastObs) }
     }
 
     /** True when a shot right now would first look for the moon and expose for it. */
     fun autoMoon(): Boolean = activeLens()?.let { moonFocal(_ui.value, it) != null } == true
+
+    /** True when that merge would be for the daytime sun in the sky. */
+    fun autoSunInSky(): Boolean = autoHdrs() && sunInSky(_ui.value)
+
+    private fun sunInSky(ui: CameraUiState): Boolean = !onSunset(ui) && com.s25studio.engine.director.AutoSceneGuard.sunInSky(lastObs, ui.report?.sceneEv100)
 
     /** True when a selfie or portrait shot right now would get a softly blurred background. */
     fun autoPortrait(): Boolean = appSettings.portraitBlur != com.s25studio.engine.imaging.PortraitBlur.OFF && autoPortrait(_ui.value)

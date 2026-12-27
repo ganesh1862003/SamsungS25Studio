@@ -227,7 +227,7 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
         var format = policy.format
         if (format.needsRaw && lens?.supportsRaw != true) { format = ImageFormat.JPEG_MAX; notes += "RAW not available; capturing max-quality JPEG." }
         val focus = when (val f = policy.focus) {
-            is FocusStrategy.Manual -> if (lens?.supportsManualFocus == true) f else FocusStrategy.Single
+            is FocusStrategy.Manual -> if (lens?.supportsManualFocus == true) f else FocusStrategy.Continuous
             FocusStrategy.Hyperfocal, FocusStrategy.Infinity -> if (lens?.supportsManualFocus == true) f else FocusStrategy.Continuous
             else -> f
         }

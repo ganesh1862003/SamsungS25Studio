@@ -112,6 +112,8 @@ class CameraController(private val context: Context, private val device: () -> D
     private val TAG = "S25Camera"
     /** How long the torch stays on before a torch-settle flash shot, for exposure and focus to settle. */
     private val TORCH_SETTLE_MS = 1200L
+    /** Longest wait for single focus before a shot. */
+    private val FOCUS_WAIT_MS = 1500L
     private val mainExecutor = ContextCompat.getMainExecutor(context)
     val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
@@ -361,6 +363,7 @@ class CameraController(private val context: Context, private val device: () -> D
     fun focusAt(x: Float, y: Float, metering: MeteringMode, persistent: Boolean = false) {
         val cam = camera ?: return
         val s = lastSettings
+        if (!persistent) lastPoint = Triple(x, y, System.currentTimeMillis())
         val factory = SurfaceOrientedMeteringPointFactory(1f, 1f)
         val size = if (metering == MeteringMode.SPOT) 0.05f else 0.15f
         val point = factory.createPoint(x, y, size)
@@ -372,6 +375,31 @@ class CameraController(private val context: Context, private val device: () -> D
         val builder = FocusMeteringAction.Builder(point, flags)
         if (persistent) builder.disableAutoCancel() else builder.setAutoCancelDuration(5, java.util.concurrent.TimeUnit.SECONDS)
         cam.cameraControl.startFocusAndMetering(builder.build())
+    }
+
+    @Volatile private var lastPoint: Triple<Float, Float, Long>? = null
+
+    /** Focus once at the last tapped point (the centre if there was no tap in the last 10 s); metering only moves along when it follows a point. */
+    private fun startSingleFocus(s: CaptureSettings): com.google.common.util.concurrent.ListenableFuture<androidx.camera.core.FocusMeteringResult>? {
+        val cam = camera ?: return null
+        val (x, y) = lastPoint?.takeIf { System.currentTimeMillis() - it.third < 10_000 }?.let { it.first to it.second } ?: (0.5f to 0.5f)
+        val spot = s.metering != MeteringMode.MATRIX
+        var flags = FocusMeteringAction.FLAG_AF
+        if (spot && !s.isManualExposure) flags = flags or FocusMeteringAction.FLAG_AE
+        if (spot && s.whiteBalance == WhiteBalance.Auto) flags = flags or FocusMeteringAction.FLAG_AWB
+        val point = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(x, y, if (s.metering == MeteringMode.SPOT) 0.05f else 0.15f)
+        return cam.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point, flags).disableAutoCancel().build())
+    }
+
+    /**
+     * Single focus only moves the lens when told to: focus now, before the shot. Without it the S25 saved a
+     * whole sky out of focus (preview.44, Food mode). The other focus modes need nothing. Never holds a shot for long.
+     */
+    suspend fun focusForShot() {
+        val s = lastSettings ?: return
+        if (s.focus != FocusStrategy.Single) return
+        runCatching { kotlinx.coroutines.withTimeoutOrNull(FOCUS_WAIT_MS) { startSingleFocus(s)?.await() } }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException && it !is androidx.camera.core.CameraControl.OperationCanceledException) throw it; Log.w(TAG, "focus before the shot failed", it) }
     }
 
     /**
@@ -456,6 +484,8 @@ class CameraController(private val context: Context, private val device: () -> D
         if (meteringChanged) {
             if (s.metering == MeteringMode.MATRIX || Control.METERING in plan.unavailable) cam.cameraControl.cancelFocusAndMetering()
             else focusAt(0.5f, 0.5f, s.metering, persistent = true)
+            // Chosen just now: focus once, so the live view isn't left at the old distance.
+            if (s.focus == FocusStrategy.Single) startSingleFocus(s)
         }
         // Re-send zoom when it changed, after a rebind, or when the camera reports a different ratio
         // than requested (e.g. a request lost while the camera was reconfiguring).
