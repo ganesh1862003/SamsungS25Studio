@@ -122,7 +122,7 @@ fun S25Theme(style: UiStyle, mode: ThemeMode, content: @Composable () -> Unit) {
         bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
         labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 15.sp),
         labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 13.sp, fontFamily = t.readoutFont, fontFeatureSettings = "tnum"),
-        labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, fontFamily = t.readoutFont, fontFeatureSettings = "tnum"),
+        labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, fontFamily = t.readoutFont, fontFeatureSettings = "tnum"),
     )
     val shapes = Shapes(
         small = RoundedCornerShape(t.cornerSmall), medium = RoundedCornerShape(t.cornerSmall), large = RoundedCornerShape(t.cornerLarge),
@@ -141,4 +141,23 @@ fun S25Theme(style: UiStyle, mode: ThemeMode, content: @Composable () -> Unit) {
 fun scaledAppBarHeight(): Dp {
     val titleDp = with(androidx.compose.ui.platform.LocalDensity.current) { MaterialTheme.typography.titleLarge.fontSize.toDp() }
     return maxOf(64.dp, titleDp * 1.35f + 36.dp)
+}
+
+/**
+ * Status and navigation bar icons that contrast with what is behind them. Android picks them from
+ * the phone's own dark mode, which is wrong when the app's theme differs from the phone's, and on
+ * the camera, which is always black.
+ */
+@Composable
+fun SystemBarIcons(onDark: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val window = (view.context as? android.app.Activity)?.window ?: return
+    androidx.compose.runtime.SideEffect {
+        androidx.core.view.WindowCompat.getInsetsController(window, view).run {
+            isAppearanceLightStatusBars = !onDark
+            isAppearanceLightNavigationBars = !onDark
+        }
+        // The app draws its own plain background there, so Android's grey veil isn't needed.
+        window.isNavigationBarContrastEnforced = false
+    }
 }

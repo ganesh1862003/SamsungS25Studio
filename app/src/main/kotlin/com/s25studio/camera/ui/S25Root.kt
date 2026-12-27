@@ -1,5 +1,14 @@
 package com.s25studio.camera.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.s25studio.camera.ui.theme.SystemBarIcons
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -88,7 +97,13 @@ fun S25Root(settings: AppSettings) {
         restoreState = true
     }
 
+    SystemBarIcons(onDark = immersive || MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+
     Scaffold(
+        // The camera is black in every theme, also behind the navigation bar.
+        containerColor = if (immersive) Color.Black else MaterialTheme.colorScheme.background,
+        // Sideways, the camera hole is at the left or right edge: keep text out of it.
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
         bottomBar = {
             // The camera is full screen like a stock camera app: no tab bar there. Other screens are in
             // the camera's top-bar menu (and the thumbnail opens Library); they show the tab bar.
@@ -111,7 +126,10 @@ fun S25Root(settings: AppSettings) {
             }
         },
     ) { pad ->
-        Box(Modifier.fillMaxSize().padding(if (immersive) androidx.compose.foundation.layout.PaddingValues(bottom = pad.calculateBottomPadding()) else pad)) {
+        // Each screen has its own app bar that also makes room for the status bar. Saying that this room is
+        // already taken (consumeWindowInsets) stops it being added twice; imePadding keeps text fields above the keyboard.
+        Box(Modifier.fillMaxSize().then(if (immersive) Modifier.padding(bottom = pad.calculateBottomPadding())
+            else Modifier.padding(pad).consumeWindowInsets(pad).imePadding())) {
             NavHost(nav, startDestination = Tab.CAMERA.route) {
                 composable(Tab.CAMERA.route) {
                     CameraScreen(cameraVm, settings, proLayout = false,

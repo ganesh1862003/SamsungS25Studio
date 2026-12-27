@@ -1,5 +1,9 @@
 package com.s25studio.camera
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.luminance
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.s25studio.camera.ui.theme.SystemBarIcons
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -46,5 +50,11 @@ private fun PermissionGate(content: @Composable () -> Unit) {
         granted = ok; denied = !ok
     }
     LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
+    // Coming back from the phone's Settings with the permission granted there.
+    LifecycleResumeEffect(Unit) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) granted = true
+        onPauseOrDispose {}
+    }
+    if (!granted) SystemBarIcons(onDark = MaterialTheme.colorScheme.background.luminance() < 0.5f)
     if (granted) content() else PermissionScreen(denied) { launcher.launch(Manifest.permission.CAMERA) }
 }

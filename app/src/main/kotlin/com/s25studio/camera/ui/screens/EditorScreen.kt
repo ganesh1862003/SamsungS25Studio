@@ -1,5 +1,12 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.components.ScreenTitle
+import com.s25studio.camera.ui.components.SheetTitle
+import com.s25studio.camera.ui.components.SubHeading
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
 import com.s25studio.camera.ui.components.EmptyState
 import com.s25studio.camera.ui.components.StudioChip
 import com.s25studio.camera.ui.components.SwitchRow
@@ -129,7 +136,7 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Editor") }, actions = {
+            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { ScreenTitle("Editor") }, actions = {
                 IconButton(onClick = vm::undo, enabled = ui.undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
                 // On narrow screens Redo and Save move into More so the title never clips.
                 if (!compactBar) IconButton(onClick = vm::redo, enabled = ui.redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
@@ -229,7 +236,10 @@ private fun PhotoPreview(
         val boxW = constraints.maxWidth.toFloat(); val boxH = constraints.maxHeight.toFloat()
         val scale = minOf(boxW / iw, boxH / ih)
         val offX = (boxW - iw * scale) / 2f; val offY = (boxH - ih * scale) / 2f
-        bmp?.let { Image(it.asImageBitmap(), if (ui.showOriginal) "Original photo" else "Edited photo", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+        bmp?.let { Image(it.asImageBitmap(), if (ui.showOriginal) "Original photo" else "Edited photo",
+            // The same comparison for people who can't press and hold (TalkBack, switches).
+            Modifier.fillMaxSize().semantics { customActions = listOf(CustomAccessibilityAction(if (ui.showOriginal) "Show edited photo" else "Show original photo") { vm.setShowOriginal(!ui.showOriginal); true }) },
+            contentScale = ContentScale.Fit) }
         Box(Modifier.fillMaxSize()
             .pointerInput(tool, iw, ih) {
                 detectTapGestures(
@@ -296,10 +306,10 @@ private fun PhotoPreview(
         if (ui.rendering || ui.exporting || ui.segmenting) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(12.dp))
         dragLabel?.let { Text(it, Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp)).background(Color(0xB3000000)).padding(12.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }, color = Color.White, style = MaterialTheme.typography.titleMedium) }
-        Text(if (ui.showOriginal) "ORIGINAL" else "Hold to compare", Modifier.align(Alignment.BottomStart).padding(8.dp),
-            color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
-        if (swipe != null && dragLabel == null) Text(swipe.label + " " + swipe.fmt(swipe.get(ui.recipe)), Modifier.align(Alignment.BottomEnd).padding(8.dp),
-            color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+        Text(if (ui.showOriginal) "ORIGINAL" else "Hold to compare", Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xA6000000)).padding(horizontal = 8.dp, vertical = 3.dp),
+            color = Color.White, style = MaterialTheme.typography.labelSmall)
+        if (swipe != null && dragLabel == null) Text(swipe.label + " " + swipe.fmt(swipe.get(ui.recipe)), Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xA6000000)).padding(horizontal = 8.dp, vertical = 3.dp),
+            color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -307,7 +317,7 @@ private fun PhotoPreview(
 private fun ToolHeader(tool: EditorTool, pinned: Boolean, onPin: () -> Unit, onAuto: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(tool.label, style = MaterialTheme.typography.titleSmall)
+            Text(tool.label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             Text(tool.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (onAuto != null) TextButton(onClick = onAuto) { Text("Auto") }
@@ -333,8 +343,8 @@ private fun ApplyToRow(target: ApplyTarget, subjectReady: Boolean, segmenting: B
 
 @Composable
 private fun HistorySheet(steps: List<RecipeStep>, onEdit: (RecipeStep) -> Unit, onRemove: (RecipeStep) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-        Text("History", style = MaterialTheme.typography.titleLarge)
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        SheetTitle("History")
         Text("Every edit on this photo, in the order it is applied. Change one, or remove it and keep the rest.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (steps.isEmpty()) Text("No edits yet.", Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodyMedium)
@@ -378,23 +388,23 @@ private fun ExportSheet(hasRaw: Boolean, busy: Boolean, onExport: (ExportOptions
     var keepMeta by remember { mutableStateOf(true) }
     var stripLoc by remember { mutableStateOf(true) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Export", style = MaterialTheme.typography.titleLarge)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SheetTitle("Export")
+        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ExportFormat.entries.filter { it != ExportFormat.DNG || hasRaw }.forEach { f ->
                 StudioChip(format == f, { format = f }, label = { Text(if (f == ExportFormat.DNG) "DNG (original RAW)" else f.name) })
             }
         }
         if (format == ExportFormat.JPEG) LabeledSlider("Quality", quality, 60f..100f, { "${it.toInt()}" }) { quality = it }
         if (format != ExportFormat.DNG) {
-            Text("Size", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SubHeading("Size")
+            Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf<Pair<String, Int?>>("Original" to null, "4096" to 4096, "2048" to 2048, "1080" to 1080).forEach { (l, v) ->
                     StudioChip(size == v && social == null, { size = v; social = null }, label = { Text(l) })
                 }
             }
-            Text("Social", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SocialTarget.entries.forEach { s -> StudioChip(social == s, { social = if (social == s) null else s }, label = { Text(s.label) }) }
+            SubHeading("Social")
+            Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SocialTarget.entries.forEach { s -> StudioChip(social == s, { social = if (social == s) null else s }, label = { Text(s.label) }, role = Role.Checkbox) }
             }
             SwitchRow("Keep camera metadata", keepMeta) { keepMeta = it }
             SwitchRow("Remove location", stripLoc) { stripLoc = it }

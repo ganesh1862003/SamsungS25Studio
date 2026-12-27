@@ -1,5 +1,7 @@
 package com.s25studio.camera.ui.components
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +37,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.s25studio.camera.ui.theme.LocalStudio
@@ -114,7 +115,7 @@ fun ShutterButton(busy: Boolean, recordingLike: Boolean, onClick: () -> Unit, mo
     Box(
         modifier.size(76.dp).clip(CircleShape).border(3.dp, Color.White, CircleShape).padding(7.dp)
             .clip(CircleShape).background(if (recordingLike) t.warning else Color.White)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = ripple(color = Color.Black), role = Role.Button, onClick = onClick)
             .semantics { contentDescription = if (busy) "Capturing" else "Take photo" },
         contentAlignment = Alignment.Center,
     ) {
@@ -124,18 +125,19 @@ fun ShutterButton(busy: Boolean, recordingLike: Boolean, onClick: () -> Unit, mo
 
 /**
  * Rounded chip used over the camera preview. The visible pill stays compact, but its touch target
- * is at least 48 x 48 dp (Android accessibility guideline) and TalkBack hears whether it is selected.
+ * is at least 48 x 48 dp (Android accessibility guideline). It is one of a group and TalkBack hears
+ * whether it is selected, unless it is an [action]: then it is a plain button.
  */
 @Composable
-fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, sub: String? = null) {
+fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, sub: String? = null, action: Boolean = false) {
     val t = LocalStudio.current
     val interaction = remember { MutableInteractionSource() }
     Box(
         // sizeIn (not just minimumInteractiveComponentSize) so a squeezed row can't shrink the target below 48 dp.
         modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .then(if (action) Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+                else Modifier.selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.RadioButton, onClick = onClick))
             .semantics {
-                this.selected = selected
                 if (sub != null) contentDescription = "$text, $sub"
             },
         contentAlignment = Alignment.Center,
@@ -153,28 +155,23 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
 }
 
 /**
- * Zoom tray: equal-size round buttons in one shared capsule (as stock cameras do), so the row reads
- * as one control and labels of different lengths ("0.6x", "10x") don't give buttons different widths.
- * The selected one is plain white, not the accent: the accent is for things that are switched on.
+ * Zoom tray: round buttons in one shared capsule (as stock cameras do), so the row reads as one
+ * control. The selected one is plain white, not the accent: the accent is for things that are
+ * switched on. Buttons widen with their label at large font sizes, so nothing is cut off.
  */
 @Composable
 fun ZoomTray(options: List<Pair<String, String?>>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val t = LocalStudio.current
-    // Large fonts: buttons and labels grow together by up to a quarter. More would push the tray off
-    // a small screen, and a label that outgrows its button is cut off.
-    val d = androidx.compose.ui.platform.LocalDensity.current
-    val grow = d.fontScale.coerceIn(1f, 1.25f)
-    androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale.coerceAtMost(1.25f))) {
-        Row(modifier.clip(RoundedCornerShape(50)).background(t.overlayScrim).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            options.forEachIndexed { i, (label, detail) ->
-                val sel = i == selectedIndex
-                Box(Modifier.size(48.dp * grow).clickable(role = Role.Button) { onSelect(i) }
-                    .semantics { selected = sel; contentDescription = listOfNotNull("Zoom $label", detail).joinToString(", ") },
-                    contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(38.dp * grow).clip(CircleShape).background(if (sel) Color.White else Color.Transparent), contentAlignment = Alignment.Center) {
-                        Text(label, color = if (sel) Color.Black else Color.White, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
-                    }
+    Row(modifier.clip(RoundedCornerShape(50)).background(t.overlayScrim).padding(horizontal = 4.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+        options.forEachIndexed { i, (label, detail) ->
+            val sel = i == selectedIndex
+            Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(50))
+                .selectable(selected = sel, role = Role.RadioButton) { onSelect(i) }
+                .semantics { contentDescription = listOfNotNull("Zoom $label", detail).joinToString(", ") },
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.sizeIn(minWidth = 38.dp, minHeight = 38.dp).clip(RoundedCornerShape(50)).background(if (sel) Color.White else Color.Transparent)
+                    .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                    Text(label, color = if (sel) Color.Black else Color.White, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

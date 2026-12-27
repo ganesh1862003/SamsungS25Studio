@@ -175,7 +175,7 @@ class ScreenQualityTest(private val v: Variant) {
         compose.waitForIdle()
         waitFor?.let { compose.waitUntil(30_000) { it() } ; compose.waitForIdle() }
         compose.onRoot().captureRoboImage(File(outDir, "${screen}__${v.name}.png").path)
-        val issues = A11yAudit.run(compose, A11yAudit.Options(mayTruncate = designedTruncation + mayTruncate))
+        val issues = A11yAudit.run(compose, A11yAudit.Options(mayTruncate = designedTruncation + mayTruncate, requireHeading = screen != "camera" && screen != "camera_tip" && screen != "camera_overlays"))
         assertTrue("$screen [${v.name}] accessibility issues:\n - " + issues.joinToString("\n - "), issues.isEmpty())
     }
 
@@ -223,7 +223,7 @@ class ScreenQualityTest(private val v: Variant) {
     }
 
     /** The camera screen's layout and controls around a still picture (the live camera is covered by the emulator suite). */
-    private fun cameraScreen(name: String, message: String?, scene: List<Color>) = render(name, mayTruncate = setOf("Bright background: Auto will merge 3 exposures to keep it, and the face bright")) {
+    private fun cameraScreen(name: String, message: String?, scene: List<Color>) = render(name) {
         CameraLayout(
             viewfinder = {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(scene)))
@@ -245,7 +245,7 @@ class ScreenQualityTest(private val v: Variant) {
             bottom = { overlaps ->
                 Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DirectorCard(Icons.Outlined.AutoAwesome, Color.White, if (message == null) "Sky · Sunny" else "Person · Backlit", message, "Smart Director", {},
-                        action = if (message == null) null else ({ Pill("HDR", true, {}) }))
+                        action = if (message == null) null else ({ Pill("HDR", true, {}, action = true) }))
                     ZoomTray(listOf("0.6x" to null, "1x" to null, "2x" to null, "3x" to null, "10x" to null), 2, {})
                 }
                 ModeStrip(CameraMode.AUTO_SCENE, emptyMap(), overlaps, {})
