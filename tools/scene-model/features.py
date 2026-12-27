@@ -5,7 +5,7 @@ import numpy as np
 from feat import feats
 from head import R
 rows = [r for f in ("manifest.csv", "manifest-2.csv") for r in csv.DictReader(open(R + f))]
-sets = {"f": [r["id"] for r in rows if not r["set"].startswith(("test-", "fresh-"))], "d": [r["id"] for r in rows if r["set"].startswith("test-")],
+sets = {"f": [r["id"] for r in rows if not r["set"].startswith(("test-", "fresh-", "round3-"))], "d": [r["id"] for r in rows if r["set"].startswith("test-")],
         "p": sorted(json.load(open("pool.json")))}
 np.save("ids_learn.npy", sets["f"]); np.save("ids_dev.npy", sets["d"]); np.save("ids_pool.npy", sets["p"])
 for name in sys.argv[1:]:
