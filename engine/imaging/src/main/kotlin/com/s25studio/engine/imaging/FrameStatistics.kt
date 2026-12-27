@@ -1,6 +1,7 @@
 package com.s25studio.engine.imaging
 
 import com.s25studio.core.model.FrameStats
+import com.s25studio.core.model.LightSpot
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -157,7 +158,56 @@ class FrameStatistics(private val gridWidth: Int = 160) {
             frameDifference = diff,
             brightSpotX = spotX, brightSpotY = spotY, brightSpotBox = spotBox, glow = glow,
             edgeGlare = worst.second, glareSide = if (worst.second > 0f) worst.first else "",
+            spots = if (median < 0.45f) spots(grid, w, h, median) else emptyList(),
         )
+    }
+
+    /**
+     * Compact lights alone in the dark. A low moon in haze is orange and no brighter than a lit wall (S25, 27 Dec:
+     * 9 stops under a high one), so looking for blown-out pixels missed it. Each brightness step above the
+     * view's median is searched for shapes with a dark ring around them; the step nearest half way between
+     * light and surround gives the size.
+     */
+    private fun spots(grid: FloatArray, w: Int, h: Int, median: Float): List<LightSpot> {
+        val long = maxOf(w, h); val maxSide = (long * 0.14f).toInt()
+        val found = ArrayList<Pair<LightSpot, Float>>()
+        val stack = IntArray(w * h)
+        for (step in SPOT_STEPS) {
+            val thr = median + step; if (thr > 0.97f) break
+            val seen = BooleanArray(w * h)
+            for (i0 in grid.indices) if (!seen[i0] && grid[i0] >= thr) {
+                var sp = 0; stack[sp++] = i0; seen[i0] = true
+                var n = 0; var x0 = w; var x1 = -1; var y0 = h; var y1 = -1; var sx = 0f; var sy = 0f; var peak = 0f; var sum = 0f
+                while (sp > 0) {
+                    val i = stack[--sp]; val x = i % w; val y = i / w; val v = grid[i]
+                    n++; sx += x; sy += y; sum += v; if (v > peak) peak = v
+                    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+                    for (oy in -1..1) for (ox in -1..1) { val nx = x + ox; val ny = y + oy
+                        if (nx in 0 until w && ny in 0 until h) { val j = ny * w + nx; if (!seen[j] && grid[j] >= thr) { seen[j] = true; stack[sp++] = j } } }
+                }
+                val bw = x1 - x0 + 1; val bh = y1 - y0 + 1; val side = maxOf(bw, bh)
+                if (n < 3 || side > maxSide || side > minOf(bw, bh) * 3 || n < bw * bh * 0.5f) continue
+                if (x0 == 0 || y0 == 0 || x1 == w - 1 || y1 == h - 1) continue
+                // The ring starts one cell out, past the blurred edge.
+                val reach = side + 1; var ring = 0; var lit = 0; var ringSum = 0f; var ringSq = 0f
+                for (y in maxOf(0, y0 - reach)..minOf(h - 1, y1 + reach)) for (x in maxOf(0, x0 - reach)..minOf(w - 1, x1 + reach)) {
+                    if (x in x0 - 1..x1 + 1 && y in y0 - 1..y1 + 1) continue
+                    ring++; ringSum += grid[y * w + x]; ringSq += grid[y * w + x] * grid[y * w + x]; if (grid[y * w + x] >= thr) lit++
+                }
+                val around = ringSum / maxOf(1, ring); val level = sum / n
+                if (lit > ring * 0.05f || level - around < 0.15f) continue
+                val spot = LightSpot((sx / n + 0.5f) / w, (sy / n + 0.5f) / h, side.toFloat() / long, level, peak, around, sqrt(maxOf(0f, ringSq / maxOf(1, ring) - around * around)))
+                val off = abs(thr - (around + peak) / 2)
+                val same = found.indexOfFirst { abs(it.first.x - spot.x) * w < side && abs(it.first.y - spot.y) * h < side }
+                if (same < 0) found += spot to off else if (off < found[same].second) found[same] = spot to off
+            }
+        }
+        return found.map { it.first }.sortedBy { it.clutter }.take(MAX_SPOTS)
+    }
+
+    private companion object {
+        val SPOT_STEPS = floatArrayOf(0.12f, 0.2f, 0.3f, 0.42f, 0.55f, 0.7f)
+        const val MAX_SPOTS = 24
     }
 
     fun reset() { previous = null }

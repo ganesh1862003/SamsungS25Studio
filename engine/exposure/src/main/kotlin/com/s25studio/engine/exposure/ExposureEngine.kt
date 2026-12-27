@@ -1,6 +1,7 @@
 package com.s25studio.engine.exposure
 
 import com.s25studio.core.model.LensInfo
+import com.s25studio.core.model.LightSpot
 import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.max
@@ -174,6 +175,41 @@ object ExposureEngine {
         val t = 2.0 * (n / 11.0) * (n / 11.0) / iso
         return iso to (snapShutterS(t) * 1e9).toLong().coerceIn(tR.lower, tR.upper)
     }
+
+    /**
+     * One frame for the moon that gathers [light] ISO-seconds. A high moon needs base ISO and a very fast shutter;
+     * a low one in haze up to 10 stops more, and then the ISO rises, because past 1/100 s the hand blurs it.
+     */
+    fun moonFrame(lens: LensInfo, light: Double): Pair<Int, Long>? {
+        val isoR = lens.isoRange ?: return null
+        val tR = lens.exposureTimeRangeNs ?: return null
+        val base = isoR.clamp(100)
+        val t = (light / base).coerceIn(tR.lower / 1e9, minOf(MOON_MAX_SHUTTER_S, tR.upper / 1e9))
+        val iso = kotlin.math.round(light / t).toInt().coerceIn(base, maxOf(base, minOf(isoR.upper, 6400)))
+        return iso to (t * 1e9).toLong()
+    }
+
+    /** One look for the moon: the light its frame gathers (ISO-seconds), and which spot in the view it is for (null: anywhere). */
+    data class MoonLook(val light: Double, val spot: LightSpot?)
+
+    /**
+     * What to try, in order, to find the moon. A spot that isn't blown out in the live view ([liveLight] ISO-seconds)
+     * says itself how much light it needs. For a blown-out one the frame for a high moon comes first, then longer
+     * ones, for haze.
+     */
+    fun moonLooks(lens: LensInfo, spots: List<LightSpot>, liveLight: Double?): List<MoonLook> {
+        val high = moonExposure(lens)?.let { it.first * it.second / 1e9 } ?: return emptyList()
+        fun ladder(s: LightSpot?) = listOf(high, high * 16, high * 256).filter { it == high || liveLight == null || it < liveLight }.map { MoonLook(it, s) }
+        if (spots.isEmpty()) return ladder(null)
+        return spots.flatMap { s ->
+            if (s.peak < 0.95f && liveLight != null) listOf(MoonLook(maxOf(high, liveLight * linear(0.65) / linear(s.peak.toDouble())), s)) else ladder(s)
+        }
+    }
+
+    private fun linear(s: Double) = if (s <= 0.04045) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+
+    /** Slowest shutter for a frame of the moon: at 10x (230 mm) with stabilisation this is about the limit by hand. */
+    private const val MOON_MAX_SHUTTER_S = 0.01
 
     private fun Double.roundToIntSafe(): Int = if (this > Int.MAX_VALUE) Int.MAX_VALUE else kotlin.math.round(this).toInt()
 

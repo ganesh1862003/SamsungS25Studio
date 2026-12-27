@@ -268,13 +268,14 @@ fun CameraScreen(
                     a == null || a.usable(cam.zoomRatio, ui.mode, ui.lensOptions.map { it.zoomRatio }, m) { ui.availability[it]?.available == true }
                 // A tip whose one-tap fix can't run here (that mode is unavailable, already at 3x) is skipped,
                 // unless it is advice without a button.
-                val tip = if (warn == null) rep.expert.firstOrNull { !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) && !(mooning && it.action == com.s25studio.engine.director.QuickFix.EXPOSE_MOON) && !(sunsetting && it.action == com.s25studio.engine.director.QuickFix.EV_DOWN) && (it.action == null || usable(it.action, it.mode)) } else null
+                // The moon in view comes before advice about the lamps around it (S25, 27 Dec: a glare tip hid that it was seen).
+                val tip = if (warn == null) rep.expert.firstOrNull { (!mooning || it.action == com.s25studio.engine.director.QuickFix.ZOOM_3X) && !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) && !(sunsetting && it.action == com.s25studio.engine.director.QuickFix.EV_DOWN) && (it.action == null || usable(it.action, it.mode)) } else null
                 val tipAction = tip?.action?.takeIf { usable(it, tip.mode) }
                 // When unsure, the title says so, instead of naming a subject it isn't sure of.
                 val unsure = rep.preset == null && rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE
                 val seen = if (unsure) "Scene unclear" else rep.subject.value.label
                 // A warning, a tip, or what Auto will do with this shot. Nothing to say: no second line.
-                val message = warn?.message ?: tip?.message ?: if (mooning) "Bright spot in a dark sky: if it is the moon, it gets its own exposure"
+                val message = warn?.message ?: tip?.message ?: if (mooning) "This may be the moon: it gets its own exposure"
                     else if (sunsetting) "Sunset: Auto will merge 3 exposures to keep the sky's colours"
                     else if (merging) "Low light: several short frames will be merged for a sharp photo"
                     else if (hdring && vm.autoSunInSky()) "Sun in the sky: Auto will merge 3 exposures to keep the clouds and the ground"

@@ -966,7 +966,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             val outcome = runCatching {
                 g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens), autoHdrClip(ui, lens),
                     lastMl?.faces.orEmpty().map { com.s25studio.engine.imaging.computational.FaceLift.Box(it.left, it.top, it.right, it.bottom) },
-                    moonFocal(ui, lens), onSunset(ui), sunInSky(ui))
+                    moonFocal(ui, lens)?.let { f -> CapturePipeline.MoonHint(f, com.s25studio.engine.director.AutoSceneGuard.moonSpots(lastObs, f)) }, onSunset(ui), sunInSky(ui))
             }
             outcome.onSuccess { o ->
                 val pending = o.pendingSave
@@ -1114,8 +1114,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val single = s.drive == DriveMode.SINGLE || s.drive == DriveMode.TIMER
         if (!(ui.mode == CameraMode.AUTO_SCENE && single) && !(ui.mode == CameraMode.NIGHT && s.drive == DriveMode.NIGHT_STACK)) return null
         if (ui.facing != LensFacing.BACK || !autoMayChoose(ui, lens) || onScreen(ui)) return null
-        if (!com.s25studio.engine.director.AutoSceneGuard.maybeMoon(lastObs, ui.report?.subject?.value, ui.report?.sceneEv100)) return null
-        return (lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio).takeIf { it > 0 }
+        val focal = (lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio).takeIf { it > 0 } ?: return null
+        return focal.takeIf { com.s25studio.engine.director.AutoSceneGuard.maybeMoon(lastObs, ui.report?.subject?.value, ui.report?.sceneEv100, focal) }
     }
 
     /** A sunset is worth the three-exposure merge even when only the sun itself is washed out. */

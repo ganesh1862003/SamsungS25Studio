@@ -157,7 +157,7 @@ object ExpertAdvisor {
 
         // Tripod setups: only offered when the phone is resting still (all of them need it on the S25).
         val dark = (ev ?: 10.0) < 5.0
-        val noMoon = st.brightSpotX < 0f
+        val noMoon = st.brightSpotX < 0f && AutoSceneGuard.moonSpots(obs, obs.activeLens?.let { it.equivalentFocalLength35mm.toDouble() * obs.zoomRatio }).isEmpty()
         if (subject == SubjectType.FIREWORKS) tips += if (still)
             ExpertTip("Phone is steady: Long Exposure adds up about 5 s of bursts, the way pros shoot fireworks.",
                 "Fireworks in view and the phone is still.", QuickFix.SWITCH_MODE, 82, CameraMode.LONG_EXPOSURE)

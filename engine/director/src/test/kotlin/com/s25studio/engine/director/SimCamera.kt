@@ -128,6 +128,28 @@ object SimScenes {
         o[0] = l * red * (1 - edge) + m * 1.04f * edge; o[1] = l * (1 - edge) + m * edge; o[2] = l * blue * (1 - edge) + m * 0.92f * edge
     }.withGlare()
 
+    /**
+     * The user's own moon (S25, 27 Dec, measured from the photos): low, orange, three quarters lit, 9 stops dimmer
+     * than a high one, in a sky glowing with the city. [street]: lit walls, lamps, a headlight and trees below it.
+     */
+    fun lowMoon(zoom: Float, street: Boolean, moonEv: Double = 4.6, w: Int = 750, h: Int = 1000): SimScene = SimScene.of(w, h) { x, y, o ->
+        val d = moonWidth(zoom) * h / w / 2; val u = (x - 0.49f) / d; val v = (y - 0.49f) * h / w / d; val rr = hypot(u, v)
+        var l = SimScene.ev(if (street) 1.4 + 1.2 * y else 0.8); var red = 0.9f; var blue = 1.1f
+        if (street) {
+            if (x < 0.38f && y > 0.4f) { l = SimScene.ev(3.2) * (if ((x * 30).toInt() % 3 == 0 && (y * 40).toInt() % 4 < 2) 0.35f else 1f); red = 1.1f; blue = 0.8f }
+            if (x > 0.75f && y > 0.35f + 0.05f * noise(x * 20f, y * 20f, 4)) { l = SimScene.ev(1.5) * (0.4f + fbm(x * 40f, y * 40f, 9)); red = 0.7f; blue = 0.4f }
+            if (y > 0.85f) { l = SimScene.ev(3.5); red = 1f; blue = 0.9f }
+            for ((lx, ly, r) in listOf(Triple(0.37f, 0.66f, 0.012f), Triple(0.5f, 0.75f, 0.006f), Triple(0.25f, 0.82f, 0.015f), Triple(0.43f, 0.89f, 0.045f), Triple(0.9f, 0.85f, 0.03f)))
+                if (hypot(x - lx, (y - ly) * h / w) < r) { l = SimScene.ev(12.0); red = 1f; blue = 0.9f }
+        }
+        val soft = 1.5f / (d * w)
+        // The shadow's edge runs across the top, as in the photo.
+        val lit = smooth(-0.5f - 2 * soft, -0.5f + 2 * soft, v - 0.12f * u * u)
+        val edge = smooth(1f + soft, 1f - soft, rr) * lit
+        val m = SimScene.ev(moonEv) * moonFace(u, v)
+        o[0] = l * red + m * 2.2f * edge; o[1] = l + m * 0.75f * edge; o[2] = l * blue + m * 0.35f * edge
+    }.withGlare()
+
     /** A sunset: the sun low over dark land, warm sky and lit cloud streaks. */
     fun sunset(sun: Boolean = true, w: Int = 1000, h: Int = 750): SimScene = SimScene.of(w, h) { x, y, o ->
         val horizon = 0.7f + 0.02f * noise(x * 9f, 2f, 5)

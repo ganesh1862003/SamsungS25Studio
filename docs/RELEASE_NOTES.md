@@ -1,3 +1,13 @@
+# Next build: a low, orange moon
+
+After the first moon photos with preview.46, where the moon was an orange patch without detail:
+
+- **A low moon in haze gets its own exposure too.** It is orange and hundreds of times dimmer than a high one, so nothing in the view was washed out and the app never looked for it. From 3x on, it now looks for a light of exactly the moon's size, alone in an even patch of sky, whatever its brightness or colour. Leaves in lamp light and street lamps are told apart by what is around them.
+- **The first test frame is set by how bright that light is.** A moon that is washed out in the view is tried at the exposure for a high moon first, then at longer ones.
+- **The moon stays orange.** Its strongest colour now sets the brightness, so its red no longer runs into the limit. Eight frames are merged when they are noisy, none slower than 1/100 s.
+- **The sky around it stays dark** when there is only sky in view, instead of a lifted, noisy grey. With a street in view, the moon goes into the normal night photo.
+- **The card says the moon was seen** before it gives tips about glare from lamps.
+
 # S25 Camera Studio 0.9.0-preview.46: a minimal redesign
 
 - **The picture is no longer covered.** On the S25 the modes and the shutter now sit under the 4:3 picture, and the dark band over its lower part is gone.
