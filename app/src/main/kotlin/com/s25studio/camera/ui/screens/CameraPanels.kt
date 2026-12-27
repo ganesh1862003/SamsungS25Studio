@@ -1,5 +1,7 @@
 package com.s25studio.camera.ui.screens
 
+import androidx.compose.foundation.selection.selectableGroup
+import com.s25studio.camera.ui.components.SheetTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -72,7 +74,7 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
     val tabs = ManualTab.entries.filter { it != ManualTab.EV || !s.isManualExposure }
     val tab = if (chosen in tabs) chosen else ManualTab.ISO
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(t.cornerLarge)).background(t.overlayScrim).padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
             tabs.forEach { m ->
                 val locked = when (m) { ManualTab.ISO -> ui.locks.iso; ManualTab.SHUTTER -> ui.locks.shutter; ManualTab.EV -> ui.locks.ev; ManualTab.WB -> ui.locks.whiteBalance; ManualTab.FOCUS -> ui.locks.focus; ManualTab.METER -> ui.locks.metering; else -> false }
                 Pill(m.title + if (locked) " •" else "", tab == m, { chosen = m }, Modifier.padding(end = 6.dp), sub = if (locked) "locked by you" else null)
@@ -80,8 +82,8 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
         }
         if (ui.locks.any) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Settings marked • are yours. Nothing else changes them.",
-                Modifier.weight(1f), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
-            Pill("Reset to auto", false, { vm.resetToAuto() }, Modifier.padding(start = 6.dp))
+                Modifier.weight(1f), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+            Pill("Reset to auto", false, { vm.resetToAuto() }, Modifier.padding(start = 6.dp), action = true)
         }
         Spacer(Modifier.height(2.dp))
         if (lens == null) { Text("Camera not ready", color = Color.White); return@Column }
@@ -101,7 +103,7 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
                     onAuto = { vm.updateSettings({ it.copy(iso = false, shutter = false) }) { it.copy(iso = null, shutterNs = null) } }) { i ->
                     vm.updateSettings({ it.copy(iso = true, shutter = true) }) { it.copy(shutterNs = stops[i], iso = it.iso ?: cam.readout.iso ?: 100) }
                 }
-                lens.maxExposureNs?.let { Text("Longest sensor exposure on this lens: ${ShutterFormat.format(it)}. Longer looks use frame stacking.", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall) }
+                lens.maxExposureNs?.let { Text("Longest sensor exposure on this lens: ${ShutterFormat.format(it)}. Longer looks use frame stacking.", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall) }
             }
             ManualTab.EV -> {
                 val evs = ExposureEngine.evStopsFor(lens)
@@ -112,11 +114,11 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
                 }
             }
             ManualTab.WB -> {
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
                     Pill("Auto", s.whiteBalance == WhiteBalance.Auto, { vm.setWhiteBalanceKelvin(null) }, Modifier.padding(end = 6.dp))
                     // Keep what Auto is using now, so the colour stays the same while the scene changes.
                     if (s.whiteBalance == WhiteBalance.Auto && cam.readout.awbCct != null)
-                        Pill("Lock ${cam.readout.awbCct}K", false, { vm.lockAutoWhiteBalance() }, Modifier.padding(end = 6.dp), sub = "Lock the white balance Auto is using now")
+                        Pill("Lock ${cam.readout.awbCct}K", false, { vm.lockAutoWhiteBalance() }, Modifier.padding(end = 6.dp), sub = "Lock the white balance Auto is using now", action = true)
                     listOf("Tungsten" to 3200, "Fluor." to 4200, "Daylight" to 5500, "Cloudy" to 6500, "Shade" to 7500).forEach { (n, k) ->
                         Pill(n, (s.whiteBalance as? WhiteBalance.Kelvin)?.kelvin == k, { vm.setWhiteBalanceKelvin(k) }, Modifier.padding(end = 6.dp), sub = "${k}K")
                     }
@@ -124,14 +126,14 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
                 val k = (s.whiteBalance as? WhiteBalance.Kelvin)?.kelvin ?: cam.readout.awbCct ?: 5500
                 Text("${k}K" + if (!lens.supportsManualPostProcessing) " (nearest camera preset; precise Kelvin needs MANUAL_POST_PROCESSING)" else "", color = Color.White, style = MaterialTheme.typography.labelMedium)
                 Slider(value = k.toFloat(), onValueChange = { vm.setWhiteBalanceKelvin(((it / 100).roundToInt() * 100)) }, valueRange = 2300f..10000f,
-                    modifier = Modifier.semantics { contentDescription = "White balance $k Kelvin" })
+                    modifier = Modifier.semantics { contentDescription = "White balance"; stateDescription = "$k Kelvin" })
             }
             ManualTab.FOCUS -> {
                 // The range of the lens taking the picture now: fixed focus on the ultra-wide, about
                 // 40 cm and beyond on the 3x telephoto, 10 cm on the main lens.
                 val fr = vm.focusRange(cam)
                 val manualOk = fr?.manual == true
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
                     Pill("AF-C", s.focus == FocusStrategy.Continuous, { vm.updateSettings({ it.copy(focus = true) }) { it.copy(focus = FocusStrategy.Continuous) } }, Modifier.padding(end = 6.dp))
                     Pill("AF-S", s.focus == FocusStrategy.Single, { vm.updateSettings({ it.copy(focus = true) }) { it.copy(focus = FocusStrategy.Single) } }, Modifier.padding(end = 6.dp))
                     Pill("Track", s.focus == FocusStrategy.SubjectTracking, { vm.updateSettings({ it.copy(focus = true) }) { it.copy(focus = FocusStrategy.SubjectTracking) } }, Modifier.padding(end = 6.dp))
@@ -147,25 +149,25 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
                     Text("Manual focus: $dist · ${fr.lens.role.label} lens focuses from %.0f cm".format(100f / maxD) + if (!fr.calibrated) " (uncalibrated scale)" else "",
                         color = Color.White, style = MaterialTheme.typography.labelMedium)
                     Slider(value = d, onValueChange = { v -> vm.updateSettings({ it.copy(focus = true) }) { it.copy(focus = FocusStrategy.Manual(v)) } },
-                        valueRange = 0f..maxD, modifier = Modifier.semantics { contentDescription = "Manual focus distance $dist" })
+                        valueRange = 0f..maxD, modifier = Modifier.semantics { contentDescription = "Manual focus distance"; stateDescription = if (dist == "∞") "Infinity" else dist })
                 } else Unsupported(fr?.reason ?: "Manual focus distance is not available on this lens.")
             }
-            ManualTab.METER -> vm.availability(cam)[com.s25studio.core.model.Control.METERING]?.let { Unsupported(it) } ?: Row {
+            ManualTab.METER -> vm.availability(cam)[com.s25studio.core.model.Control.METERING]?.let { Unsupported(it) } ?: Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
                 MeteringMode.entries.forEach { m -> Pill(m.label, s.metering == m, { vm.updateSettings({ it.copy(metering = true) }) { it.copy(metering = m) } }, Modifier.padding(end = 6.dp)) }
             }
             ManualTab.DRIVE -> Column {
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
                     listOf(DriveMode.SINGLE to "Single", DriveMode.BURST to "Burst", DriveMode.BRACKET to "Bracket", DriveMode.INTERVAL to "Interval",
                         DriveMode.HDR_STACK to "HDR", DriveMode.NIGHT_STACK to "Night stack", DriveMode.LONG_EXPOSURE_STACK to "Long exp.").forEach { (d, n) ->
                         Pill(n, s.drive == d, { vm.setDrive(d) }, Modifier.padding(end = 6.dp))
                     }
                 }
-                Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState())) {
+                Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()).selectableGroup()) {
                     listOf(0, 2, 3, 5, 10).forEach { sec -> Pill(if (sec == 0) "No timer" else "${sec}s", s.timerSeconds == sec, { vm.updateSettings { it.copy(timerSeconds = sec) } }, Modifier.padding(end = 6.dp)) }
                 }
                 when (s.drive) {
                     DriveMode.BURST -> StopSlider("Frames", (2..30).map { it.toString() }, s.burstCount - 2, false, null) { i -> vm.updateSettings { it.copy(burstCount = i + 2) } }
-                    DriveMode.BRACKET -> Row(Modifier.padding(top = 6.dp)) {
+                    DriveMode.BRACKET -> Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()).selectableGroup()) {
                         listOf(listOf(-1f, 0f, 1f), listOf(-2f, 0f, 2f), listOf(-2f, -1f, 0f, 1f, 2f)).forEach { b ->
                             Pill(b.joinToString("/") { "%+.0f".format(it) }, s.bracketEvs == b, { vm.updateSettings { it.copy(bracketEvs = b) } }, Modifier.padding(end = 6.dp))
                         }
@@ -182,7 +184,7 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
 }
 
 @Composable
-private fun Unsupported(msg: String) = Text(msg, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
+private fun Unsupported(msg: String) = Text(msg, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
 
 @Composable
 private fun StopSlider(label: String, labels: List<String>, index: Int, auto: Boolean, onAuto: (() -> Unit)?, onIndex: (Int) -> Unit) {
@@ -220,7 +222,7 @@ fun DirectorSheet(report: DirectorReport?, presetNotes: List<String>, onApply: (
     @Composable fun note(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = quiet)
     Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
         if (report == null) { Text("Point the camera at a scene to start.", style = MaterialTheme.typography.bodyMedium); return@Column }
-        Text(report.subject.value.label, style = MaterialTheme.typography.titleLarge)
+        SheetTitle(report.subject.value.label)
         note("${report.lighting.value.label} · ${report.environment.value.label}")
         Button(onClick = onApply, enabled = report.proposed != null, modifier = Modifier.padding(top = 16.dp).fillMaxWidth().heightIn(min = 52.dp)) { Text("Apply suggestions") }
 
@@ -272,7 +274,7 @@ fun PermissionScreen(denied: Boolean, onRequest: () -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Icon(Icons.Outlined.PhotoCamera, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("S25 Camera Studio", style = MaterialTheme.typography.titleLarge)
+            SheetTitle("S25 Camera Studio")
             Text("Camera access is needed to take photos. Everything runs on this phone; nothing is uploaded.",
                 style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             if (denied) Text("Permission was denied. You can grant it in system Settings > Apps > S25 Camera Studio > Permissions.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)

@@ -212,6 +212,7 @@ jobs:
             app/build/outputs/androidTest-results/
             monkey.txt
             startup.txt
+            emulator-shots/
 
   # On Claude's pull request branches only: commit a curated set of the screenshots back to the
   # branch (docs/ui-screenshots) so they can be reviewed in the PR without downloading artifacts.

@@ -1,5 +1,8 @@
 package com.s25studio.camera.ui.screens
 
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import com.s25studio.camera.ui.components.ScreenTitle
 import com.s25studio.camera.ui.components.GroupCard
 import com.s25studio.camera.ui.components.RowText
 import com.s25studio.camera.ui.components.SecondaryButton
@@ -89,7 +92,12 @@ fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (Lo
         uri?.let { vm.exportCube(it, selected, intensity) }
     }
 
-    Scaffold(topBar = { TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Looks") }) }) { pad ->
+    // Shown over the page: at the end of this long list it was easy to miss.
+    val snack = remember { SnackbarHostState() }
+    val msg by vm.message.collectAsState()
+    LaunchedEffect(msg) { msg?.let { snack.showSnackbar(it); vm.consumeMessage() } }
+
+    Scaffold(topBar = { TopAppBar(expandedHeight = scaledAppBarHeight(), title = { ScreenTitle("Looks") }) }, snackbarHost = { SnackbarHost(snack) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
@@ -136,9 +144,9 @@ private fun Hint(text: String) = Text(text, Modifier.padding(horizontal = 16.dp,
 private fun MyLooksSection(vm: SettingsViewModel, onExport: () -> Unit) {
     val saved by vm.savedLooks.collectAsState()
     val luts by vm.luts.collectAsState()
-    val msg by vm.message.collectAsState()
     val clipboard = LocalClipboardManager.current
     var code by remember { mutableStateOf("") }
+    var deletingLut by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var deleting by remember { mutableStateOf<SavedLook?>(null) }
     val lutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { vm.importLut(it, it.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "LUT") }
@@ -163,7 +171,7 @@ private fun MyLooksSection(vm: SettingsViewModel, onExport: () -> Unit) {
         luts.forEach { l ->
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${l.name} (${l.size}³)", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                IconButton(onClick = { vm.deleteLut(l) }) { Icon(Icons.Outlined.Delete, "Delete LUT ${l.name}") }
+                IconButton(onClick = { deletingLut = l.name to { vm.deleteLut(l) } }) { Icon(Icons.Outlined.Delete, "Delete LUT ${l.name}") }
             }
         }
         androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,7 +179,13 @@ private fun MyLooksSection(vm: SettingsViewModel, onExport: () -> Unit) {
             SecondaryButton(onClick = onExport) { Text("Export as .cube LUT") }
         }
     }
-    msg?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+
+    deletingLut?.let { (name, delete) ->
+        AlertDialog(onDismissRequest = { deletingLut = null }, title = { Text("Delete “$name”?") },
+            text = { Text("To use this LUT again you would have to import its file again.") },
+            confirmButton = { TextButton(onClick = { delete(); deletingLut = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deletingLut = null }) { Text("Cancel") } })
+    }
 
     deleting?.let { l ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete “${l.name}”?") },

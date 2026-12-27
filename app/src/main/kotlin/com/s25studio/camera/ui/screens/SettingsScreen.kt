@@ -1,5 +1,6 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.components.ScreenTitle
 import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.content.Intent
 import androidx.compose.foundation.clickable
@@ -62,7 +63,7 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
     }
 
     Scaffold(topBar = {
-        TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Settings") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
+        TopAppBar(expandedHeight = scaledAppBarHeight(), title = { ScreenTitle("Settings") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 32.dp)) {
             GroupCard("Taking photos") {

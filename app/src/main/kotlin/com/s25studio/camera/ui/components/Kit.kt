@@ -1,5 +1,11 @@
 package com.s25studio.camera.ui.components
 
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,18 +39,49 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/** The app's only chip: a borderless capsule that inverts when selected, so the choice is clear without colour. */
+/** Screen and sheet titles, marked as headings so TalkBack users can jump between them. */
+@Composable
+fun ScreenTitle(text: String) = Text(text, Modifier.semantics { heading() })
+
+@Composable
+fun SheetTitle(text: String, modifier: Modifier = Modifier) = Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+
+/** Small heading over a row of chips or sliders. */
+@Composable
+fun SubHeading(text: String, modifier: Modifier = Modifier) = Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge)
+
+/** TalkBack reads the text aloud when it appears or changes, for messages that come and go by themselves. */
+fun Modifier.announced(): Modifier = semantics { liveRegion = LiveRegionMode.Polite }
+
+/** How long a passing message stays: [millis], or longer if the user asked Android for more time to read (Settings > Accessibility). */
+@Composable
+fun readingTime(millis: Long): Long =
+    LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(millis, containsIcons = false, containsText = true, containsControls = false) ?: millis
+
+/**
+ * The app's only chip: a borderless capsule that inverts when selected, so the choice is clear
+ * without colour. By default one of a group (TalkBack: "radio button"); pass [Role.Checkbox] for one
+ * that switches on and off by itself. For a chip that only does something, use [ActionChip].
+ */
 @Composable
 fun StudioChip(
     selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier,
-    enabled: Boolean = true, leadingIcon: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true, role: Role = Role.RadioButton, leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
-    FilterChip(selected = selected, onClick = onClick, label = label, modifier = modifier, enabled = enabled, leadingIcon = leadingIcon,
+    FilterChip(selected = selected, onClick = onClick, label = label, modifier = modifier.semantics { this.role = role }, enabled = enabled, leadingIcon = leadingIcon,
         shape = RoundedCornerShape(50), border = null,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = c.surfaceContainerHighest, labelColor = c.onSurface, iconColor = c.onSurface,
             selectedContainerColor = c.onSurface, selectedLabelColor = c.surface, selectedLeadingIconColor = c.surface))
+}
+
+/** Looks like [StudioChip], but is a plain button: it applies something and has no selected state to announce. */
+@Composable
+fun ActionChip(onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    AssistChip(onClick = onClick, label = label, modifier = modifier, shape = RoundedCornerShape(50), border = null,
+        colors = AssistChipDefaults.assistChipColors(containerColor = c.surfaceContainerHighest, labelColor = c.onSurface))
 }
 
 /** Second-choice action next to a filled button: tonal, no outline. */
@@ -87,7 +124,7 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         action()
     }

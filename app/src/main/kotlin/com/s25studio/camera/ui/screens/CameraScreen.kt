@@ -1,5 +1,13 @@
 package com.s25studio.camera.ui.screens
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.foundation.layout.heightIn
+import com.s25studio.camera.ui.components.SheetTitle
+import com.s25studio.camera.ui.components.announced
+import com.s25studio.camera.ui.components.readingTime
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -139,7 +147,8 @@ fun CameraScreen(
     // Viewfinder stays portrait (no sideways preview); icons turn with the phone and photos are saved upright.
     val iconAngle = portraitLockedIconRotation { vm.setDeviceRotation(it) }
     LaunchedEffect(focusPoint) { if (focusPoint != null) { delay(2500); focusPoint = null } }
-    LaunchedEffect(ui.message) { if (ui.message != null) { delay(3500); vm.consumeMessage() } }
+    val messageTime = readingTime(3500)
+    LaunchedEffect(ui.message) { if (ui.message != null) { delay(messageTime); vm.consumeMessage() } }
     LaunchedEffect(ui.selfTest.pending, cam.bound) { if (ui.selfTest.pending && cam.bound && !ui.selfTest.running && ui.selfTest.results.isEmpty()) { delay(1000); vm.runSelfTest() } }
 
     if (proLayout) LaunchedEffect(Unit) { if (ui.mode != CameraMode.PRO_MANUAL && ui.availability[CameraMode.PRO_MANUAL]?.available == true) vm.setMode(CameraMode.PRO_MANUAL) }
@@ -151,7 +160,11 @@ fun CameraScreen(
                     onTap = { x, y -> focusPoint = x to y; vm.tapFocus(x, y); if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                     onZoom = { z -> vm.setZoom((camNow.zoomRatio * z).coerceIn(camNow.minZoom, camNow.maxZoom)) },
                 )
-                .semantics { contentDescription = "Camera viewfinder. Tap to focus, pinch to zoom." }) {
+                .semantics {
+                    contentDescription = "Camera viewfinder. Tap to focus, pinch to zoom."
+                    // With TalkBack or a switch a tap has no position, so it focuses on the middle. Zoom has its own buttons.
+                    onClick("Focus on the middle") { focusPoint = 0.5f to 0.5f; vm.tapFocus(0.5f, 0.5f); true }
+                }) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
                 ui.overlay?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 GridOverlay(settings.grid)
@@ -182,7 +195,7 @@ fun CameraScreen(
                         Icon(if (on) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff, if (flashWhyNot != null) "Flash unavailable" else if (on) "Flash on" else "Flash off",
                             tint = if (flashWhyNot != null) Color.White.copy(alpha = 0.4f) else if (on) t.accent else Color.White, modifier = Modifier.rotate(iconAngle))
                     }
-                    IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(iconTarget)) {
+                    IconButton(onClick = { showManual = !showManual }, modifier = Modifier.size(iconTarget).semantics { stateDescription = if (showManual) "Open" else "Closed" }) {
                         Icon(Icons.Outlined.Tune, "Manual controls", tint = if (showManual) t.accent else Color.White, modifier = Modifier.rotate(iconAngle))
                     }
                 },
@@ -211,7 +224,7 @@ fun CameraScreen(
                 if (ui.settingWarnings.isNotEmpty()) {
                     Column(Modifier.clip(RoundedCornerShape(t.cornerSmall))
                         .background(Color(0xCC5A1010)).padding(horizontal = 12.dp, vertical = 6.dp)
-                        .semantics { contentDescription = "Camera did not apply: ${ui.settingWarnings.joinToString()}" }) {
+                        .semantics { contentDescription = "Camera did not apply: ${ui.settingWarnings.joinToString()}"; liveRegion = LiveRegionMode.Polite }) {
                         ui.settingWarnings.take(3).forEach { Text("\u26A0 $it", color = Color.White, style = MaterialTheme.typography.labelMedium) }
                     }
                 }
@@ -228,7 +241,7 @@ fun CameraScreen(
                 }
                 // On a scrim like every other label on the picture: accent text alone vanished over bright scenes.
                 Column(Modifier.clip(RoundedCornerShape(t.cornerSmall)).background(t.overlayScrim).padding(horizontal = 14.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(txt, color = Color.White, style = if (p is CaptureProgress.Countdown) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge)
+                    Text(txt, Modifier.announced(), color = Color.White, style = if (p is CaptureProgress.Countdown) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge)
                     // Long exposures and stacks: the viewfinder stays live, and this bar shows how far along the shot is.
                     if (p is CaptureProgress.Frames && p.total > 1) androidx.compose.material3.LinearProgressIndicator(
                         progress = { ((p.done + 1).toFloat() / p.total).coerceIn(0f, 1f) },
@@ -295,7 +308,7 @@ fun CameraScreen(
                                 com.s25studio.engine.director.QuickFix.SPORTS_MODE -> vm.setMode(CameraMode.SPORTS, owner, previewView.surfaceProvider)
                             }
                             if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }, sub = warn?.fix ?: tip?.why ?: fix.label)
+                        }, sub = warn?.fix ?: tip?.why ?: fix.label, action = true)
                     }))
             }
             if (showManual) ManualPanel(vm, ui, cam)
@@ -363,7 +376,7 @@ private val SIDE_FILL = Color.White.copy(alpha = 0.14f)
 /** A short message on the picture. */
 @Composable
 private fun CameraNote(text: String) = Text(text, Modifier.clip(RoundedCornerShape(LocalStudio.current.cornerSmall))
-    .background(LocalStudio.current.overlayScrim).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.bodySmall)
+    .background(LocalStudio.current.overlayScrim).padding(horizontal = 12.dp, vertical = 6.dp).announced(), color = Color.White, style = MaterialTheme.typography.bodySmall)
 
 /** What the style button reads: the look, and the format only when it isn't an ordinary JPEG. */
 internal fun styleLabel(look: LookId, intensity: Float, format: ImageFormat): String = listOfNotNull(
@@ -381,13 +394,13 @@ fun LookPickerSheet(
 ) {
     var strength by remember(intensity) { mutableStateOf(intensity) }
     @Composable fun <T> row(title: String, options: List<T>, selected: T?, name: (T) -> String, pick: (T) -> Unit) {
-        Text(title, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { o -> StudioChip(o == selected, { pick(o) }, label = { Text(name(o)) }) }
         }
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        Text("Photo style", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
+        SheetTitle("Photo style", Modifier.padding(horizontal = 20.dp))
         row("Look", listOf(LookId.NONE) + LookId.signature, current, { if (it == LookId.NONE) "None" else it.title }) { onPick(it, strength) }
         row("Film", LookId.filmLooks, current, { it.title }) { onPick(it, strength) }
         if (current != LookId.NONE) Box(Modifier.padding(horizontal = 20.dp).padding(top = 12.dp)) {
@@ -422,7 +435,7 @@ fun SelfTestDialog(vm: CameraViewModel, state: com.s25studio.camera.ui.SelfTestS
         title = { Text(if (state.running) "Testing camera settings\u2026" else "Settings self-test") },
         text = {
             if (state.running) Text("${state.step ?: ""}\nKeep the phone still and pointed at a normal scene.")
-            else androidx.compose.foundation.lazy.LazyColumn(Modifier.height(380.dp)) {
+            else androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 380.dp)) {
                 item { Text(state.report?.lineSequence()?.firstOrNull() ?: "", style = MaterialTheme.typography.titleMedium) }
                 items(state.results.size) { i ->
                     val c = state.results[i]

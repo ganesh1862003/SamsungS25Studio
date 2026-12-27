@@ -1,8 +1,15 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.components.ScreenTitle
+import com.s25studio.camera.ui.components.SheetTitle
+import com.s25studio.camera.ui.components.SubHeading
+import com.s25studio.camera.ui.components.ActionChip
+import com.s25studio.camera.ui.components.announced
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import com.s25studio.camera.ui.components.EmptyState
 import com.s25studio.camera.ui.components.SecondaryButton
-import com.s25studio.camera.ui.components.StudioChip
 import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -108,11 +115,11 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
         topBar = {
             if (selecting) TopAppBar(expandedHeight = scaledAppBarHeight(),
                 navigationIcon = { IconButton(onClick = { vm.clearSelection() }) { Icon(Icons.Filled.Close, "Cancel selection") } },
-                title = { Text("${selection.size} selected") },
+                title = { ScreenTitle("${selection.size} selected") },
                 actions = {
                     IconButton(onClick = { vm.selectAll((if (favOnly) photos.filter { it.favourite } else photos).map { it.id }) }) { Icon(Icons.Filled.SelectAll, "Select all") }
                 })
-            else TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Library") }, actions = {
+            else TopAppBar(expandedHeight = scaledAppBarHeight(), title = { ScreenTitle("Library") }, actions = {
                 // Standard app-bar toggle: compact at any font size, announced as "Favourites only, on/off".
                 IconToggleButton(checked = favOnly, onCheckedChange = { favOnly = it }) {
                     Icon(if (favOnly) Icons.Filled.Star else Icons.Outlined.StarBorder, "Favourites only")
@@ -142,18 +149,19 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
         val list = if (favOnly) photos.filter { it.favourite } else photos
+        Column(Modifier.fillMaxSize().padding(pad)) {
         progress?.let { (done, total) ->
-            Column(Modifier.padding(pad).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text("Working on $done of $total…", style = MaterialTheme.typography.labelMedium)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Working on $done of $total…", Modifier.announced(), style = MaterialTheme.typography.labelMedium)
                 LinearProgressIndicator(progress = { done / total.toFloat() }, modifier = Modifier.fillMaxWidth())
             }
         }
         if (list.isEmpty()) {
-            if (favOnly && photos.isNotEmpty()) EmptyState(Icons.Outlined.StarBorder, "No favourites yet", "Hold a photo, then tap Favourite.", Modifier.padding(pad))
-            else EmptyState(Icons.Outlined.PhotoLibrary, "No photos yet", "Photos you take appear here. You can also bring one in from your gallery.", Modifier.padding(pad)) {
+            if (favOnly && photos.isNotEmpty()) EmptyState(Icons.Outlined.StarBorder, "No favourites yet", "Hold a photo, then tap Favourite.")
+            else EmptyState(Icons.Outlined.PhotoLibrary, "No photos yet", "Photos you take appear here. You can also bring one in from your gallery.") {
                 SecondaryButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Import a photo") }
             }
-        } else LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize().padding(pad),
+        } else LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(1.dp)) {
             items(list, key = { it.id }) { p ->
                 var bmp by remember(p.id) { mutableStateOf<Bitmap?>(null) }
@@ -172,12 +180,14 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
                         if (selecting) { selected = isSel; stateDescription = if (isSel) "Selected" else "Not selected" }
                     }) {
                     bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    if (p.favourite) Icon(Icons.Filled.Star, null, Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp), tint = Color(0xFFFFC94D))
-                    if (isSel) Icon(Icons.Filled.CheckCircle, null, Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                    // On a dark disc: a yellow star alone disappears on a bright photo.
+                    if (p.favourite) Icon(Icons.Filled.Star, null, Modifier.align(Alignment.TopEnd).padding(4.dp).clip(CircleShape).background(Color(0x99000000)).padding(3.dp).size(16.dp), tint = Color(0xFFFFC94D))
+                    if (isSel) Icon(Icons.Filled.CheckCircle, null, Modifier.align(Alignment.TopStart).padding(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).size(24.dp), tint = MaterialTheme.colorScheme.primary)
                     if (p.rawUri != null) Text("RAW", Modifier.align(Alignment.BottomEnd).clearAndSetSemantics {}.background(Color(0x99000000)).padding(horizontal = 4.dp),
                         color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
             }
+        }
         }
     }
 
@@ -185,7 +195,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
         AlertDialog(onDismissRequest = { actionFor = null },
             title = { Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(p.createdAt))) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                     Text("${p.width}×${p.height} · ${p.mode.lowercase().replace('_', ' ')} · look ${p.look}", style = MaterialTheme.typography.bodySmall)
                     if (p.summary.isNotBlank()) Text(p.summary, style = MaterialTheme.typography.bodySmall)
                     Text(if (p.originalPath != null) "Original kept in app storage." else "Original is the gallery file.", style = MaterialTheme.typography.bodySmall)
@@ -222,24 +232,24 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
         var strength by remember { mutableFloatStateOf(1f) }
         ModalBottomSheet(onDismissRequest = { lookSheet = false }) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Apply a look to ${selection.size} photo${if (selection.size == 1) "" else "s"}", style = MaterialTheme.typography.titleMedium)
+                SheetTitle("Apply a look to ${selection.size} photo${if (selection.size == 1) "" else "s"}")
                 Text("Only the look changes. Crops, spot fixes and other edits are kept.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Signature", style = MaterialTheme.typography.labelLarge)
+                SubHeading("Signature")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (listOf(LookId.NONE) + LookId.signature).forEach { id ->
-                        StudioChip(false, { vm.batchLook(id, strength); lookSheet = false }, { Text(if (id == LookId.NONE) "No look" else id.title) })
+                        ActionChip({ vm.batchLook(id, strength); lookSheet = false }, { Text(if (id == LookId.NONE) "No look" else id.title) })
                     }
                 }
-                Text("Film", style = MaterialTheme.typography.labelLarge)
+                SubHeading("Film")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LookId.filmLooks.forEach { id -> StudioChip(false, { vm.batchLook(id, strength); lookSheet = false }, { Text(id.title) }) }
+                    LookId.filmLooks.forEach { id -> ActionChip({ vm.batchLook(id, strength); lookSheet = false }, { Text(id.title) }) }
                 }
                 LabeledSlider("Strength", strength, 0f..1.5f, { "${(it * 100).toInt()}%" }) { strength = it }
                 if (saved.isNotEmpty()) {
-                    Text("My looks", style = MaterialTheme.typography.labelLarge)
+                    SubHeading("My looks")
                     Text("Applies the saved look's colour and light, keeping each photo's crop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        saved.forEach { l -> StudioChip(false, { vm.batchSavedLook(l); lookSheet = false }, { Text(l.name) }) }
+                        saved.forEach { l -> ActionChip({ vm.batchSavedLook(l); lookSheet = false }, { Text(l.name) }) }
                     }
                 }
             }

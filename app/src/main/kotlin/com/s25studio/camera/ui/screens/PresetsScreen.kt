@@ -1,5 +1,11 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.components.ScreenTitle
+import com.s25studio.camera.ui.components.announced
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import com.s25studio.camera.ui.components.SecondaryButton
 import com.s25studio.camera.ui.components.StudioChip
 import com.s25studio.camera.ui.theme.scaledAppBarHeight
@@ -116,7 +122,7 @@ fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
             // Import/export/restore are occasional actions with icons that are hard to tell apart, so
             // they live in a labelled overflow menu (Material 3: keep top bar actions few and clear).
             var barMenu by remember { mutableStateOf(false) }
-            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Presets") }, actions = {
+            TopAppBar(expandedHeight = scaledAppBarHeight(), title = { ScreenTitle("Presets") }, actions = {
                 Box {
                     IconButton(onClick = { barMenu = true }) { Icon(Icons.Filled.MoreVert, "Import, export and restore") }
                     DropdownMenu(barMenu, { barMenu = false }) {
@@ -135,21 +141,26 @@ fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            TextField(ui.query, vm::setQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            // The hint disappears while typing, so the field also carries its name for TalkBack.
+            TextField(ui.query, vm::setQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = "Search presets or tags" }, singleLine = true,
+                trailingIcon = if (ui.query.isEmpty()) null else ({ IconButton(onClick = { vm.setQuery("") }) { Icon(Icons.Outlined.Close, "Clear search") } }),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
                 placeholder = { Text("Search presets or tags") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StudioChip(ui.favouritesOnly, { vm.setFavouritesOnly(!ui.favouritesOnly) }, label = { Text("Favourites") },
+                StudioChip(ui.favouritesOnly, { vm.setFavouritesOnly(!ui.favouritesOnly) }, label = { Text("Favourites") }, role = Role.Checkbox,
                     leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, Modifier.size(18.dp)) })
                 StudioChip(ui.category == null, { vm.setCategory(null) }, label = { Text("All") })
                 PresetCategory.entries.forEach { c -> StudioChip(ui.category == c, { vm.setCategory(c) }, label = { Text(c.title) }) }
             }
             compareFirst?.let { a ->
                 Text("Comparing with “${a.name}”: pick a second preset (tap Compare on it), or tap here to cancel.",
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).clickable { compareFirst = null }.padding(12.dp),
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).clickable(role = Role.Button) { compareFirst = null }.padding(12.dp),
                     style = MaterialTheme.typography.bodySmall)
             }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
@@ -168,7 +179,7 @@ fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
                         onExport = { exportSet = listOf(p); exportLauncher.launch("${p.name}.s25preset.json") },
                     )
                 }
-                if (ui.visible.isEmpty()) item { Text("No presets match.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (ui.visible.isEmpty()) item { Text("No presets match.", Modifier.padding(24.dp).announced(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }
@@ -177,7 +188,7 @@ fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
         AlertDialog(onDismissRequest = vm::closeCompare, confirmButton = { TextButton(onClick = vm::closeCompare) { Text("Close") } },
             title = { Text("${a.name}  vs  ${b.name}") },
             text = {
-                LazyColumn(Modifier.height(420.dp)) {
+                LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     if (ui.diffs.isEmpty()) item { Text("These presets are identical.") }
                     items(ui.diffs) { d ->
                         Column(Modifier.padding(vertical = 6.dp)) {
@@ -191,16 +202,16 @@ fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
     }
 
     when (val d = dialog) {
-        is PresetDialog.Rename -> TextInputDialog("Rename preset", d.p.name, onDismiss = { dialog = null }) { vm.rename(d.p, it); dialog = null }
+        is PresetDialog.Rename -> TextInputDialog("Rename preset", d.p.name, "Name", onDismiss = { dialog = null }) { vm.rename(d.p, it); dialog = null }
         is PresetDialog.Delete -> AlertDialog(onDismissRequest = { dialog = null },
             title = { Text("Delete “${d.p.name}”?") }, text = { Text("This removes your preset. Built-in presets cannot be deleted.") },
-            confirmButton = { TextButton(onClick = { vm.delete(d.p); dialog = null }) { Text("Delete") } },
+            confirmButton = { TextButton(onClick = { vm.delete(d.p); dialog = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
         PresetDialog.Restore -> AlertDialog(onDismissRequest = { dialog = null },
             title = { Text("Restore defaults?") }, text = { Text("Removes all of your own presets and favourites. Export them first if you want to keep them.") },
-            confirmButton = { TextButton(onClick = { vm.restoreDefaults(); dialog = null }) { Text("Restore") } },
+            confirmButton = { TextButton(onClick = { vm.restoreDefaults(); dialog = null }) { Text("Restore", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
-        PresetDialog.ImportCode -> TextInputDialog("Paste preset code (S25P1:…)", "", onDismiss = { dialog = null }) { vm.importCode(it); dialog = null }
+        PresetDialog.ImportCode -> TextInputDialog("Import preset code", "", "Code, starts with S25P1:", onDismiss = { dialog = null }) { vm.importCode(it); dialog = null }
         is PresetDialog.Variant -> VariantDialog(d.p, onDismiss = { dialog = null }) { name, i, li, ev -> vm.variant(d.p, name, i, li, ev); dialog = null }
         is PresetDialog.Qr -> QrDialog(d.p, vm, onDismiss = { dialog = null })
         is PresetDialog.Details -> PresetDetailsDialog(d.p, onDismiss = { dialog = null })
@@ -236,7 +247,7 @@ private fun PresetCard(
                 }
             }
     }
-    Box(Modifier.fillMaxWidth().clickable(onClickLabel = "Details", onClick = onDetails)) {
+    Box(Modifier.fillMaxWidth().clickable(onClickLabel = "Details", role = Role.Button, onClick = onDetails)) {
         val info: @Composable (Modifier) -> Unit = { m ->
             Column(m) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,10 +273,10 @@ private fun PresetCard(
 }
 
 @Composable
-fun TextInputDialog(title: String, initial: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+fun TextInputDialog(title: String, initial: String, label: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
-        text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth()) },
+        text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(label) }) },
         confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onOk(text.trim()) }) { Text("OK") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
@@ -278,7 +289,7 @@ private fun VariantDialog(p: Preset, onDismiss: () -> Unit, onOk: (String, Float
     var ev by remember { mutableFloatStateOf(p.capture.evBias) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Create variant") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") })
                 LabeledSlider("Preset intensity", intensity, 0f..1.5f, { "${(it * 100).toInt()}%" }) { intensity = it }
                 LabeledSlider("Look intensity", look, 0f..1.5f, { "${(it * 100).toInt()}%" }) { look = it }
@@ -297,7 +308,7 @@ private fun QrDialog(p: Preset, vm: PresetsViewModel, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = { Text(p.name) },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 bmp?.let { Image(it.asImageBitmap(), "QR code for ${p.name}", Modifier.size(260.dp).background(Color.White)) }
                     ?: Text("This preset is too large for a QR code. Use Share file instead.")
                 Spacer(Modifier.height(8.dp))
@@ -313,7 +324,7 @@ private fun PresetDetailsDialog(p: Preset, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         title = { Text(p.name) },
         text = {
-            LazyColumn(Modifier.height(420.dp)) {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 item {
                     Text(p.description, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))

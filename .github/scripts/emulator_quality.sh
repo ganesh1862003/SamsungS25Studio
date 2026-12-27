@@ -6,6 +6,8 @@ PKG=com.s25studio.camera.debug
 
 ./gradlew --no-daemon :app:connectedDebugAndroidTest || echo "INSTRUMENTED_FAILED=1" >> "$GITHUB_ENV"
 adb shell settings put system font_scale 1.0
+# Real screenshots taken by UiStandardsTest (system bars, sheets, keyboard).
+adb pull /sdcard/Download/s25shots emulator-shots || true
 
 ./gradlew --no-daemon :app:installDebug
 adb shell pm grant "$PKG" android.permission.CAMERA

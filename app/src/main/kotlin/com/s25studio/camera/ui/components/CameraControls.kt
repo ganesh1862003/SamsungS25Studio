@@ -1,5 +1,6 @@
 package com.s25studio.camera.ui.components
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -145,21 +146,28 @@ private fun MenuRow(label: String, icon: ImageVector, onClick: () -> Unit) = Dro
 fun DirectorCard(icon: ImageVector, iconTint: Color, title: String, message: String?, description: String, onClick: () -> Unit,
                  modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     val t = LocalStudio.current
-    Row(modifier.widthIn(max = 480.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(t.overlayScrim)
+    // At large font sizes the button goes under the text, so the sentence keeps the card's full width.
+    val large = LocalDensity.current.fontScale >= 1.5f
+    val text: @Composable (Modifier) -> Unit = { m ->
+        Row(m, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, tint = iconTint, modifier = Modifier.size(18.dp))
+            Column(Modifier.weight(1f, fill = false).padding(vertical = 8.dp)) {
+                Text(title, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (message != null) Text(message, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = if (large) 6 else 3, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    val card = modifier.widthIn(max = 480.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(t.overlayScrim)
         .clickable(onClickLabel = "Open recommendations", role = Role.Button, onClick = onClick)
         .semantics(mergeDescendants = true) { contentDescription = description }
-        .padding(start = 14.dp, end = if (action != null) 6.dp else 16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(icon, null, tint = iconTint, modifier = Modifier.size(18.dp))
-        Column(Modifier.weight(1f, fill = false).padding(vertical = 8.dp)) {
-            Text(title, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (message != null) Text(message, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        }
-        action?.invoke()
+        .padding(start = 14.dp, end = if (action != null) 6.dp else 16.dp)
+    if (large && action != null) Column(card, horizontalAlignment = Alignment.End) { text(Modifier.fillMaxWidth()); action() }
+    else Row(card, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        text(Modifier.weight(1f, fill = false)); action?.invoke()
     }
 }
 
-/** Mode names in one scrolling line. The current one sits in a soft capsule and is always scrolled into view. */
+/** Mode names in one scrolling line. The current one is a white capsule, like every other selected choice, and is always scrolled into view. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ModeStrip(current: CameraMode, availability: Map<CameraMode, ModeAvailability>, overlaps: Boolean, onSelect: (CameraMode) -> Unit, modifier: Modifier = Modifier) {
@@ -172,13 +180,13 @@ fun ModeStrip(current: CameraMode, availability: Map<CameraMode, ModeAvailabilit
             val enabled = av?.available != false
             val selected = m == current
             Box(Modifier.then(if (selected) Modifier.bringIntoViewRequester(requester) else Modifier)
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(50))
                 .selectable(selected = selected, enabled = enabled, role = Role.Tab) { onSelect(m) }
                 .semantics { if (!enabled) contentDescription = "${m.title}, not supported on this device: ${av?.note}" },
                 contentAlignment = Alignment.Center) {
-                Text(m.title, Modifier.clip(RoundedCornerShape(50)).background(if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+                Text(m.title, Modifier.clip(RoundedCornerShape(50)).background(if (selected) Color.White else Color.Transparent)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                    color = if (selected) Color.White else Color.White.copy(alpha = if (enabled) MODE_ALPHA else 0.4f),
+                    color = if (selected) Color.Black else Color.White.copy(alpha = if (enabled) MODE_ALPHA else 0.4f),
                     style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1, softWrap = false)
             }

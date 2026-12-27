@@ -1,5 +1,12 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.components.SubHeading
+import com.s25studio.camera.ui.components.ActionChip
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -195,7 +202,7 @@ private fun ChipRow(content: @Composable () -> Unit) =
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 
 @Composable
-private fun Label(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+private fun Label(text: String) = SubHeading(text, Modifier.padding(top = 8.dp))
 
 @Composable
 private fun Note(text: String, error: Boolean = false) = Text(text, style = MaterialTheme.typography.bodySmall,
@@ -212,7 +219,7 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             Label("Shape")
             ChipRow {
                 ToneCurve.Companion.Preset.entries.forEach { p ->
-                    StudioChip(false, {
+                    ActionChip({
                         vm.editGrade(target) { g -> g.copy(curve = withChannel(g.curve, curveChannel, p.points)) }
                     }, label = { Text(p.label) })
                 }
@@ -257,7 +264,7 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             Label("Crop")
             ChipRow {
                 listOf<Pair<String, Pair<Float, Float>?>>("Free" to null, "1:1" to (1f to 1f), "4:5" to (4f to 5f), "3:2" to (3f to 2f), "16:9" to (16f to 9f), "9:16" to (9f to 16f)).forEach { (label, ar) ->
-                    StudioChip(false, { vm.edit { it.copy(geometry = it.geometry.copy(crop = centreCrop(ar, vm.aspect()))) } }, label = { Text(label) })
+                    ActionChip({ vm.edit { it.copy(geometry = it.geometry.copy(crop = centreCrop(ar, vm.aspect()))) } }, label = { Text(label) })
                 }
             }
             Sliders(params, r, vm)
@@ -375,7 +382,7 @@ private fun LookPanel(r: EditRecipe, vm: EditorViewModel, onSaveLook: () -> Unit
     Sliders(params.take(1).filter { r.look != LookId.NONE }, r, vm)
     if (saved.isNotEmpty()) {
         Label("My looks")
-        ChipRow { saved.forEach { l -> StudioChip(false, { vm.applySavedLook(l) }, label = { Text(l.name) }) } }
+        ChipRow { saved.forEach { l -> ActionChip({ vm.applySavedLook(l) }, label = { Text(l.name) }) } }
     }
     Label("LUTs")
     ChipRow {
@@ -445,8 +452,12 @@ private fun AreasPanel(r: EditRecipe, vm: EditorViewModel, subjectReady: Boolean
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small).padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(m.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Text("Invert", style = MaterialTheme.typography.labelSmall); Switch(m.invert, { vm.edit(true, upd { it.copy(invert = !it.invert) }) })
-                TextButton(onClick = { vm.edit { x -> x.copy(masks = x.masks.filterIndexed { j, _ -> j != i }) } }) { Text("Delete") }
+                // The word and the switch are one control: "Invert, switch, off".
+                Row(Modifier.heightIn(min = 48.dp).toggleable(value = m.invert, role = Role.Switch) { vm.edit(true, upd { it.copy(invert = !it.invert) }) },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Invert", style = MaterialTheme.typography.labelMedium); Switch(m.invert, onCheckedChange = null)
+                }
+                TextButton(onClick = { vm.edit { x -> x.copy(masks = x.masks.filterIndexed { j, _ -> j != i }) } }, modifier = Modifier.semantics { contentDescription = "Delete ${m.name}" }) { Text("Delete") }
             }
             if ((m.shape is MaskShape.Subject || m.shape is MaskShape.Background) && !subjectReady && !segmenting) Note("No person detected; this area has no effect.", error = true)
             val shapeParams = when (val sh = m.shape) {
