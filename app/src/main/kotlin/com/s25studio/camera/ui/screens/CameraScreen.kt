@@ -267,21 +267,11 @@ fun CameraScreen(
                 val sunsetting = !mooning && cam.readout.iso != null && vm.autoSunset()
                 val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(mooning && (it.shake || it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE || it.action == com.s25studio.engine.director.QuickFix.ZOOM_1X)) && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) && !(freezing && it.shake) && !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) }
                 // With nothing wrong, the card shows the photographer's best tip for this frame instead.
-                fun usable(a: com.s25studio.engine.director.QuickFix?, m: CameraMode? = null): Boolean = when (a) {
-                    null -> true
-                    com.s25studio.engine.director.QuickFix.NIGHT_MODE -> ui.mode != CameraMode.NIGHT && ui.availability[CameraMode.NIGHT]?.available == true
-                    com.s25studio.engine.director.QuickFix.ZOOM_1X -> cam.zoomRatio > 1.2f || cam.zoomRatio < 0.9f
-                    com.s25studio.engine.director.QuickFix.ZOOM_2X -> kotlin.math.abs(cam.zoomRatio - 2f) > 0.2f && ui.lensOptions.any { kotlin.math.abs(it.zoomRatio - 2f) < 0.1f }
-                    com.s25studio.engine.director.QuickFix.ZOOM_3X -> cam.zoomRatio < 2.5f && ui.lensOptions.any { kotlin.math.abs(it.zoomRatio - 3f) < 0.1f }
-                    com.s25studio.engine.director.QuickFix.HDR_MODE -> ui.mode != CameraMode.HDR && ui.availability[CameraMode.HDR]?.available == true
-                    com.s25studio.engine.director.QuickFix.MATCH_LIGHT, com.s25studio.engine.director.QuickFix.EXPOSE_MOON,
-                    com.s25studio.engine.director.QuickFix.EV_UP, com.s25studio.engine.director.QuickFix.EV_DOWN -> true
-                    com.s25studio.engine.director.QuickFix.SWITCH_MODE -> m != null && m != ui.mode && ui.availability[m]?.available == true
-                    com.s25studio.engine.director.QuickFix.SPORTS_MODE -> ui.mode != CameraMode.SPORTS && ui.availability[CameraMode.SPORTS]?.available == true
-                }
+                fun usable(a: com.s25studio.engine.director.QuickFix?, m: CameraMode? = null): Boolean =
+                    a == null || a.usable(cam.zoomRatio, ui.mode, ui.lensOptions.map { it.zoomRatio }, m) { ui.availability[it]?.available == true }
                 // A tip whose one-tap fix can't run here (that mode is unavailable, already at 3x) is skipped,
                 // unless it is advice without a button.
-                val tip = if (warn == null) rep.expert.firstOrNull { !(mooning && it.action == com.s25studio.engine.director.QuickFix.EXPOSE_MOON) && !(sunsetting && it.action == com.s25studio.engine.director.QuickFix.EV_DOWN) && (it.action == null || usable(it.action, it.mode)) } else null
+                val tip = if (warn == null) rep.expert.firstOrNull { !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) && !(mooning && it.action == com.s25studio.engine.director.QuickFix.EXPOSE_MOON) && !(sunsetting && it.action == com.s25studio.engine.director.QuickFix.EV_DOWN) && (it.action == null || usable(it.action, it.mode)) } else null
                 val tipAction = tip?.action?.takeIf { usable(it, tip.mode) }
                 // One card size and place in every state (suggestion, warning, unsure): full width, fixed height,
                 // text on the left, the optional fix button on the right.
@@ -296,7 +286,7 @@ fun CameraScreen(
                         val unsure = rep.preset == null && rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE
                         Text("${if (unsure) "Scene unclear" else rep.subject.value.label} · ${rep.lighting.value.label}", color = Color.White, style = MaterialTheme.typography.labelLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(warn?.message ?: tip?.message ?: (if (mooning) "Bright spot in a dark sky: if it is the moon, it gets its own exposure" else if (sunsetting) "Sunset: Auto will merge 3 exposures to keep the sky's colours" else if (merging) "Low light: several short frames will be merged for a sharp photo" else if (hdring) "Bright background: Auto will merge 3 exposures to keep it, and the face bright" else if (freezing) (if (rep.subject.value == com.s25studio.core.model.SubjectType.SCREEN) "Screen: one frame at about 1/50 s so the picture stays sharp" else "Faces: a faster shutter will be used to keep them sharp") else if (vm.autoPortrait()) "Portrait: the background will be softly blurred as the photo is saved" else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
+                        Text(warn?.message ?: tip?.message ?: (if (mooning) "Bright spot in a dark sky: if it is the moon, it gets its own exposure" else if (sunsetting) "Sunset: Auto will merge 3 exposures to keep the sky's colours" else if (merging) "Low light: several short frames will be merged for a sharp photo" else if (hdring && vm.autoSunInSky()) "Sun in the sky: Auto will merge 3 exposures to keep the clouds and the ground" else if (hdring) "Bright background: Auto will merge 3 exposures to keep it, and the face bright" else if (freezing) (if (rep.subject.value == com.s25studio.core.model.SubjectType.SCREEN) "Screen: one frame at about 1/50 s so the picture stays sharp" else "Faces: a faster shutter will be used to keep them sharp") else if (vm.autoPortrait()) "Portrait: the background will be softly blurred as the photo is saved" else null) ?: (rep.preset?.name?.let { "Suggests $it · ${(rep.overallConfidence * 100).toInt()}%" }
                         ?: if (rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE) "Not sure what this is · no suggestion" else "Analysing…"),
                             color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }

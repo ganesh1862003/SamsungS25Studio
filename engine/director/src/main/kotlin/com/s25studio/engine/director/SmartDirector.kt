@@ -39,7 +39,34 @@ enum class QuickFix(val label: String) { NIGHT_MODE("Night mode"), ZOOM_1X("Use 
     /** Switch to the tip's [ExpertTip.mode]. */
     SWITCH_MODE("Switch mode"),
     /** Sports mode: a fast shutter and a burst for a moving subject. */
-    SPORTS_MODE("Sports mode") }
+    SPORTS_MODE("Sports mode");
+
+    /** The mode this button switches to, if it always switches to the same one. */
+    val mode: CameraMode? get() = when (this) {
+        NIGHT_MODE -> CameraMode.NIGHT
+        HDR_MODE -> CameraMode.HDR
+        SPORTS_MODE -> CameraMode.SPORTS
+        else -> null
+    }
+
+    /**
+     * True when tapping the button would change something: the zoom isn't there already, and the mode is another one.
+     * The viewfinder shows a button only then. [zoomStops] are the lens buttons; [available] says if a mode can run.
+     */
+    fun usable(zoom: Float, currentMode: CameraMode, zoomStops: List<Float>, tipMode: CameraMode? = null, available: (CameraMode) -> Boolean = { true }): Boolean {
+        fun zoomTo(z: Float) = abs(zoom - z) > 0.2f && zoomStops.any { abs(it - z) < 0.1f }
+        fun switchTo(m: CameraMode) = m != currentMode && available(m)
+        return when (this) {
+            NIGHT_MODE, HDR_MODE, SPORTS_MODE -> this.mode?.let(::switchTo) == true
+            SWITCH_MODE -> tipMode != null && switchTo(tipMode)
+            ZOOM_1X -> zoom > 1.2f || zoom < 0.9f
+            ZOOM_2X -> zoomTo(2f)
+            // From below and from above: at 10x the card said "tap Use 3x" with no such button (S25, preview.44).
+            ZOOM_3X -> zoomTo(3f)
+            MATCH_LIGHT, EXPOSE_MOON, EV_UP, EV_DOWN -> true
+        }
+    }
+}
 
 data class Warning(val severity: Severity, val message: String, val fix: String?, val action: QuickFix? = null, val shake: Boolean = false)
 
@@ -262,6 +289,11 @@ class SmartDirector(
             QuickFix.SPORTS_MODE)
         if (sceneMotion > 0.08f && subjectSpeed == 0f) warnings += Warning(Severity.INFO, "The scene is changing quickly.", "Burst mode improves the odds of a sharp frame.")
 
+        // Advice to use the mode that is already on: only holding still is left to say, the rest is done.
+        warnings.replaceAll { w -> if (w.shake && w.action == QuickFix.NIGHT_MODE && currentMode == CameraMode.NIGHT)
+            w.copy(message = "The phone is moving: hold it steady, or brace your arms, until all frames are taken.", action = null) else w }
+        warnings.removeAll { w -> currentMode != null && w.action?.mode == currentMode }
+
         // ---- Composition ----
         compose(obs, subject.value, tips)
 
@@ -269,7 +301,8 @@ class SmartDirector(
         val (proposed, skipped) = resolved?.let { applyLocks(it.capture, current, locks) } ?: (null to emptyList())
 
         lastTs = obs.timestampMs
-        val expert = runCatching { ExpertAdvisor.advise(obs, subject.value, lighting.value, env.value, ev, current, subjectSpeed, currentMode) }.getOrDefault(emptyList())
+        val expert = (listOfNotNull(ModeFit.tip(currentMode, obs, subject.value, conf)) +
+            runCatching { ExpertAdvisor.advise(obs, subject.value, lighting.value, env.value, ev, current, subjectSpeed, currentMode) }.getOrDefault(emptyList()))
             // The manual-exposure moon warning above already offers the same fix.
             .filterNot { t -> warnings.any { it.action != null && it.action == t.action } }
         return DirectorReport(obs.timestampMs, subject, lighting, env, ev, preset, resolved, recs, warnings, tips, proposed, skipped, changed, conf, expert)

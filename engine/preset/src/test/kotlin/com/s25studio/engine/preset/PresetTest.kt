@@ -136,4 +136,9 @@ class PresetTest {
         if (bright.lens?.optical == false) assertTrue("dim ${dim.lens?.zoomRatio} < bright ${bright.lens?.zoomRatio}", dim.lens!!.zoomRatio < bright.lens!!.zoomRatio)
         assertTrue(dim.lens?.optical != false)
     }
+
+    /** Single focus moves the lens only at a tap or the press, so the live view would stay at the old distance (S25: a sky photo out of focus in Food mode). */
+    @Test fun noPresetHoldsAnOldFocusDistance() {
+        for (p in PresetLibrary.all) assertTrue(p.id, p.capture.focus != com.s25studio.core.model.FocusStrategy.Single)
+    }
 }

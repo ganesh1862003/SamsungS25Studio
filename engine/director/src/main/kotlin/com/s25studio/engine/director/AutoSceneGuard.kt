@@ -82,6 +82,16 @@ object AutoSceneGuard {
         return subject.takeIf { it == SubjectType.FOOD || (it in outdoors && (sceneEv100 ?: 0.0) >= 8.0) }
     }
 
+    /**
+     * The daytime sun in the sky, often behind clouds: only a small part is washed out, but it is the part one looks at, and
+     * anything on the ground goes black. Worth merging a darker and a brighter exposure. All measured, no label needed.
+     */
+    fun sunInSky(obs: SceneObservation?, sceneEv100: Double?): Boolean {
+        val st = obs?.stats ?: return false
+        if ((obs.regions?.sky ?: 0f) < 0.3f || (sceneEv100 ?: 0.0) < 11.0 || people(obs, null)) return false
+        return st.highlightClipFraction >= 0.002f && st.brightSpotBox in 0.0005f..0.2f && st.brightSpotY < 0.75f
+    }
+
     /** A bright sky washing out: worth the three-exposure merge sooner than a window or a lamp, because the sky is the picture. */
     fun paleSky(obs: SceneObservation?): Boolean = (obs?.regions?.sky ?: 0f) >= 0.2f && (obs?.stats?.highlightClipFraction ?: 0f) > 0.03f
 
