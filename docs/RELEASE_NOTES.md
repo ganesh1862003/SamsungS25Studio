@@ -1,4 +1,4 @@
-# Next build: sky and sun
+# S25 Camera Studio 0.9.0-preview.45: sky and sun
 
 After a preview.44 sky photo that came out soft, with a white patch around the sun:
 
