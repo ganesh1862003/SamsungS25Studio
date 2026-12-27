@@ -1,5 +1,7 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.components.SecondaryButton
+import com.s25studio.camera.ui.components.StudioChip
 import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.content.Intent
 import android.graphics.Bitmap
@@ -31,15 +33,12 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +48,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -134,20 +135,24 @@ fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            OutlinedTextField(ui.query, vm::setQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
-                label = { Text("Search presets or tags") })
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(ui.favouritesOnly, { vm.setFavouritesOnly(!ui.favouritesOnly) }, label = { Text("Favourites") },
+            TextField(ui.query, vm::setQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
+                placeholder = { Text("Search presets or tags") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StudioChip(ui.favouritesOnly, { vm.setFavouritesOnly(!ui.favouritesOnly) }, label = { Text("Favourites") },
                     leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, Modifier.size(18.dp)) })
-                FilterChip(ui.category == null, { vm.setCategory(null) }, label = { Text("All") })
-                PresetCategory.entries.forEach { c -> FilterChip(ui.category == c, { vm.setCategory(c) }, label = { Text(c.title) }) }
+                StudioChip(ui.category == null, { vm.setCategory(null) }, label = { Text("All") })
+                PresetCategory.entries.forEach { c -> StudioChip(ui.category == c, { vm.setCategory(c) }, label = { Text(c.title) }) }
             }
             compareFirst?.let { a ->
                 Text("Comparing with “${a.name}”: pick a second preset (tap Compare on it), or tap here to cancel.",
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).clickable { compareFirst = null }.padding(12.dp),
                     style = MaterialTheme.typography.bodySmall)
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
                 items(ui.visible, key = { it.id }) { p ->
                     PresetCard(p, available = vm.availability(p).available,
                         onUse = { onUse(p) },
@@ -213,12 +218,12 @@ private fun PresetCard(
     // At large font sizes the actions move under the text so the name and details keep the full width.
     val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
     val actions: @Composable () -> Unit = {
-            IconButton(onClick = onFavourite) { Icon(if (p.favourite) Icons.Filled.Star else Icons.Filled.StarBorder, if (p.favourite) "Unfavourite" else "Favourite") }
-            TextButton(onClick = onUse) { Text("Use") }
+            SecondaryButton(onClick = onUse, modifier = Modifier.semantics { contentDescription = "Use ${p.name}" }) { Text("Use") }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More actions for ${p.name}") }
                 DropdownMenu(menu, { menu = false }) {
                     @Composable fun item(label: String, action: () -> Unit) = DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
+                    item(if (p.favourite) "Remove from favourites" else "Add to favourites", onFavourite)
                     item("Details", onDetails)
                     item("Duplicate", onDuplicate)
                     item("Create variant", onVariant)
@@ -231,25 +236,25 @@ private fun PresetCard(
                 }
             }
     }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onDetails), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Box(Modifier.fillMaxWidth().clickable(onClickLabel = "Details", onClick = onDetails)) {
         val info: @Composable (Modifier) -> Unit = { m ->
             Column(m) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // Names wrap rather than truncate, so they stay readable at large font sizes.
                     Text(p.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, false))
-                    if (!p.builtIn) { Spacer(Modifier.width(6.dp)); Text("MINE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
+                    if (p.favourite) { Spacer(Modifier.width(6.dp)); Icon(Icons.Filled.Star, "Favourite", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
+                    if (!p.builtIn) { Spacer(Modifier.width(6.dp)); Text("Mine", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
                 }
-                // Plain words: the look's name, not its code, and the category only when it says more than the mode.
-                Text(listOfNotNull(p.category.title.takeIf { it != p.mode.title }, p.mode.title,
-                    p.look.title + (if (p.lookIntensity < 0.995f) " ${(p.lookIntensity * 100).toInt()}%" else ""), when (p.lens.role) { com.s25studio.core.model.LensRole.FRONT -> "Front camera"; com.s25studio.core.model.LensRole.UNKNOWN -> "Any lens"; else -> "${p.lens.role.label} lens" }).joinToString(" · "),
+                // Plain words, and only what tells presets apart in a list; lens and settings are in Details.
+                Text(listOf(p.mode.title, p.look.title + (if (p.lookIntensity < 0.995f) " ${(p.lookIntensity * 100).toInt()}%" else "")).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!available) Text("Mode not supported on this device; a fallback will be used", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
         }
-        if (stacked) Column(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp, end = 14.dp)) {
+        if (stacked) Column(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp, end = 16.dp)) {
             info(Modifier.fillMaxWidth())
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { actions() }
-        } else Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        } else Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             info(Modifier.weight(1f))
             actions()
         }

@@ -1,5 +1,8 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.components.EmptyState
+import com.s25studio.camera.ui.components.SecondaryButton
+import com.s25studio.camera.ui.components.StudioChip
 import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,18 +27,19 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,7 +55,6 @@ import androidx.compose.ui.semantics.stateDescription
 import com.s25studio.core.model.LookId
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -112,26 +115,26 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
             else TopAppBar(expandedHeight = scaledAppBarHeight(), title = { Text("Library") }, actions = {
                 // Standard app-bar toggle: compact at any font size, announced as "Favourites only, on/off".
                 IconToggleButton(checked = favOnly, onCheckedChange = { favOnly = it }) {
-                    Icon(if (favOnly) Icons.Filled.Star else Icons.Filled.StarBorder, "Favourites only")
+                    Icon(if (favOnly) Icons.Filled.Star else Icons.Outlined.StarBorder, "Favourites only")
                 }
                 IconButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                    Icon(Icons.Filled.AddPhotoAlternate, "Import a photo to edit")
+                    Icon(Icons.Outlined.AddPhotoAlternate, "Import a photo to edit")
                 }
             })
         },
         bottomBar = {
-            if (selecting) BottomAppBar {
+            if (selecting) BottomAppBar(containerColor = MaterialTheme.colorScheme.surface) {
                 // Spread out on wide screens; scrolls instead of squeezing targets below 48dp on narrow ones or at large font sizes.
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).widthIn(min = maxWidth), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    BarAction(Icons.Filled.Palette, "Look") { lookSheet = true }
-                    BarAction(Icons.Filled.ContentPaste, "Paste", "Paste copied edits") { vm.batchPaste() }
+                    BarAction(Icons.Outlined.Palette, "Look") { lookSheet = true }
+                    BarAction(Icons.Outlined.ContentPaste, "Paste", "Paste copied edits") { vm.batchPaste() }
                     val allFav = photos.filter { it.id in selection }.all { it.favourite }
-                    BarAction(if (allFav) Icons.Filled.StarBorder else Icons.Filled.Star, if (allFav) "Unfavourite" else "Favourite") { vm.batchFavourite() }
-                    BarAction(Icons.Filled.FileUpload, "Export") { vm.batchExport() }
-                    if (selection.size in 2..5) BarAction(Icons.Filled.Layers, "Merge HDR", "Merge the selected shots of one scene into an HDR photo") { vm.mergeHdr() }
-                    if (selection.size == 1) BarAction(Icons.Filled.Info, "Details") { actionFor = photos.firstOrNull { it.id in selection } }
-                    BarAction(Icons.Filled.Delete, "Delete") { confirmBatchDelete = true }
+                    BarAction(if (allFav) Icons.Outlined.StarBorder else Icons.Filled.Star, if (allFav) "Unfavourite" else "Favourite") { vm.batchFavourite() }
+                    BarAction(Icons.Outlined.FileUpload, "Export") { vm.batchExport() }
+                    if (selection.size in 2..5) BarAction(Icons.Outlined.Layers, "Merge HDR", "Merge the selected shots of one scene into an HDR photo") { vm.mergeHdr() }
+                    if (selection.size == 1) BarAction(Icons.Outlined.Info, "Details") { actionFor = photos.firstOrNull { it.id in selection } }
+                    BarAction(Icons.Outlined.Delete, "Delete") { confirmBatchDelete = true }
                 }
                 }
             }
@@ -146,18 +149,17 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
             }
         }
         if (list.isEmpty()) {
-            Column(Modifier.fillMaxSize().padding(pad).padding(32.dp)) {
-                Text("No photos yet", style = MaterialTheme.typography.titleLarge)
-                Text("Photos you take in S25 Camera Studio appear here with their edit history. Use the import button to edit a photo from your gallery.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (favOnly && photos.isNotEmpty()) EmptyState(Icons.Outlined.StarBorder, "No favourites yet", "Hold a photo, then tap Favourite.", Modifier.padding(pad))
+            else EmptyState(Icons.Outlined.PhotoLibrary, "No photos yet", "Photos you take appear here. You can also bring one in from your gallery.", Modifier.padding(pad)) {
+                SecondaryButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Import a photo") }
             }
         } else LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize().padding(pad),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(2.dp)) {
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(1.dp)) {
             items(list, key = { it.id }) { p ->
                 var bmp by remember(p.id) { mutableStateOf<Bitmap?>(null) }
                 LaunchedEffect(p.id) { bmp = vm.thumb(p) }
                 val isSel = p.id in selection
-                Box(Modifier.padding(2.dp).aspectRatio(1f).background(Color.DarkGray)
+                Box(Modifier.padding(1.dp).aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .then(if (isSel) Modifier.border(3.dp, MaterialTheme.colorScheme.primary) else Modifier)
                     .combinedClickable(
                         onClickLabel = if (selecting) (if (isSel) "Deselect" else "Select") else "Edit",
@@ -225,19 +227,19 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
                 Text("Signature", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (listOf(LookId.NONE) + LookId.signature).forEach { id ->
-                        FilterChip(false, { vm.batchLook(id, strength); lookSheet = false }, { Text(if (id == LookId.NONE) "No look" else id.title) })
+                        StudioChip(false, { vm.batchLook(id, strength); lookSheet = false }, { Text(if (id == LookId.NONE) "No look" else id.title) })
                     }
                 }
                 Text("Film", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LookId.filmLooks.forEach { id -> FilterChip(false, { vm.batchLook(id, strength); lookSheet = false }, { Text(id.title) }) }
+                    LookId.filmLooks.forEach { id -> StudioChip(false, { vm.batchLook(id, strength); lookSheet = false }, { Text(id.title) }) }
                 }
                 LabeledSlider("Strength", strength, 0f..1.5f, { "${(it * 100).toInt()}%" }) { strength = it }
                 if (saved.isNotEmpty()) {
                     Text("My looks", style = MaterialTheme.typography.labelLarge)
                     Text("Applies the saved look's colour and light, keeping each photo's crop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        saved.forEach { l -> FilterChip(false, { vm.batchSavedLook(l); lookSheet = false }, { Text(l.name) }) }
+                        saved.forEach { l -> StudioChip(false, { vm.batchSavedLook(l); lookSheet = false }, { Text(l.name) }) }
                     }
                 }
             }

@@ -1,5 +1,9 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.components.EmptyState
+import com.s25studio.camera.ui.components.StudioChip
+import com.s25studio.camera.ui.components.SwitchRow
+import com.s25studio.camera.ui.components.SecondaryButton
 import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.content.Intent
 import android.net.Uri
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,10 +31,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,17 +43,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
@@ -111,10 +114,7 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
     LaunchedEffect(ui.message) { ui.message?.let { snack.showSnackbar(it); vm.consumeMessage() } }
 
     if (ui.photo == null) {
-        Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("No photo open", style = MaterialTheme.typography.titleLarge)
-            Text("Pick a photo from the library, or take one with the camera. Edits never change the original.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
+        EmptyState(Icons.Outlined.AutoFixHigh, "No photo open", "Pick one from the library. Edits never change the original.") {
             Button(onClick = onPickPhoto) { Text("Open library") }
         }
         return
@@ -134,10 +134,10 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
                 // On narrow screens Redo and Save move into More so the title never clips.
                 if (!compactBar) IconButton(onClick = vm::redo, enabled = ui.redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
                 if (!compactBar) IconButton(onClick = { vm.save() }, enabled = ui.dirty) {
-                    Icon(Icons.Filled.Save, if (ui.dirty) "Save edits, unsaved changes" else "Save edits, all saved",
+                    Icon(Icons.Outlined.Save, if (ui.dirty) "Save edits, unsaved changes" else "Save edits, all saved",
                         tint = if (ui.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { exportSheet = true }) { Icon(Icons.Filled.IosShare, "Export") }
+                IconButton(onClick = { exportSheet = true }) { Icon(Icons.Outlined.IosShare, "Export") }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More: history, copy and paste edits, save as look") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -163,26 +163,27 @@ fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
                 Column(Modifier.fillMaxWidth().heightIn(max = controlsMax).verticalScroll(rememberScrollState())) {
                     // ---- Faves: the tools this person uses most ----
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp).selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Faves", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        ui.faves.forEach { f -> FilterChip(f == tool, { selectTool(f) }, label = { Text(f.label) },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Star, "Faves", Modifier.padding(start = 8.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ui.faves.forEach { f -> StudioChip(f == tool, { selectTool(f) }, label = { Text(f.label) },
                             modifier = Modifier.semantics { contentDescription = "Fave: ${f.label}" }) }
                     }
                     // ---- The four groups ----
                     // Scrollable so group names never clip at large font sizes.
-                    ScrollableTabRow(selectedTabIndex = tool.group.ordinal, edgePadding = 0.dp) {
+                    ScrollableTabRow(selectedTabIndex = tool.group.ordinal, edgePadding = 0.dp, containerColor = MaterialTheme.colorScheme.surface, divider = {}) {
                         ToolGroup.entries.forEach { gr -> Tab(gr == tool.group, { selectTool(EditorTool.inGroup(gr).first()) }, text = { Text(gr.label) },
                             selectedContentColor = MaterialTheme.colorScheme.primary, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     if (EditorTool.inGroup(tool.group).size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        EditorTool.inGroup(tool.group).forEach { t -> FilterChip(t == tool, { selectTool(t) }, label = { Text(t.label) }) }
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EditorTool.inGroup(tool.group).forEach { t -> StudioChip(t == tool, { selectTool(t) }, label = { Text(t.label) }) }
                     }
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         ToolHeader(tool, pinned = tool in ui.pinned, onPin = { vm.togglePin(tool) },
                             onAuto = when (tool) { EditorTool.ENHANCE -> ({ vm.edit { it.copy(enhance = it.enhance.copy(accent = 0.6f)) } }); EditorTool.LIGHT -> ({ vm.autoLight(target) }); EditorTool.COLOUR -> ({ vm.autoColour(target) }); else -> null })
                         if (tool in TARGETED_TOOLS) ApplyToRow(target, ui.subjectMaskReady, ui.segmenting) { t -> target = t; if (t.needsPersonMask) vm.segmentSubject() }
-                        if (swipe != null) Text("Tip: swipe left or right on the photo to change ${swipe.label}; up or down to pick another slider.",
+                        // Until the first edit: after that you know how it works.
+                        if (swipe != null && ui.undo.isEmpty()) Text("Swipe left or right on the photo to change ${swipe.label}, up or down to pick another slider.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         ToolPanel(tool, target, curveChannel, { curveChannel = it }, params, ui, vm, onSaveLook = { saveLookDialog = true })
                         Spacer(Modifier.height(12.dp))
@@ -319,8 +320,8 @@ private fun ToolHeader(tool: EditorTool, pinned: Boolean, onPin: () -> Unit, onA
 @Composable
 private fun ApplyToRow(target: ApplyTarget, subjectReady: Boolean, segmenting: Boolean, onTarget: (ApplyTarget) -> Unit) {
     Text("Apply to", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ApplyTarget.entries.forEach { t -> FilterChip(t == target, { onTarget(t) }, label = { Text(t.label) },
+    Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ApplyTarget.entries.forEach { t -> StudioChip(t == target, { onTarget(t) }, label = { Text(t.label) },
             modifier = Modifier.semantics { contentDescription = "Apply to ${t.label}" }) }
     }
     if (target.needsPersonMask) Text(when {
@@ -378,30 +379,30 @@ private fun ExportSheet(hasRaw: Boolean, busy: Boolean, onExport: (ExportOptions
     var stripLoc by remember { mutableStateOf(true) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Export", style = MaterialTheme.typography.titleLarge)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ExportFormat.entries.filter { it != ExportFormat.DNG || hasRaw }.forEach { f ->
-                FilterChip(format == f, { format = f }, label = { Text(if (f == ExportFormat.DNG) "DNG (original RAW)" else f.name) })
+                StudioChip(format == f, { format = f }, label = { Text(if (f == ExportFormat.DNG) "DNG (original RAW)" else f.name) })
             }
         }
         if (format == ExportFormat.JPEG) LabeledSlider("Quality", quality, 60f..100f, { "${it.toInt()}" }) { quality = it }
         if (format != ExportFormat.DNG) {
             Text("Size", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf<Pair<String, Int?>>("Original" to null, "4096" to 4096, "2048" to 2048, "1080" to 1080).forEach { (l, v) ->
-                    FilterChip(size == v && social == null, { size = v; social = null }, label = { Text(l) })
+                    StudioChip(size == v && social == null, { size = v; social = null }, label = { Text(l) })
                 }
             }
             Text("Social", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SocialTarget.entries.forEach { s -> FilterChip(social == s, { social = if (social == s) null else s }, label = { Text(s.label) }) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SocialTarget.entries.forEach { s -> StudioChip(social == s, { social = if (social == s) null else s }, label = { Text(s.label) }) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("Keep camera metadata", Modifier.weight(1f)); Switch(keepMeta, { keepMeta = it }) }
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("Remove location", Modifier.weight(1f)); Switch(stripLoc, { stripLoc = it }) }
+            SwitchRow("Keep camera metadata", keepMeta) { keepMeta = it }
+            SwitchRow("Remove location", stripLoc) { stripLoc = it }
         } else Text("The DNG is exported unchanged. Edits are not applied to RAW files.", style = MaterialTheme.typography.bodySmall)
         val opts = ExportOptions(format = format, quality = quality.toInt(), longEdge = size, social = social, keepMetadata = keepMeta, stripLocation = stripLoc)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !busy, onClick = { onExport(opts, false) }) { Text("Save to gallery") }
-            OutlinedButton(enabled = !busy, onClick = { onExport(opts, true) }) { Text("Save and share") }
+            SecondaryButton(enabled = !busy, onClick = { onExport(opts, true) }) { Text("Save and share") }
         }
     }
 }

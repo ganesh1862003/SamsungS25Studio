@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +32,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import com.s25studio.camera.ui.components.StudioChip
+import com.s25studio.camera.ui.components.SecondaryButton
 import com.s25studio.camera.ui.EditorUiState
 import com.s25studio.camera.ui.EditorViewModel
 import com.s25studio.camera.ui.ModelState
@@ -192,7 +192,7 @@ private fun Sliders(params: List<Param>, r: EditRecipe, vm: EditorViewModel) = p
 
 @Composable
 private fun ChipRow(content: @Composable () -> Unit) =
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 
 @Composable
 private fun Label(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
@@ -212,13 +212,13 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             Label("Shape")
             ChipRow {
                 ToneCurve.Companion.Preset.entries.forEach { p ->
-                    FilterChip(false, {
+                    StudioChip(false, {
                         vm.editGrade(target) { g -> g.copy(curve = withChannel(g.curve, curveChannel, p.points)) }
                     }, label = { Text(p.label) })
                 }
             }
             Label("Channel")
-            ChipRow { CurveChannel.entries.forEach { c -> FilterChip(c == curveChannel, { onCurveChannel(c) }, label = { Text(c.label) }) } }
+            ChipRow { CurveChannel.entries.forEach { c -> StudioChip(c == curveChannel, { onCurveChannel(c) }, label = { Text(c.label) }) } }
             CurvePreview(channelPoints(ApplyTarget.gradeOf(r, target).curve, curveChannel), curveChannel)
             Sliders(params, r, vm)
         }
@@ -250,14 +250,14 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
         EditorTool.CROP -> {
             val geo = r.geometry
             ChipRow {
-                OutlinedButton(onClick = { vm.edit { it.copy(geometry = geo.copy(quarterTurns = (geo.quarterTurns + 1) % 4)) } }) { Text("Rotate 90°") }
-                OutlinedButton(onClick = { vm.edit { it.copy(geometry = geo.copy(flipHorizontal = !geo.flipHorizontal)) } }) { Text("Flip") }
-                OutlinedButton(onClick = vm::autoStraighten) { Text("Auto level") }
+                SecondaryButton(onClick = { vm.edit { it.copy(geometry = geo.copy(quarterTurns = (geo.quarterTurns + 1) % 4)) } }) { Text("Rotate 90°") }
+                SecondaryButton(onClick = { vm.edit { it.copy(geometry = geo.copy(flipHorizontal = !geo.flipHorizontal)) } }) { Text("Flip") }
+                SecondaryButton(onClick = vm::autoStraighten) { Text("Auto level") }
             }
             Label("Crop")
             ChipRow {
                 listOf<Pair<String, Pair<Float, Float>?>>("Free" to null, "1:1" to (1f to 1f), "4:5" to (4f to 5f), "3:2" to (3f to 2f), "16:9" to (16f to 9f), "9:16" to (9f to 16f)).forEach { (label, ar) ->
-                    FilterChip(false, { vm.edit { it.copy(geometry = it.geometry.copy(crop = centreCrop(ar, vm.aspect()))) } }, label = { Text(label) })
+                    StudioChip(false, { vm.edit { it.copy(geometry = it.geometry.copy(crop = centreCrop(ar, vm.aspect()))) } }, label = { Text(label) })
                 }
             }
             Sliders(params, r, vm)
@@ -269,7 +269,7 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             var size by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(vm.eraseRadius) }
             ChipRow {
                 listOf("Small" to 0.015f, "Medium" to 0.03f, "Large" to 0.06f).forEach { (label, v) ->
-                    FilterChip(size == v, { size = v; vm.eraseRadius = v }, label = { Text(label) })
+                    StudioChip(size == v, { size = v; vm.eraseRadius = v }, label = { Text(label) })
                 }
             }
             Text("${r.erases.size} stroke(s)", style = MaterialTheme.typography.labelMedium)
@@ -293,7 +293,7 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
         EditorTool.LENS_BLUR -> {
             Label("Keep sharp")
             ChipRow {
-                FocusArea.entries.forEach { f -> FilterChip(r.lensBlur.focus == f, {
+                FocusArea.entries.forEach { f -> StudioChip(r.lensBlur.focus == f, {
                     if (f == FocusArea.SUBJECT) vm.segmentSubject()
                     vm.edit { it.copy(lensBlur = it.lensBlur.copy(focus = f, amount = if (it.lensBlur.amount == 0f) 0.5f else it.lensBlur.amount)) }
                 }, label = { Text(f.label) }) }
@@ -310,7 +310,7 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
         EditorTool.MOTION_BLUR -> {
             Label("Blur")
             ChipRow {
-                BlurTarget.entries.forEach { t -> FilterChip(r.motionBlur.target == t, {
+                BlurTarget.entries.forEach { t -> StudioChip(r.motionBlur.target == t, {
                     if (t != BlurTarget.WHOLE) vm.segmentSubject()
                     vm.edit { it.copy(motionBlur = it.motionBlur.copy(target = t, amount = if (it.motionBlur.amount == 0f) 0.4f else it.motionBlur.amount)) }
                 }, label = { Text(t.label) }) }
@@ -332,7 +332,7 @@ fun ToolPanel(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
                 "No sky found in this photo, so there is nothing to replace.")
             Label("Sky")
             ChipRow {
-                SkyStyle.entries.forEach { st -> FilterChip(r.sky.style == st, { vm.edit { it.copy(sky = it.sky.copy(style = st)) } }, label = { Text(st.label) }) }
+                SkyStyle.entries.forEach { st -> StudioChip(r.sky.style == st, { vm.edit { it.copy(sky = it.sky.copy(style = st)) } }, label = { Text(st.label) }) }
             }
             if (r.sky.active) TextButton(onClick = { vm.edit { it.copy(sky = it.sky.copy(cloudSeed = it.sky.cloudSeed + 1)) } }) { Text("New clouds") }
             Sliders(params, r, vm)
@@ -367,26 +367,26 @@ private fun LookPanel(r: EditRecipe, vm: EditorViewModel, onSaveLook: () -> Unit
     Label("Signature")
     ChipRow {
         (listOf(LookId.NONE) + LookId.signature).forEach { l ->
-            FilterChip(r.look == l, { vm.edit { it.copy(look = l) } }, label = { Text(if (l == LookId.NONE) "None" else l.title) })
+            StudioChip(r.look == l, { vm.edit { it.copy(look = l) } }, label = { Text(if (l == LookId.NONE) "None" else l.title) })
         }
     }
     Label("Film")
-    ChipRow { LookId.filmLooks.forEach { l -> FilterChip(r.look == l, { vm.edit { it.copy(look = l) } }, label = { Text(l.title) }) } }
+    ChipRow { LookId.filmLooks.forEach { l -> StudioChip(r.look == l, { vm.edit { it.copy(look = l) } }, label = { Text(l.title) }) } }
     Sliders(params.take(1).filter { r.look != LookId.NONE }, r, vm)
     if (saved.isNotEmpty()) {
         Label("My looks")
-        ChipRow { saved.forEach { l -> FilterChip(false, { vm.applySavedLook(l) }, label = { Text(l.name) }) } }
+        ChipRow { saved.forEach { l -> StudioChip(false, { vm.applySavedLook(l) }, label = { Text(l.name) }) } }
     }
     Label("LUTs")
     ChipRow {
-        FilterChip(r.lut == null, { vm.setLut(null) }, label = { Text("No LUT") })
-        luts.forEach { l -> FilterChip(r.lut?.id == l.id, { vm.setLut(l) }, label = { Text(l.name) }) }
+        StudioChip(r.lut == null, { vm.setLut(null) }, label = { Text("No LUT") })
+        luts.forEach { l -> StudioChip(r.lut?.id == l.id, { vm.setLut(l) }, label = { Text(l.name) }) }
     }
     r.lut?.let { cur -> Sliders(params.filter { it.label.endsWith("strength") && it.label.startsWith(cur.name) }, r, vm) }
     // Wraps instead of squeezing at large font sizes.
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-        OutlinedButton(onClick = { lutPicker.launch(arrayOf("*/*")) }) { Text("Import .cube LUT") }
-        OutlinedButton(onClick = onSaveLook) { Text("Save as look") }
+        SecondaryButton(onClick = { lutPicker.launch(arrayOf("*/*")) }) { Text("Import .cube LUT") }
+        SecondaryButton(onClick = onSaveLook) { Text("Save as look") }
     }
 }
 
@@ -429,12 +429,12 @@ private fun AreasPanel(r: EditRecipe, vm: EditorViewModel, subjectReady: Boolean
     Note("For quick subject, background or sky edits, use Apply to in Light, Colour or Curve.")
     Label("Add an area")
     ChipRow {
-        OutlinedButton(onClick = { add("Radial", MaskShape.Radial(0.5f, 0.5f, 0.3f, 0.3f)) }) { Text("Radial") }
-        OutlinedButton(onClick = { add("Graduated", MaskShape.Linear(0.5f, 0f, 0.5f, 0.5f)) }) { Text("Linear") }
-        OutlinedButton(onClick = { add("Highlights", MaskShape.LuminanceRange(0.7f, 1f)) }) { Text("Brightness") }
-        OutlinedButton(onClick = { add("Colour", MaskShape.ColorRange(258f)) }) { Text("Colour") }
-        OutlinedButton(onClick = { vm.segmentSubject(); add("Person", MaskShape.Subject) }) { Text("Person") }
-        OutlinedButton(onClick = { add("Sky", MaskShape.Sky) }) { Text("Sky") }
+        SecondaryButton(onClick = { add("Radial", MaskShape.Radial(0.5f, 0.5f, 0.3f, 0.3f)) }) { Text("Radial") }
+        SecondaryButton(onClick = { add("Graduated", MaskShape.Linear(0.5f, 0f, 0.5f, 0.5f)) }) { Text("Linear") }
+        SecondaryButton(onClick = { add("Highlights", MaskShape.LuminanceRange(0.7f, 1f)) }) { Text("Brightness") }
+        SecondaryButton(onClick = { add("Colour", MaskShape.ColorRange(258f)) }) { Text("Colour") }
+        SecondaryButton(onClick = { vm.segmentSubject(); add("Person", MaskShape.Subject) }) { Text("Person") }
+        SecondaryButton(onClick = { add("Sky", MaskShape.Sky) }) { Text("Sky") }
     }
     if (segmenting) Note("Finding people on this phone…")
     r.masks.forEachIndexed { i, m ->

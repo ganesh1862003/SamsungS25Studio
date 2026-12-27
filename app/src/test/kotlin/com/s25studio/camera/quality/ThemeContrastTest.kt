@@ -32,6 +32,9 @@ class ThemeContrastTest {
         "onSurface/surfaceContainerLow (sheets)" to (c.onSurface to c.surfaceContainerLow),
         "primary/background (section titles)" to (c.primary to c.background),
         "primary/surface (text buttons)" to (c.primary to c.surface),
+        "onSurface/surfaceContainerHighest (chips)" to (c.onSurface to c.surfaceContainerHighest),
+        "surface/onSurface (selected chips)" to (c.surface to c.onSurface),
+        "onSurfaceVariant/surfaceContainerLow (setting summaries)" to (c.onSurfaceVariant to c.surfaceContainerLow),
         "primary/surfaceContainerHigh (dialog buttons)" to (c.primary to c.surfaceContainerHigh),
         "onPrimary/primary (filled buttons)" to (c.onPrimary to c.primary),
         "onPrimaryContainer/primaryContainer" to (c.onPrimaryContainer to c.primaryContainer),
@@ -87,10 +90,12 @@ class ThemeContrastTest {
         }
     }
 
-    /** Mode names (selected ones are white and bold, marked by an accent bar) over a bright scene. */
+    /** Mode names (the selected one is white on a soft capsule, the others slightly dimmed) over a bright scene. */
     @Test fun modeBarWhiteTextOverBrightScene() {
         val bar = ColorMath.scrimOver(Color(0xA6000000), Color.White)
         val r = ColorMath.contrast(Color.White, bar)
         assertTrue("white on the mode bar %.2f:1".format(r), r >= 4.5)
+        val dim = ColorMath.contrast(ColorMath.scrimOver(Color.White.copy(alpha = com.s25studio.camera.ui.components.MODE_ALPHA), bar), bar)
+        assertTrue("unselected mode names on the mode bar %.2f:1".format(dim), dim >= 4.5)
     }
 }

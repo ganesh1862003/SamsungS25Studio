@@ -4,13 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.Collections
-import androidx.compose.material.icons.filled.Contrast
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.Style
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.Contrast
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -43,13 +44,13 @@ import com.s25studio.camera.ui.screens.SettingsScreen
 private val cameraMenu = listOf(Tab.LIBRARY, Tab.EDITOR, Tab.PRESETS, Tab.LOOKS).map { Triple(it.label, it.icon, it.route) }
 
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    CAMERA("camera", "Camera", Icons.Filled.PhotoCamera),
-    PRESETS("presets", "Presets", Icons.Filled.Style),
+    CAMERA("camera", "Camera", Icons.Outlined.PhotoCamera),
+    PRESETS("presets", "Presets", Icons.Outlined.Style),
     /** Pro manual viewfinder: reached from the camera's Tune button and the self-test, not a bottom tab. */
-    MANUAL("manual", "Manual", Icons.Filled.Tune),
-    LOOKS("looks", "Looks", Icons.Filled.Contrast),
-    EDITOR("editor", "Editor", Icons.Filled.AutoFixHigh),
-    LIBRARY("library", "Library", Icons.Filled.Collections),
+    MANUAL("manual", "Manual", Icons.Outlined.Tune),
+    LOOKS("looks", "Looks", Icons.Outlined.Contrast),
+    EDITOR("editor", "Editor", Icons.Outlined.AutoFixHigh),
+    LIBRARY("library", "Library", Icons.Outlined.Collections),
 }
 
 /** Simple factory: every ViewModel takes the app graph. */
@@ -92,7 +93,7 @@ fun S25Root(settings: AppSettings) {
             // The camera is full screen like a stock camera app: no tab bar there. Other screens are in
             // the camera's top-bar menu (and the thumbnail opens Library); they show the tab bar.
             val route = current.substringBefore("?")
-            if (current != "settings" && route != Tab.CAMERA.route && route != Tab.MANUAL.route) NavigationBar {
+            if (current != "settings" && route != Tab.CAMERA.route && route != Tab.MANUAL.route) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 // Five destinations (Material 3: 3 to 5). Manual is the camera with the Pro panel open,
                 // so the Camera tab stays selected there.
                 Tab.entries.filter { it != Tab.MANUAL }.forEach { tab ->

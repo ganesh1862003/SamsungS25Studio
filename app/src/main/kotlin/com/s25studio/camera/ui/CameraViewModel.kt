@@ -668,12 +668,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         }
     }
 
-    /** Camera top bar chip: Stock, then Balanced, then Natural. */
-    fun cycleProcessing() = viewModelScope.launch {
-        val next = _ui.value.processing.next()
-        g.settings.update { it.copy(processing = next) }
-        _ui.update { it.copy(message = "Processing: ${next.title}. ${next.description}") }
-    }
+    /** From the camera's Photo style sheet. */
+    fun setProcessing(level: com.s25studio.core.model.ProcessingLevel) = viewModelScope.launch { g.settings.update { it.copy(processing = level) } }
 
     /** WB tab "Lock" button: keeps the colour temperature Auto is using right now. */
     fun lockAutoWhiteBalance() {
@@ -695,7 +691,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         if (boostChanged) refreshLut()
         if (!naturalHintShown && com.s25studio.core.model.Camera2Modes.suggestBalanced(_ui.value.processing, sceneEv)) {
             naturalHintShown = true
-            _ui.update { it.copy(message = "Low light: Natural processing will look grainy. Tap the Natural chip for Balanced or Stock.") }
+            _ui.update { it.copy(message = "Low light: Natural processing will look grainy. Tap the look name at the top for Balanced or Stock.") }
         }
     }
 

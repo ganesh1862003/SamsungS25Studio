@@ -24,7 +24,8 @@ data class AppSettings(
     val uiStyle: UiStyle = UiStyle.GALAXY_NATIVE,
     val theme: ThemeMode = ThemeMode.DARK,
     val grid: GridType = GridType.THIRDS,
-    val histogram: Boolean = true,
+    /** Off by default: a clean viewfinder first; Settings > Viewfinder turns it on. */
+    val histogram: Boolean = false,
     val zebra: Boolean = false,
     val zebraThreshold: Float = 0.95f,
     val focusPeaking: Boolean = false,

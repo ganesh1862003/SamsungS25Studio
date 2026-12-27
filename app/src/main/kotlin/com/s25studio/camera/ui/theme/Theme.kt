@@ -23,10 +23,11 @@ import com.s25studio.camera.data.ThemeMode
 import com.s25studio.camera.data.UiStyle
 
 /**
- * S25 Studio design system. Original styling (no Samsung assets): two interface styles share the
- * same components but differ in density, shape and accent.
- *  - Galaxy Native: rounded, airy, large touch targets, soft accent.
- *  - Studio Pro: denser, squarer, high-contrast amber accent with monospaced readouts.
+ * S25 Studio design system. Original styling (no Samsung assets). Minimal by rule: neutral greys
+ * that never tint the photo next to them, one accent colour used only for what is on or active,
+ * and no outlines or dividers where spacing does the job. Two interface styles share the components:
+ *  - Galaxy Native: blue accent, roomier controls.
+ *  - Studio Pro: amber accent, denser controls.
  */
 @Immutable
 data class StudioTokens(
@@ -45,7 +46,7 @@ data class StudioTokens(
 
 val LocalStudio = staticCompositionLocalOf {
     StudioTokens(UiStyle.GALAXY_NATIVE, Color(0xFF4FA3FF), Color.Black, Color(0xFFFFB020), Color(0xFF3DDC84),
-        Color(0x99000000), 28.dp, 14.dp, 56.dp, FontFamily.Default, 12.dp)
+        Color(0xA6000000), 24.dp, 16.dp, 56.dp, FontFamily.Default, 12.dp)
 }
 
 /**
@@ -54,9 +55,9 @@ val LocalStudio = staticCompositionLocalOf {
  */
 internal fun studioTokens(style: UiStyle) = when (style) {
     UiStyle.GALAXY_NATIVE -> StudioTokens(style, Color(0xFF4FA3FF), Color(0xFF00182F), Color(0xFFFFB020), Color(0xFF3DDC84),
-        Color(0xA6000000), 28.dp, 16.dp, 56.dp, FontFamily.Default, 12.dp)
+        Color(0xA6000000), 24.dp, 16.dp, 56.dp, FontFamily.Default, 12.dp)
     UiStyle.STUDIO_PRO -> StudioTokens(style, Color(0xFFFFB300), Color(0xFF1F1400), Color(0xFFFF5A36), Color(0xFF7CFF6B),
-        Color(0xB3000000), 10.dp, 6.dp, 48.dp, FontFamily.Monospace, 8.dp)
+        Color(0xB3000000), 20.dp, 12.dp, 48.dp, FontFamily.Default, 8.dp)
 }
 
 /**
@@ -70,37 +71,37 @@ internal fun studioColorScheme(style: UiStyle, dark: Boolean): ColorScheme {
     return if (dark) darkColorScheme(
         primary = t.accent, onPrimary = t.accentOn,
         primaryContainer = if (pro) Color(0xFF4A3300) else Color(0xFF0D3A66), onPrimaryContainer = if (pro) Color(0xFFFFDDA6) else Color(0xFFD4E6FF),
-        secondary = Color(0xFF9DB4CC), onSecondary = Color(0xFF0B1A29),
-        secondaryContainer = Color(0xFF2A3440), onSecondaryContainer = Color(0xFFDCE6F1),
+        secondary = Color(0xFFC8C8C8), onSecondary = Color(0xFF141414),
+        secondaryContainer = Color(0xFF2E2E2E), onSecondaryContainer = Color(0xFFF2F2F2),
         tertiary = Color(0xFF7FD3C4), onTertiary = Color(0xFF00201B),
         tertiaryContainer = Color(0xFF1F3B36), onTertiaryContainer = Color(0xFFC9F1E9),
-        background = Color(0xFF0B0D10), onBackground = Color(0xFFE8EEF5),
-        surface = Color(0xFF14171C), onSurface = Color(0xFFE8EEF5),
-        surfaceVariant = Color(0xFF1E232A), onSurfaceVariant = Color(0xFFB8C2CE),
+        background = Color.Black, onBackground = Color(0xFFF2F2F2),
+        surface = Color.Black, onSurface = Color(0xFFF2F2F2),
+        surfaceVariant = Color(0xFF232323), onSurfaceVariant = Color(0xFFB3B3B3),
         surfaceTint = t.accent,
-        surfaceDim = Color(0xFF0B0D10), surfaceBright = Color(0xFF2A3038),
-        surfaceContainerLowest = Color(0xFF080A0C), surfaceContainerLow = Color(0xFF111418), surfaceContainer = Color(0xFF171B20),
-        surfaceContainerHigh = Color(0xFF1E232A), surfaceContainerHighest = Color(0xFF262C34),
-        inverseSurface = Color(0xFFE8EEF5), inverseOnSurface = Color(0xFF14171C), inversePrimary = if (pro) Color(0xFF8A5A00) else Color(0xFF0B63CE),
-        outline = Color(0xFF6B7682), outlineVariant = Color(0xFF3A434E),
+        surfaceDim = Color.Black, surfaceBright = Color(0xFF2E2E2E),
+        surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF161616), surfaceContainer = Color(0xFF1C1C1C),
+        surfaceContainerHigh = Color(0xFF222222), surfaceContainerHighest = Color(0xFF2A2A2A),
+        inverseSurface = Color(0xFFF2F2F2), inverseOnSurface = Color(0xFF161616), inversePrimary = if (pro) Color(0xFF8A5A00) else Color(0xFF0B63CE),
+        outline = Color(0xFF757575), outlineVariant = Color(0xFF333333),
         error = Color(0xFFFF5A5A), onError = Color(0xFF2D0000), errorContainer = Color(0xFF5A1010), onErrorContainer = Color(0xFFFFDAD6),
         scrim = Color.Black,
     ) else lightColorScheme(
         primary = if (pro) Color(0xFF8A5A00) else Color(0xFF0B63CE), onPrimary = Color.White,
         primaryContainer = if (pro) Color(0xFFFFDDA6) else Color(0xFFD4E6FF), onPrimaryContainer = if (pro) Color(0xFF281800) else Color(0xFF001C3A),
-        secondary = Color(0xFF4C5F73), onSecondary = Color.White,
-        secondaryContainer = Color(0xFFDCE6F1), onSecondaryContainer = Color(0xFF0B1A29),
+        secondary = Color(0xFF4A4A4A), onSecondary = Color.White,
+        secondaryContainer = Color(0xFFE2E2E2), onSecondaryContainer = Color(0xFF161616),
         tertiary = Color(0xFF006B5E), onTertiary = Color.White,
         tertiaryContainer = Color(0xFFC9F1E9), onTertiaryContainer = Color(0xFF00201B),
-        background = Color(0xFFF6F8FA), onBackground = Color(0xFF111418),
-        surface = Color.White, onSurface = Color(0xFF111418),
-        surfaceVariant = Color(0xFFE9EDF2), onSurfaceVariant = Color(0xFF46505C),
+        background = Color(0xFFF7F7F7), onBackground = Color(0xFF161616),
+        surface = Color(0xFFF7F7F7), onSurface = Color(0xFF161616),
+        surfaceVariant = Color(0xFFECECEC), onSurfaceVariant = Color(0xFF565656),
         surfaceTint = if (pro) Color(0xFF8A5A00) else Color(0xFF0B63CE),
-        surfaceDim = Color(0xFFDCE1E7), surfaceBright = Color.White,
-        surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF6F8FA), surfaceContainer = Color(0xFFF0F3F6),
-        surfaceContainerHigh = Color(0xFFEAEEF2), surfaceContainerHighest = Color(0xFFE3E8ED),
-        inverseSurface = Color(0xFF2A3038), inverseOnSurface = Color(0xFFEEF2F6), inversePrimary = if (pro) Color(0xFFFFB300) else Color(0xFF4FA3FF),
-        outline = Color(0xFF737D88), outlineVariant = Color(0xFFC2CAD3),
+        surfaceDim = Color(0xFFDEDEDE), surfaceBright = Color.White,
+        surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color.White,
+        surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFE8E8E8),
+        inverseSurface = Color(0xFF2E2E2E), inverseOnSurface = Color(0xFFF2F2F2), inversePrimary = if (pro) Color(0xFFFFB300) else Color(0xFF4FA3FF),
+        outline = Color(0xFF757575), outlineVariant = Color(0xFFDADADA),
         // Studio Pro's brown-amber primary and a brick red look the same with deuteranopia, so Pro uses a crimson error.
         error = if (pro) Color(0xFFB0005A) else Color(0xFFB3261E), onError = Color.White, errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
         scrim = Color.Black,
@@ -113,13 +114,15 @@ fun S25Theme(style: UiStyle, mode: ThemeMode, content: @Composable () -> Unit) {
     val t = studioTokens(style)
     val scheme = studioColorScheme(style, dark)
     val typography = Typography(
-        titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 22.sp),
-        titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 17.sp),
+        titleLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 28.sp),
+        titleMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 23.sp),
+        titleSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
+        bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
         bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 21.sp),
         bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
         labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 15.sp),
-        labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 13.sp, fontFamily = t.readoutFont),
-        labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, fontFamily = t.readoutFont),
+        labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 13.sp, fontFamily = t.readoutFont, fontFeatureSettings = "tnum"),
+        labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, fontFamily = t.readoutFont, fontFeatureSettings = "tnum"),
     )
     val shapes = Shapes(
         small = RoundedCornerShape(t.cornerSmall), medium = RoundedCornerShape(t.cornerSmall), large = RoundedCornerShape(t.cornerLarge),

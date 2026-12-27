@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,6 +25,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.s25studio.camera.ui.components.SecondaryButton
 import com.s25studio.camera.processing.AiStatus
 import com.s25studio.camera.ui.EditorUiState
 import com.s25studio.camera.ui.EditorViewModel
@@ -39,12 +39,12 @@ fun CoachPanel(ui: EditorUiState, vm: EditorViewModel) {
     var asking by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.checkCoach() }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (val st = c.status) {
             null -> Small("Checking whether Gemini Nano works on this phone…")
             is AiStatus.Unavailable -> {
                 Small(st.reason, error = true)
-                OutlinedButton(onClick = vm::checkCoach) { Text("Check again") }
+                SecondaryButton(onClick = vm::checkCoach) { Text("Check again") }
             }
             AiStatus.NeedsDownload -> {
                 Small("Your phone supports Gemini Nano, but Android has to download it once. That needs the internet; after that the coach works offline. " +
@@ -55,7 +55,7 @@ fun CoachPanel(ui: EditorUiState, vm: EditorViewModel) {
             AiStatus.Ready -> {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = vm::coachPhoto, enabled = c.busy == null) { Text(if (c.advice == null) "Coach this photo" else "Coach again") }
-                    OutlinedButton(onClick = { asking = true }, enabled = c.busy == null) { Text("Ask for an edit") }
+                    SecondaryButton(onClick = { asking = true }, enabled = c.busy == null) { Text("Ask for an edit") }
                 }
                 c.busy?.let { Small(it, live = true) }
             }
@@ -72,7 +72,7 @@ fun CoachPanel(ui: EditorUiState, vm: EditorViewModel) {
                 Heading("Edits to try")
                 a.edits.forEachIndexed { i, e ->
                     val applied = ui.coachApplied(i)
-                    OutlinedButton(onClick = { vm.applyCoachEdit(i) }, enabled = !applied && c.busy == null,
+                    SecondaryButton(onClick = { vm.applyCoachEdit(i) }, enabled = !applied && c.busy == null,
                         modifier = Modifier.semantics { contentDescription = if (applied) "${e.label}, applied" else "Apply ${e.label}" }) {
                         Text(if (applied) "${e.label} (applied)" else e.label)
                     }
