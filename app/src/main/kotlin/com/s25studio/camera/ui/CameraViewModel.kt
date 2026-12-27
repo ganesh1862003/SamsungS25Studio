@@ -621,7 +621,12 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         if (p != null && _ui.value.mode != CameraMode.PRO_MANUAL) applyPreset(p) else scheduleApply()
     }
 
-    fun setZoom(r: Float) { updateSettings { it.copy(zoomRatio = r) } }
+    /** Held while frames are being taken: a merge of frames at two zooms would be spoiled. The timer's countdown is fine. */
+    fun setZoom(r: Float) {
+        val ui = _ui.value
+        if (ui.busy && ui.progress !is CaptureProgress.Countdown) { _ui.update { it.copy(message = "Zoom again once this photo is taken") }; return }
+        updateSettings { it.copy(zoomRatio = r) }
+    }
 
     fun tapFocus(x: Float, y: Float) { lastTapMs = System.currentTimeMillis(); g.camera.focusAt(x, y, _ui.value.settings.metering) }
     @Volatile private var lastTapMs = 0L

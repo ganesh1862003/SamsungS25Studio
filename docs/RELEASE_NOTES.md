@@ -7,6 +7,8 @@ After a preview.44 sky photo that came out soft, with a white patch around the s
 - **The sun in a daytime sky** makes Auto Scene merge a darker, a normal and a brighter frame, so the clouds around the sun and the buildings below keep more detail. The S25's fastest shutter limits how much darker the first frame can be.
 - **The card tells you when the mode doesn't fit**, such as a sky in Food mode, with a button for Auto Scene.
 - **A sky now suggests the new "Sky & Clouds" preset**, not "Mountains & Valleys".
+- **"Use 3x" now has its button.** At 10x the card said to tap Use 3x, but the button only appeared below 3x. The card also no longer suggests Night, HDR or Sports mode while that mode is on.
+- **"Hold steady 3/4" replaces "Night stack 3/4"** while Auto Scene merges frames, since it also does this by day when zoomed in. Zoom stays put until the frames are taken.
 
 # S25 Camera Studio 0.9.0-preview.44: the photos taken most, selfies and portraits
 

@@ -337,7 +337,7 @@ class CapturePipeline(
         } else camera.lockAutoExposure(true)
         try {
             for (i in 0 until n) {
-                progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Night stack"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN, Stacker.Mode.TRAILS -> "Light trails" }))
+                progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Hold steady"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN, Stacker.Mode.TRAILS -> "Light trails" }))
                 val f = File(media.tempDir(), "stack_$i.jpg")
                 camera.captureJpegToFile(f)
                 val bytes = f.readBytes(); f.delete()

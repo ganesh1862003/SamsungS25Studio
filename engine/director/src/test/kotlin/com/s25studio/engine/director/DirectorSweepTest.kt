@@ -46,7 +46,7 @@ class DirectorSweepTest {
         val problems = mutableListOf<String>()
         var reports = 0
         for (c in cases) for (lens in listOf(TestDevices.flagshipWide, front)) for (zoom in if (lens === front) listOf(1f) else listOf(1f, 3f, 10f))
-        for (mode in listOf(CameraMode.AUTO_SCENE, CameraMode.PORTRAIT, CameraMode.FOOD)) {
+        for (mode in listOf(CameraMode.AUTO_SCENE, CameraMode.PORTRAIT, CameraMode.FOOD, CameraMode.NIGHT, CameraMode.SPORTS, CameraMode.HDR)) {
             val d = SmartDirector({ PresetLibrary.all }, PresetEngine(dev, ModeCompatibility(dev, true)), stabilityFrames = 2)
             val faces = List(c.faces) { i -> FaceBox(0.42f + i * 0.12f - (c.faces - 1) * 0.06f, 0.3f, 0.52f + i * 0.12f - (c.faces - 1) * 0.06f, 0.42f) }
             val motion = MotionReadout(c.shake, c.tripod, 0f, if (c.name.contains("sky")) -60f else 0f)
@@ -66,10 +66,14 @@ class DirectorSweepTest {
                 // Past the 3x lens the crop is the problem: the first fix is the lens, not Night mode.
                 if (zoom > 3.5f && w.shake && w.action == QuickFix.NIGHT_MODE) problems += "$where: offers Night mode for shake at a crop zoom"
                 val m = w.message.lowercase()
+                // The card's button must be there and do something, at this zoom and in this mode.
+                val stops = if (lens === front) listOf(1f) else listOf(0.6f, 1f, 2f, 3f, 10f)
+                if (w.action?.usable(zoom, mode, stops) == false) problems += "$where: \"${w.message}\" but ${w.action} does nothing here"
                 jargon.firstOrNull { m.contains(it) }?.let { problems += "$where: jargon '$it' in \"${w.message}\"" }
                 if (w.severity == Severity.WARNING && w.action == null && remedyWords.none { m.contains(it) })
                     problems += "$where: \"${w.message}\" has no button and doesn't say what to do"
             }
+            for (t in r.expert) if (t.action == QuickFix.ZOOM_3X && t.action?.usable(zoom, mode, listOf(0.6f, 1f, 2f, 3f, 10f)) == false) problems += "${c.name} %.0fx: tip \"${t.message}\" has no working button".format(zoom)
             for (t in r.expert) t.message.lowercase().let { m -> jargon.firstOrNull { m.contains(it) }?.let { problems += "${c.name}: tip jargon '$it' in \"${t.message}\"" } }
         }
         println("Director sweep: $reports reports, ${problems.size} problems"); problems.distinct().forEach { println("  $it") }

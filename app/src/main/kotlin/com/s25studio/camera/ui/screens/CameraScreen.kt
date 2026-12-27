@@ -267,18 +267,8 @@ fun CameraScreen(
                 val sunsetting = !mooning && cam.readout.iso != null && vm.autoSunset()
                 val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(mooning && (it.shake || it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE || it.action == com.s25studio.engine.director.QuickFix.ZOOM_1X)) && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) && !(freezing && it.shake) && !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) }
                 // With nothing wrong, the card shows the photographer's best tip for this frame instead.
-                fun usable(a: com.s25studio.engine.director.QuickFix?, m: CameraMode? = null): Boolean = when (a) {
-                    null -> true
-                    com.s25studio.engine.director.QuickFix.NIGHT_MODE -> ui.mode != CameraMode.NIGHT && ui.availability[CameraMode.NIGHT]?.available == true
-                    com.s25studio.engine.director.QuickFix.ZOOM_1X -> cam.zoomRatio > 1.2f || cam.zoomRatio < 0.9f
-                    com.s25studio.engine.director.QuickFix.ZOOM_2X -> kotlin.math.abs(cam.zoomRatio - 2f) > 0.2f && ui.lensOptions.any { kotlin.math.abs(it.zoomRatio - 2f) < 0.1f }
-                    com.s25studio.engine.director.QuickFix.ZOOM_3X -> cam.zoomRatio < 2.5f && ui.lensOptions.any { kotlin.math.abs(it.zoomRatio - 3f) < 0.1f }
-                    com.s25studio.engine.director.QuickFix.HDR_MODE -> ui.mode != CameraMode.HDR && ui.availability[CameraMode.HDR]?.available == true
-                    com.s25studio.engine.director.QuickFix.MATCH_LIGHT, com.s25studio.engine.director.QuickFix.EXPOSE_MOON,
-                    com.s25studio.engine.director.QuickFix.EV_UP, com.s25studio.engine.director.QuickFix.EV_DOWN -> true
-                    com.s25studio.engine.director.QuickFix.SWITCH_MODE -> m != null && m != ui.mode && ui.availability[m]?.available == true
-                    com.s25studio.engine.director.QuickFix.SPORTS_MODE -> ui.mode != CameraMode.SPORTS && ui.availability[CameraMode.SPORTS]?.available == true
-                }
+                fun usable(a: com.s25studio.engine.director.QuickFix?, m: CameraMode? = null): Boolean =
+                    a == null || a.usable(cam.zoomRatio, ui.mode, ui.lensOptions.map { it.zoomRatio }, m) { ui.availability[it]?.available == true }
                 // A tip whose one-tap fix can't run here (that mode is unavailable, already at 3x) is skipped,
                 // unless it is advice without a button.
                 val tip = if (warn == null) rep.expert.firstOrNull { !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) && !(mooning && it.action == com.s25studio.engine.director.QuickFix.EXPOSE_MOON) && !(sunsetting && it.action == com.s25studio.engine.director.QuickFix.EV_DOWN) && (it.action == null || usable(it.action, it.mode)) } else null
