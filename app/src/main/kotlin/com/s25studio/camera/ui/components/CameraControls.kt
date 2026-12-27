@@ -31,6 +31,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -99,9 +100,14 @@ fun CameraTopRow(style: String, styleDescription: String, onStyle: () -> Unit, s
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(50))
                 .clickable(role = Role.Button, onClickLabel = "Change photo style", onClick = onStyle)
-                .semantics(mergeDescendants = true) { contentDescription = styleDescription }
-                .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                Text(style, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                .semantics(mergeDescendants = true) { contentDescription = styleDescription }, contentAlignment = Alignment.Center) {
+                // The pill and arrow say it opens something, and keep the name readable over a bright picture.
+                Row(Modifier.clip(RoundedCornerShape(50)).background(Color(0xCC262626)).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(style, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.Outlined.ArrowDropDown, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
             }
         }
         end()
