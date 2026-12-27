@@ -9,13 +9,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Cameraswitch
+import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.FlashOff
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -33,18 +44,32 @@ import com.s25studio.camera.ui.EditorViewModel
 import com.s25studio.camera.ui.LibraryViewModel
 import com.s25studio.camera.ui.PresetsViewModel
 import com.s25studio.camera.ui.SettingsViewModel
+import com.s25studio.camera.ui.components.CameraLayout
+import com.s25studio.camera.ui.components.CameraMenu
+import com.s25studio.camera.ui.components.CameraTopRow
+import com.s25studio.camera.ui.components.DirectorCard
+import com.s25studio.camera.ui.components.GridOverlay
 import com.s25studio.camera.ui.components.Histogram
+import com.s25studio.camera.ui.components.LevelIndicator
+import com.s25studio.camera.ui.components.ModeStrip
+import com.s25studio.camera.ui.components.ShutterRow
+import com.s25studio.camera.ui.components.ZoomTray
 import com.s25studio.camera.ui.components.Pill
 import com.s25studio.camera.ui.components.ReadoutRow
 import com.s25studio.camera.ui.components.ShutterButton
 import com.s25studio.camera.ui.screens.DirectorSheet
 import com.s25studio.camera.ui.screens.EditorScreen
 import com.s25studio.camera.ui.screens.LibraryScreen
+import com.s25studio.camera.ui.screens.LookPickerSheet
 import com.s25studio.camera.ui.screens.LooksScreen
 import com.s25studio.camera.ui.screens.PermissionScreen
 import com.s25studio.camera.ui.screens.PresetsScreen
 import com.s25studio.camera.ui.screens.SettingsScreen
 import com.s25studio.camera.ui.theme.S25Theme
+import com.s25studio.core.model.CameraMode
+import com.s25studio.core.model.ImageFormat
+import com.s25studio.core.model.LookId
+import com.s25studio.core.model.ProcessingLevel
 import com.s25studio.engine.preset.PresetLibrary
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
@@ -195,6 +220,51 @@ class ScreenQualityTest(private val v: Variant) {
 
     @Test fun smartDirectorSheet() = render("director_sheet") {
         DirectorSheet(Fixtures.directorReport(), PresetLibrary.all.first().let { listOf("${it.name}: ${it.mode.title}") }) {}
+    }
+
+    /** The camera screen's layout and controls around a still picture (the live camera is covered by the emulator suite). */
+    private fun cameraScreen(name: String, message: String?, scene: List<Color>) = render(name, mayTruncate = setOf("Bright background: Auto will merge 3 exposures to keep it, and the face bright")) {
+        CameraLayout(
+            viewfinder = {
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(scene)))
+                GridOverlay(com.s25studio.core.model.GridType.THIRDS)
+                LevelIndicator(1.5f)
+            },
+            top = { overlaps ->
+                CameraTopRow("Vibrant", "Photo style: Vibrant Professional look", {},
+                    start = {
+                        CameraMenu(listOf(Triple("Library", Icons.Outlined.Collections, "library")), {}, {}, Modifier.size(48.dp))
+                    },
+                    end = {
+                        IconButton({}, Modifier.size(48.dp)) { Icon(Icons.Outlined.FlashOff, "Flash off", tint = Color.White) }
+                        IconButton({}, Modifier.size(48.dp)) { Icon(Icons.Outlined.Tune, "Manual controls", tint = Color.White) }
+                    })
+                ReadoutRow(listOf("ISO" to "26", "" to "1/14655", "" to "4800K"), Modifier.align(Alignment.CenterHorizontally), scrim = overlaps)
+                if (message != null) Histogram(Fixtures.stats(hi = 0.05f), Modifier.padding(top = 12.dp))
+            },
+            bottom = { overlaps ->
+                Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DirectorCard(Icons.Outlined.AutoAwesome, Color.White, if (message == null) "Sky · Sunny" else "Person · Backlit", message, "Smart Director", {},
+                        action = if (message == null) null else ({ Pill("HDR", true, {}) }))
+                    ZoomTray(listOf("0.6x" to null, "1x" to null, "2x" to null, "3x" to null, "10x" to null), 2, {})
+                }
+                ModeStrip(CameraMode.AUTO_SCENE, emptyMap(), overlaps, {})
+                ShutterRow(Modifier.background(if (overlaps) Color(0xA6000000) else Color.Transparent)) {
+                    Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF6E7F8D)))
+                    ShutterButton(busy = false, recordingLike = false, onClick = {})
+                    IconButton({}, Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f))) { Icon(Icons.Outlined.Cameraswitch, "Switch camera", tint = Color.White) }
+                }
+            },
+        )
+    }
+
+    @Test fun camera() = cameraScreen("camera", null, listOf(Color(0xFF5B7086), Color(0xFFB9C3CC), Color(0xFF39424A)))
+
+    @Test fun cameraWithTipOnBrightScene() = cameraScreen("camera_tip", "Bright background: Auto will merge 3 exposures to keep it, and the face bright",
+        listOf(Color.White, Color(0xFFBFD9FF), Color(0xFFFFF4D6)))
+
+    @Test fun photoStyleSheet() = render("photo_style") {
+        LookPickerSheet(LookId.VIB, 0.8f, ProcessingLevel.STOCK, {}, ImageFormat.JPEG_MAX, listOf(ImageFormat.JPEG, ImageFormat.JPEG_MAX, ImageFormat.RAW_PLUS_JPEG), {}) { _, _ -> }
     }
 
     /**

@@ -16,8 +16,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -35,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.s25studio.camera.ui.components.SecondaryButton
 import com.s25studio.camera.camera.CameraState
 import com.s25studio.camera.ui.CameraUiState
 import com.s25studio.camera.ui.CameraViewModel
@@ -62,7 +71,7 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
     // (instead of a tab that only says it doesn't apply).
     val tabs = ManualTab.entries.filter { it != ManualTab.EV || !s.isManualExposure }
     val tab = if (chosen in tabs) chosen else ManualTab.ISO
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(t.cornerLarge)).background(t.overlayScrim).padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(t.cornerLarge)).background(t.overlayScrim).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             tabs.forEach { m ->
                 val locked = when (m) { ManualTab.ISO -> ui.locks.iso; ManualTab.SHUTTER -> ui.locks.shutter; ManualTab.EV -> ui.locks.ev; ManualTab.WB -> ui.locks.whiteBalance; ManualTab.FOCUS -> ui.locks.focus; ManualTab.METER -> ui.locks.metering; else -> false }
@@ -70,7 +79,7 @@ fun ManualPanel(vm: CameraViewModel, ui: CameraUiState, cam: CameraState) {
             }
         }
         if (ui.locks.any) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Settings marked • are yours: presets, Smart Director and live calibration won't change them.",
+            Text("Settings marked • are yours. Nothing else changes them.",
                 Modifier.weight(1f), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
             Pill("Reset to auto", false, { vm.resetToAuto() }, Modifier.padding(start = 6.dp))
         }
@@ -199,63 +208,59 @@ private fun List<Int>.indexOfNearest(v: Int) = indices.minByOrNull { kotlin.math
 private fun List<Long>.indexOfNearestL(v: Long) = indices.minByOrNull { kotlin.math.abs(kotlin.math.ln(this[it].toDouble()) - kotlin.math.ln(v.coerceAtLeast(1).toDouble())) } ?: 0
 private fun List<Float>.indexOfNearestF(v: Float) = indices.minByOrNull { kotlin.math.abs(this[it] - v) } ?: 0
 
+/**
+ * What Smart Director sees and suggests. The suggestion and its button come first; how sure it is
+ * and where each suggestion comes from open with "Show details".
+ */
 @Composable
 fun DirectorSheet(report: DirectorReport?, presetNotes: List<String>, onApply: () -> Unit) {
+    var details by remember { mutableStateOf(false) }
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    @Composable fun part(text: String) = Text(text, Modifier.padding(top = 20.dp, bottom = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = quiet)
+    @Composable fun note(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = quiet)
     Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
-        Text("Smart Director", style = MaterialTheme.typography.titleLarge)
-        if (report == null) { Text("Point the camera at a scene to start analysis.", style = MaterialTheme.typography.bodyMedium); return@Column }
-        Spacer(Modifier.height(8.dp))
-        Text("${report.subject.value.label} · ${report.lighting.value.label} · ${report.environment.value.label}", style = MaterialTheme.typography.titleMedium)
-        LinearProgressIndicator(progress = { report.overallConfidence }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
-        Text("Confidence ${(report.overallConfidence * 100).toInt()}%" + (report.sceneEv100?.let { " · scene EV100 %.1f".format(it) } ?: ""), style = MaterialTheme.typography.bodySmall)
-        (report.subject.evidence + report.lighting.evidence).take(5).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (report == null) { Text("Point the camera at a scene to start.", style = MaterialTheme.typography.bodyMedium); return@Column }
+        Text(report.subject.value.label, style = MaterialTheme.typography.titleLarge)
+        note("${report.lighting.value.label} · ${report.environment.value.label}")
+        Button(onClick = onApply, enabled = report.proposed != null, modifier = Modifier.padding(top = 16.dp).fillMaxWidth().heightIn(min = 52.dp)) { Text("Apply suggestions") }
 
         if (report.warnings.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp)); Text("Warnings", style = MaterialTheme.typography.titleMedium)
+            part("Watch out")
             report.warnings.forEach { w ->
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    Text((if (w.severity == Severity.WARNING) "⚠ " else "• ") + w.message, color = if (w.severity == Severity.WARNING) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
-                    w.fix?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(if (w.severity == Severity.WARNING) Icons.Outlined.WarningAmber else Icons.Outlined.Info, if (w.severity == Severity.WARNING) "Warning" else "Note",
+                        Modifier.size(20.dp), tint = if (w.severity == Severity.WARNING) MaterialTheme.colorScheme.error else quiet)
+                    Column { Text(w.message, style = MaterialTheme.typography.bodyMedium); w.fix?.let { note(it) } }
                 }
             }
         }
-        if (report.expert.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp)); Text("Photographer's tips", style = MaterialTheme.typography.titleMedium)
+        if (report.expert.isNotEmpty() || report.composition.isNotEmpty()) {
+            part("Tips")
             report.expert.forEach { t ->
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    Text("• " + t.message, style = MaterialTheme.typography.bodyMedium)
-                    Text("Seen: " + t.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Column(Modifier.padding(vertical = 4.dp)) { Text(t.message, style = MaterialTheme.typography.bodyMedium); if (details) note("Seen: " + t.why) }
             }
+            report.composition.forEach { Text(it.message, Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium) }
         }
-        Spacer(Modifier.height(12.dp)); Text("Recommendations", style = MaterialTheme.typography.titleMedium)
+        part("Suggested settings")
         report.recommendations.forEach { r ->
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(r.title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(110.dp))
-                    Text(r.value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                    Text("${(r.confidence * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(r.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = quiet)
+                    Text(r.value, Modifier.weight(1.4f), style = MaterialTheme.typography.bodyMedium)
                 }
-                Text(r.explanation, style = MaterialTheme.typography.bodySmall)
-                Text(r.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                note(r.explanation)
+                if (details) note("${(r.confidence * 100).toInt()}% sure · ${r.source}")
             }
         }
-        if (report.composition.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp)); Text("Composition", style = MaterialTheme.typography.titleMedium)
-            report.composition.forEach { Text("• ${it.message}", style = MaterialTheme.typography.bodyMedium) }
+        if (report.skippedBecauseLocked.isNotEmpty()) note("Your locked settings stay as they are: ${report.skippedBecauseLocked.joinToString()}")
+        if (details) {
+            part("How it was worked out")
+            note("Scene ${(report.overallConfidence * 100).toInt()}% sure" + (report.sceneEv100?.let { " · scene EV100 %.1f".format(it) } ?: ""))
+            (report.subject.evidence + report.lighting.evidence).take(5).forEach { note(it) }
+            if (presetNotes.isNotEmpty()) { part("Current preset"); presetNotes.forEach { note(it) } }
+            note("Scene labels, objects and faces come from models on this phone. Nothing is sent anywhere.")
         }
-        if (report.skippedBecauseLocked.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text("Your locked settings stay as they are: ${report.skippedBecauseLocked.joinToString()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-        presetNotes.takeIf { it.isNotEmpty() }?.let { notes ->
-            Spacer(Modifier.height(8.dp)); Text("Current preset notes", style = MaterialTheme.typography.titleMedium)
-            notes.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-        }
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = onApply, enabled = report.proposed != null, modifier = Modifier.fillMaxWidth().height(LocalStudio.current.touchTarget)) { Text("Apply recommendations") }
-        Text("Scene labels, objects and faces come from on-device ML Kit models (no network). Camera settings are derived from those results, the camera's exposure metadata and the gyroscope by S25 Studio's explainable rule engine.",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
+        TextButton(onClick = { details = !details }, modifier = Modifier.padding(top = 8.dp)) { Text(if (details) "Hide details" else "Show details") }
     }
 }
 
@@ -266,12 +271,13 @@ fun PermissionScreen(denied: Boolean, onRequest: () -> Unit) {
         // Scrollable so nothing is cut off at large font sizes on small screens.
         Column(Modifier.verticalScroll(rememberScrollState()).padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Icon(Icons.Outlined.PhotoCamera, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
             Text("S25 Camera Studio", style = MaterialTheme.typography.titleLarge)
-            Text("Camera access is needed to take photos. All scene analysis runs on this phone; nothing is uploaded and no account is required.",
+            Text("Allow the camera to take photos. Everything runs on this phone; nothing is uploaded.",
                 style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             if (denied) Text("Permission was denied. You can grant it in system Settings > Apps > S25 Camera Studio > Permissions.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             Button(onClick = onRequest) { Text("Allow camera") }
-            if (denied) androidx.compose.material3.OutlinedButton(onClick = {
+            if (denied) SecondaryButton(onClick = {
                 val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     android.net.Uri.fromParts("package", ctx.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 runCatching { ctx.startActivity(intent) }

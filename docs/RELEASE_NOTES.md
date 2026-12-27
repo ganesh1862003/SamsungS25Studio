@@ -1,3 +1,15 @@
+# S25 Camera Studio: next preview, a minimal redesign
+
+- **The picture is no longer covered.** On the S25 the modes and the shutter now sit under the 4:3 picture, and the dark band over its lower part is gone.
+- **A quieter camera screen.** The top row is the menu, one button with the current look, flash and manual controls. That button opens Photo style, which holds look, strength, processing and file format together. ISO, shutter and colour stay in one small line; the rest of the readout appears with the manual controls.
+- **The scene card is one line** while all is well. The tip and its button appear only when there is something to say.
+- **The lens in use** ("Telephoto, 66 mm") shows for a moment when it changes, and always with the manual controls. After a pinch, the zoom button shows the real zoom, such as 2.4x.
+- **The current mode is always in view** in the mode strip, also when a button on the card changed it.
+- **The level** shows only when the phone is nearly level. The histogram is off on a new install; Settings > Viewfinder turns it on.
+- **Settings are short.** Seven groups of plain rows, each with one sentence instead of a paragraph. Choices such as Grid or Theme open a small list. Nothing was removed.
+- **Library, Presets, Looks and Editor** share the same calm style: black background, neutral greys that don't tint the photo, one accent colour, no outlines or divider lines. In Presets, favourites moved into each preset's menu.
+- **Tap to focus** now lines up with the picture vertically; before, the black bars above and below it were counted as part of it.
+
 # S25 Camera Studio 0.9.0-preview.45: sky and sun
 
 After a preview.44 sky photo that came out soft, with a white patch around the sun:

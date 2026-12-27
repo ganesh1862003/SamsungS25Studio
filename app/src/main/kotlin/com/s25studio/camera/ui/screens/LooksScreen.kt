@@ -1,11 +1,13 @@
 package com.s25studio.camera.ui.screens
 
+import com.s25studio.camera.ui.components.GroupCard
+import com.s25studio.camera.ui.components.RowText
+import com.s25studio.camera.ui.components.SecondaryButton
 import com.s25studio.camera.ui.theme.scaledAppBarHeight
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -17,13 +19,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -39,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
@@ -47,10 +47,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -101,40 +101,39 @@ fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (Lo
                     preview?.let { Image(it.asImageBitmap(), "Reference chart with ${selected.title}", Modifier.fillMaxWidth().aspectRatio(1.6f).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop) }
                 }
             }
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LabeledSlider("Intensity", intensity, 0f..1.5f, { "${(it * 100).toInt()}%" }) { intensity = it }
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onUseInCamera(selected, intensity) }) { Text("Use in camera") }
+                val isDefault = settings.defaultLook == selected && settings.defaultLookIntensity == intensity
+                SecondaryButton(onClick = { vm.update { it.copy(defaultLook = selected, defaultLookIntensity = intensity) } }, enabled = !isDefault) { Text(if (isDefault) "Your default" else "Set as default") }
+            }
+            Column(Modifier.selectableGroup()) {
                 listOf("Signature" to LookId.signature, "Film" to LookId.filmLooks).forEach { (heading, ids) ->
-                    Text(heading, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-                    ids.forEach { id ->
-                        val def = SignatureLooks.of(id)
-                        Card(Modifier.fillMaxWidth().selectable(selected = id == selected, role = Role.RadioButton) { selected = id }
-                            .then(if (id == selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else Modifier)) {
-                            Column(Modifier.padding(14.dp)) {
-                                Text(id.title, style = MaterialTheme.typography.titleMedium)
-                                Text(def.description.removePrefix("${id.title}: ").replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    GroupCard(heading) {
+                        ids.forEach { id ->
+                            Row(Modifier.fillMaxWidth().selectable(selected = id == selected, role = Role.RadioButton) { selected = id }.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                RowText(id.title, SignatureLooks.of(id).description.removePrefix("${id.title}: ").replaceFirstChar(Char::uppercase), modifier = Modifier.weight(1f))
+                                // Always laid out, so choosing a look doesn't re-wrap its text.
+                                Icon(Icons.Filled.Check, null, Modifier.padding(start = 12.dp).size(22.dp), tint = if (id == selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
                             }
                         }
                     }
                 }
             }
-            LabeledSlider("Intensity", intensity, 0f..1.5f, { "${(it * 100).toInt()}%" }) { intensity = it }
-            Text("Looks are applied in a perceptual colour pipeline with skin-tone protection. Above 100% the look is extrapolated.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onUseInCamera(selected, intensity) }) { Text("Use in camera") }
-                OutlinedButton(onClick = { vm.update { it.copy(defaultLook = selected, defaultLookIntensity = intensity) } }) { Text("Set as default") }
-            }
-            OutlinedButton(onClick = { cubeLauncher.launch("S25_${selected.code}_${(intensity * 100).toInt()}.cube") }) { Text("Export as .cube LUT") }
-            if (settings.defaultLook != LookId.NONE) Text("Current default: ${settings.defaultLook.title} ${(settings.defaultLookIntensity * 100).toInt()}%",
-                style = MaterialTheme.typography.labelMedium)
-            MyLooksSection(vm)
+            MyLooksSection(vm, onExport = { cubeLauncher.launch("S25_${selected.code}_${(intensity * 100).toInt()}.cube") })
             Spacer(Modifier.height(24.dp))
         }
     }
 }
 
-/** Saved looks (from the editor) with share codes, and imported .cube LUTs. */
 @Composable
-private fun MyLooksSection(vm: SettingsViewModel) {
+private fun Hint(text: String) = Text(text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** Saved looks (from the editor) with share codes, and .cube LUTs in and out. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MyLooksSection(vm: SettingsViewModel, onExport: () -> Unit) {
     val saved by vm.savedLooks.collectAsState()
     val luts by vm.luts.collectAsState()
     val msg by vm.message.collectAsState()
@@ -145,33 +144,33 @@ private fun MyLooksSection(vm: SettingsViewModel) {
         uri?.let { vm.importLut(it, it.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "LUT") }
     }
 
-    HorizontalDivider()
-    Text("My looks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-    if (saved.isEmpty()) Text("Save a look from the editor (More > Save as look) to reuse it on other photos or share it.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    saved.forEach { l ->
-        Card(Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(l.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                IconButton(onClick = { clipboard.setText(AnnotatedString(vm.shareCode(l))); vm.copied(l) }) { Icon(Icons.Filled.Share, "Copy share code for ${l.name}") }
-                IconButton(onClick = { deleting = l }) { Icon(Icons.Filled.Delete, "Delete ${l.name}") }
+    GroupCard("My looks") {
+        if (saved.isEmpty()) Hint("Save a look from the editor (More > Save as look) to use it again or share it.")
+        saved.forEach { l ->
+            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(l.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                IconButton(onClick = { clipboard.setText(AnnotatedString(vm.shareCode(l))); vm.copied(l) }) { Icon(Icons.Outlined.Share, "Copy share code for ${l.name}") }
+                IconButton(onClick = { deleting = l }) { Icon(Icons.Outlined.Delete, "Delete ${l.name}") }
             }
         }
-    }
-    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Paste a look code") }, singleLine = true)
-    OutlinedButton(onClick = { vm.importLookCode(code); code = "" }, enabled = code.isNotBlank()) { Text("Import look") }
-
-    HorizontalDivider()
-    Text("LUTs", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-    Text("Import .cube colour LUTs from other apps. They appear in the editor under Looks.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    luts.forEach { l ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("${l.name} (${l.size}³)", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            IconButton(onClick = { vm.deleteLut(l) }) { Icon(Icons.Filled.Delete, "Delete LUT ${l.name}") }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Paste a look code") }, singleLine = true)
+            SecondaryButton(onClick = { vm.importLookCode(code); code = "" }, enabled = code.isNotBlank()) { Text("Import look") }
         }
     }
-    OutlinedButton(onClick = { lutPicker.launch(arrayOf("*/*")) }) { Text("Import .cube LUT") }
+    GroupCard("LUTs") {
+        Hint("Use .cube colour files from other apps in the editor, or take the look chosen above to them.")
+        luts.forEach { l ->
+            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${l.name} (${l.size}³)", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                IconButton(onClick = { vm.deleteLut(l) }) { Icon(Icons.Outlined.Delete, "Delete LUT ${l.name}") }
+            }
+        }
+        androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecondaryButton(onClick = { lutPicker.launch(arrayOf("*/*")) }) { Text("Import .cube LUT") }
+            SecondaryButton(onClick = onExport) { Text("Export as .cube LUT") }
+        }
+    }
     msg?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
 
     deleting?.let { l ->

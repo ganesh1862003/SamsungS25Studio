@@ -47,7 +47,7 @@ import kotlin.math.abs
 fun GridOverlay(type: GridType, modifier: Modifier = Modifier) {
     if (type == GridType.NONE) return
     Canvas(modifier.fillMaxSize()) {
-        val c = Color.White.copy(alpha = 0.35f)
+        val c = Color.White.copy(alpha = 0.25f)
         val w = size.width; val h = size.height
         fun v(x: Float) = drawLine(c, Offset(x, 0f), Offset(x, h), 1.dp.toPx())
         fun hz(y: Float) = drawLine(c, Offset(0f, y), Offset(w, y), 1.dp.toPx())
@@ -62,22 +62,28 @@ fun GridOverlay(type: GridType, modifier: Modifier = Modifier) {
     }
 }
 
-/** Level indicator: a horizon line that turns green within 0.5°. */
+/**
+ * Level indicator: one short horizon line that turns green within 0.5°. It is only drawn while the
+ * phone is within [LEVEL_RANGE] of level (upright or on its side), when levelling is what you are doing.
+ */
 @Composable
 fun LevelIndicator(rollDegrees: Float, modifier: Modifier = Modifier) {
     val t = LocalStudio.current
+    val quarter = kotlin.math.round(rollDegrees / 90f) * 90f
+    val off = rollDegrees - quarter
+    if (abs(off) > LEVEL_RANGE) return
     Canvas(modifier.fillMaxSize().semantics { contentDescription = "Level: %.1f degrees".format(rollDegrees) }) {
-        val level = abs(rollDegrees) < 0.5f
-        val color = if (level) t.ok else Color.White.copy(alpha = 0.8f)
-        val len = size.width * 0.28f
+        val level = abs(off) < 0.5f
+        val len = size.width * 0.12f
         val center = Offset(size.width / 2, size.height / 2)
-        drawLine(Color.White.copy(alpha = 0.5f), Offset(center.x - len * 1.2f, center.y), Offset(center.x - len * 0.9f, center.y), 2.dp.toPx())
-        drawLine(Color.White.copy(alpha = 0.5f), Offset(center.x + len * 0.9f, center.y), Offset(center.x + len * 1.2f, center.y), 2.dp.toPx())
         rotate(-rollDegrees, center) {
-            drawLine(color, Offset(center.x - len * 0.85f, center.y), Offset(center.x + len * 0.85f, center.y), if (level) 3.dp.toPx() else 2.dp.toPx())
+            drawLine(if (level) t.ok else Color.White.copy(alpha = 0.8f), Offset(center.x - len, center.y), Offset(center.x + len, center.y),
+                if (level) 2.5.dp.toPx() else 1.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
         }
     }
 }
+
+private const val LEVEL_RANGE = 10f
 
 @Composable
 fun Histogram(stats: FrameStats?, modifier: Modifier = Modifier) {
@@ -106,7 +112,7 @@ fun ShutterButton(busy: Boolean, recordingLike: Boolean, onClick: () -> Unit, mo
     val t = LocalStudio.current
     val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier.size(78.dp).clip(CircleShape).border(4.dp, Color.White, CircleShape).padding(7.dp)
+        modifier.size(76.dp).clip(CircleShape).border(3.dp, Color.White, CircleShape).padding(7.dp)
             .clip(CircleShape).background(if (recordingLike) t.warning else Color.White)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = if (busy) "Capturing" else "Take photo" },
@@ -146,26 +152,10 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
     }
 }
 
-/** Top-bar setting chip: a small caption saying what it is over its current value, so "Stock" or "NAT" explain themselves. */
-@Composable
-fun LabeledChip(caption: String, value: String, onClick: () -> Unit, description: String, modifier: Modifier = Modifier, active: Boolean = false) {
-    val t = LocalStudio.current
-    Box(modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(12.dp))
-        .clickable(role = Role.Button, onClickLabel = "Change $caption", onClick = onClick)
-        .semantics(mergeDescendants = true) { contentDescription = description }
-        .padding(horizontal = 4.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
-        androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(caption.uppercase(), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Text(value, color = if (active) t.accent else Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
-    }
-}
-
 /**
  * Zoom tray: equal-size round buttons in one shared capsule (as stock cameras do), so the row reads
  * as one control and labels of different lengths ("0.6x", "10x") don't give buttons different widths.
+ * The selected one is plain white, not the accent: the accent is for things that are switched on.
  */
 @Composable
 fun ZoomTray(options: List<Pair<String, String?>>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
@@ -177,10 +167,10 @@ fun ZoomTray(options: List<Pair<String, String?>>, selectedIndex: Int, onSelect:
             Box(Modifier.size(48.dp).clickable(role = Role.Button) { onSelect(i) }
                 .semantics { selected = sel; contentDescription = listOfNotNull("Zoom $label", detail).joinToString(", ") },
                 contentAlignment = Alignment.Center) {
-                Box(Modifier.size(if (sel) 42.dp else 36.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(if (sel) t.accent else Color.Transparent), contentAlignment = Alignment.Center) {
-                    Text(label, color = if (sel) t.accentOn else Color.White, maxLines = 1, softWrap = false,
-                        style = if (sel) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium)
+                Box(Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(if (sel) Color.White else Color.Transparent), contentAlignment = Alignment.Center) {
+                    Text(label, color = if (sel) Color.Black else Color.White, maxLines = 1, softWrap = false,
+                        style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -192,26 +182,30 @@ fun FocusRing(x: Float, y: Float, locked: Boolean, modifier: Modifier = Modifier
     val t = LocalStudio.current
     Canvas(modifier.fillMaxSize()) {
         val c = Offset(x * size.width, y * size.height)
-        drawCircle(if (locked) t.ok else Color.White, radius = 34.dp.toPx(), center = c, style = Stroke(2.dp.toPx()))
+        drawCircle(if (locked) t.ok else Color.White, radius = 34.dp.toPx(), center = c, style = Stroke(1.5.dp.toPx()))
     }
 }
 
+/**
+ * Live camera values as (name, value) in one quiet line. A blank name shows the value alone where
+ * it explains itself ("1/100", "4400K"). [scrim] is for when the line lies on the picture.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReadoutRow(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+fun ReadoutRow(items: List<Pair<String, String>>, modifier: Modifier = Modifier, scrim: Boolean = true) {
     val t = LocalStudio.current
     // Items wrap as whole units (never "1.0" / "x" split across lines), and TalkBack reads one
     // sentence instead of a dozen fragments.
     FlowRow(
-        modifier.clip(RoundedCornerShape(t.cornerSmall)).background(t.overlayScrim).padding(horizontal = 10.dp, vertical = 6.dp)
-            .clearAndSetSemantics { contentDescription = "Camera readout: " + items.joinToString(", ") { (k, v) -> "$k $v" } },
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier.then(if (scrim) Modifier.clip(RoundedCornerShape(t.cornerSmall)).background(t.overlayScrim) else Modifier).padding(horizontal = 10.dp, vertical = 3.dp)
+            .clearAndSetSemantics { contentDescription = "Camera readout: " + items.joinToString(", ") { (k, v) -> "$k $v".trim() } },
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         items.forEach { (k, v) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(k, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false,
-                    modifier = Modifier.padding(end = 3.dp))
-                Text(v, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                if (k.isNotBlank()) Text(k, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false,
+                    modifier = Modifier.padding(end = 4.dp))
+                if (v.isNotBlank()) Text(v, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
             }
         }
     }
