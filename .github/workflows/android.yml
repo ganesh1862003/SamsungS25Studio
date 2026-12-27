@@ -213,6 +213,18 @@ jobs:
             monkey.txt
             startup.txt
             emulator-shots/
+      # Same as screenshots-to-branch, for the real screens with system bars, sheets and keyboard.
+      - name: Commit emulator screenshots (Claude's pull request branches only)
+        if: always() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/') && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          ls emulator-shots/*.png >/dev/null 2>&1 || { echo "No screenshots"; exit 0; }
+          mkdir -p /tmp/emu && cp emulator-shots/*.png /tmp/emu/
+          git fetch -q origin "${{ github.head_ref }}" && git checkout -q -f -B shots FETCH_HEAD
+          rm -rf docs/emulator-screenshots && mkdir -p docs/emulator-screenshots && cp /tmp/emu/*.png docs/emulator-screenshots/
+          git add -A docs/emulator-screenshots
+          if git diff --cached --quiet; then echo "Screenshots unchanged"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "CI: emulator screenshots for review"
+          git push origin "HEAD:${{ github.head_ref }}"
 
   # On Claude's pull request branches only: commit a curated set of the screenshots back to the
   # branch (docs/ui-screenshots) so they can be reviewed in the PR without downloading artifacts.
