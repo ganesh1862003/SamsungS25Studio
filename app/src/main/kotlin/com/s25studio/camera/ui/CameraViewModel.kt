@@ -15,6 +15,7 @@ import com.s25studio.camera.camera.SceneAnalyzer
 import com.s25studio.camera.data.AppSettings
 import com.s25studio.camera.processing.BitmapIO
 import com.s25studio.camera.processing.CaptureMeta
+import com.s25studio.camera.processing.CapturePipeline
 import com.s25studio.camera.processing.CaptureProgress
 import com.s25studio.core.model.CameraMode
 import com.s25studio.core.model.CaptureSettings
