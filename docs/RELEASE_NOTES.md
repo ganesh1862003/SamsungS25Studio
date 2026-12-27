@@ -9,6 +9,9 @@
 - **Settings are short.** Seven groups of plain rows, each with one sentence instead of a paragraph. Choices such as Grid or Theme open a small list. Nothing was removed.
 - **Library, Presets, Looks and Editor** share the same calm style: black background, neutral greys that don't tint the photo, one accent colour, no outlines or divider lines. In Presets, favourites moved into each preset's menu.
 - **Tap to focus focuses where you tap.** The tapped point was sent to the camera as if the picture were turned the way the sensor is (90 degrees from portrait on the S25), so a tap away from the centre focused somewhere else, and the black bars above and below the picture were counted as part of it. Taps now go through the preview's own conversion, which also handles the front camera's mirror image. Following a face or the subject at high zoom gets the same correction.
+- **Checked against Android's design and accessibility rules.** The gap above every screen title was twice as tall as it should be. Clock and battery stay readable when the phone is in light mode and the app is dark, and the other way round. The keyboard no longer covers the field you type in. Nothing is under 12 sp, and at the largest font size the zoom labels grow too and the scene tip shows in full. The chosen mode is a white capsule, like every other chosen option.
+- **TalkBack** reads passing messages, the timer and progress aloud, says "radio button" or "switch" where it is one, can jump between headings, and can compare with the original photo without press and hold. Messages stay longer if you asked Android for more time to read.
+- **Smaller fixes:** deleting a LUT asks first, the preset search has a clear button, messages on Looks show over the page, and allowing the camera in Android's settings works without restarting the app.
 
 # S25 Camera Studio 0.9.0-preview.45: sky and sun
 
