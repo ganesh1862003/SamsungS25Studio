@@ -1,4 +1,4 @@
-# Next build: sharper HDR at night
+# S25 Camera Studio 0.9.0-preview.48: sharper HDR at night
 
 After an HDR photo of a street food stall at night with preview.47, where the lit shops were flat white:
 
@@ -10,6 +10,8 @@ After an HDR photo of a street food stall at night with preview.47, where the li
 - **HDR mode no longer suggests "-0.7 EV"** for washed-out areas, which would darken the whole photo. The card says what HDR will do instead.
 - **The card offers Food mode when you point at food in another mode,** such as HDR, also when it is only fairly sure ("This may be food"). Birds, animals, sports and products get their own mode offered in HDR, Street and Social Media once the app is sure. The offer comes before advice about brightness, but after warnings about blur or darkness.
 - **The button beside the shutter shows your last photo** from the moment the app opens.
+
+- **The self-test's flash lines state their real rule:** at least 80% as bright as the photo without flash, or normal brightness (90/255 or more). A flash lights what is near and the room behind falls darker, so a good flash photo can average darker than a high-ISO photo without flash.
 
 # S25 Camera Studio 0.9.0-preview.47: the moon and the sun in every colour, and better scene recognition
 
