@@ -27,6 +27,9 @@ object HighlightRecovery {
     /** Below this share the blown area is a small disc like the moon; above it, a screen, window or lamp. */
     const val TINY_SHARE = 0.004f
 
+    /** Widest a single small disc under [TINY_SHARE] can be, as a share of the short side (a full circle: 0.08). */
+    const val MOON_MAX_WIDTH = 0.1f
+
     /** How short the extra frame should be: a moon needs the "Looney 11" exposure, a TV or lamp only a few stops. */
     enum class Kind { MOON_LIKE, BRIGHT_AREA }
 
@@ -38,7 +41,9 @@ object HighlightRecovery {
             // A tiny blown spot in a lit scene is a glint (a steel bowl, a glossy mug), not the moon: an
             // 11-stop "moon" frame was taken for food on a tiled floor (S25, preview.41). Glints need no frame.
             share < TINY_SHARE && meanLuma(frame) > MOON_SCENE_MAX_MEAN -> null
-            share < TINY_SHARE -> Kind.MOON_LIKE
+            // The moon is one small disc. Blinds or shirt buttons in a film on a TV, or lamps along a street, are
+            // blown spots spread over a wide area: ten stops shorter they are black (S25, preview.48).
+            share < TINY_SHARE && oneSpot(frame) -> Kind.MOON_LIKE
             else -> Kind.BRIGHT_AREA
         }
     }
@@ -57,6 +62,19 @@ object HighlightRecovery {
         var y = 0
         while (y < frame.height) { var x = 0; while (x < frame.width) { s += Px.luma(frame.pixels[y * frame.width + x]); n++; x += step }; y += step }
         return s / n.coerceAtLeast(1)
+    }
+
+    /** Whether nearly all blown pixels lie in one patch no wider than [MOON_MAX_WIDTH] of the short side. */
+    private fun oneSpot(frame: ArgbImage): Boolean {
+        val step = maxOf(1, frame.width / 512)
+        val xs = ArrayList<Int>(); val ys = ArrayList<Int>()
+        for (y in 0 until frame.height step step) for (x in 0 until frame.width step step)
+            if (Px.luma(frame.pixels[y * frame.width + x]) >= CLIP) { xs += x; ys += y }
+        if (xs.isEmpty()) return false
+        xs.sort(); ys.sort()
+        // A tenth on either side may be stray lights.
+        val a = xs.size / 10; val b = xs.size - 1 - a
+        return maxOf(xs[b] - xs[a], ys[b] - ys[a]) <= minOf(frame.width, frame.height) * MOON_MAX_WIDTH
     }
 
     private fun clippedShare(frame: ArgbImage): Float {

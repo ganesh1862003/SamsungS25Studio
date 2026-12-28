@@ -962,13 +962,23 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private fun screenLook(ui: CameraUiState): CameraUiState =
         if (onScreen(ui) && ui.settings.lookIntensity > SCREEN_LOOK_MAX) ui.copy(settings = ui.settings.copy(lookIntensity = SCREEN_LOOK_MAX)) else ui
 
+    /**
+     * Night mode on a screen or projection takes one frame, as every other mode does and as the card says: a film shows
+     * another picture in each frame of a night merge (S25, 28 Dec: 7 frames of a film, soft, with faint outlines of the others).
+     */
+    private fun screenDrive(ui: CameraUiState): CameraUiState =
+        if (nightOnScreen(ui)) ui.copy(settings = ui.settings.copy(drive = DriveMode.SINGLE)) else ui
+
+    private fun nightOnScreen(ui: CameraUiState): Boolean =
+        ui.mode == CameraMode.NIGHT && ui.settings.drive == DriveMode.NIGHT_STACK && onScreen(ui)
+
     fun shutter() {
         val ui0 = _ui.value
         if (ui0.busy && !ui0.panoramaRunning) return
         if (ui0.mode == CameraMode.PANORAMA) { panorama(); return }
         val lens = activeLens() ?: return
         _ui.update { it.copy(busy = true, progress = null) }
-        val ui = screenLook(ui0)
+        val ui = screenDrive(screenLook(ui0))
         viewModelScope.launch {
             val outcome = runCatching {
                 g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens), autoHdrClip(ui, lens),
@@ -1024,7 +1034,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         if (s.flash && lens.flashAvailable) return null // the flash lights the faces; a fixed fast shutter would fight it
         if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER && s.drive != DriveMode.HDR_STACK) return null
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
-        if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.RAW_STUDIO || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.NIGHT || ui.mode == CameraMode.LONG_EXPOSURE) return null
+        if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.RAW_STUDIO || ui.mode == CameraMode.ASTRO || (ui.mode == CameraMode.NIGHT && !onScreen(ui)) || ui.mode == CameraMode.LONG_EXPOSURE) return null
         if (handheldNightPlan(ui, lens) != null) return null
         val r0 = cameraState.value.readout
         if (onScreen(ui)) return com.s25studio.engine.exposure.PeopleShutter.screen(r0.iso, r0.exposureNs, lens)
@@ -1163,7 +1173,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         if (!appSettings.lowLightMerge) return null
         // The user chose the flash for the dark: one flash frame, not a merge of unlit ones.
         if (s.flash && lens.flashAvailable) return null
-        if (onScreen(ui) && ui.mode != CameraMode.NIGHT) return null
+        if (onScreen(ui)) return null
         if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER && s.drive != DriveMode.HDR_STACK) return null
         if (s.drive == DriveMode.HDR_STACK && (s.iso != null || s.shutterNs != null)) return null
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
