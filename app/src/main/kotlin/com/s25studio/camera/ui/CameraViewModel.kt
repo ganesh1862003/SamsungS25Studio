@@ -450,7 +450,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     val iso = runCatching { androidx.exifinterface.media.ExifInterface(f.absolutePath).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, -1) }.getOrDefault(-1)
                     results += Triple(m, b, iso)
                     val ok = b >= a * 0.8 || b >= 90.0
-                    out += SettingsVerifier.Check("Flash, ${m.label}", "at least as bright as without flash (%.0f/255; %s)".format(a, aInfo), "%.0f/255; %s".format(b, exif(f)),
+                    out += SettingsVerifier.Check("Flash, ${m.label}", "at least 80%% as bright as without flash (%.0f/255; %s) or normal brightness (90/255 or more)".format(a, aInfo), "%.0f/255; %s".format(b, exif(f)),
                         if (ok) SettingsVerifier.Status.OK else SettingsVerifier.Status.MISMATCH)
                 } catch (e: Exception) {
                     out += SettingsVerifier.Check("Flash, ${m.label}", "a flash photo", "failed", SettingsVerifier.Status.NOT_REPORTED, e.message)
