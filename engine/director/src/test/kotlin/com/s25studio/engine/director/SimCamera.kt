@@ -150,6 +150,39 @@ object SimScenes {
         o[0] = l * red + m * 2.2f * edge; o[1] = l + m * 0.75f * edge; o[2] = l * blue + m * 0.35f * edge
     }.withGlare()
 
+    /** Colour of light that has come through the air: white high up, yellow, orange, then red near the horizon or in an eclipse. */
+    enum class Tint(val r: Float, val g: Float, val b: Float) { WHITE(1.04f, 1f, 0.92f), YELLOW(1.35f, 1f, 0.55f), ORANGE(2.2f, 0.75f, 0.35f), RED(2.9f, 0.45f, 0.18f) }
+
+    /**
+     * The moon in any phase: [phase] is the lit share of the disc (0.04 a thin crescent, 1 full), [tilt] the way it leans in degrees.
+     * [skyEv] and [blue]: black at night, blue at dusk and by day, when the sky's light also lies over the moon.
+     */
+    fun moonPhase(zoom: Float, phase: Float, tilt: Float, tint: Tint, moonEv: Double, skyEv: Double = 0.0, blue: Boolean = false, w: Int = 750, h: Int = 1000): SimScene = SimScene.of(w, h) { x, y, o ->
+        val d = moonWidth(zoom) * h / w / 2; val u = (x - 0.49f) / d; val v = (y - 0.45f) * h / w / d; val rr = hypot(u, v)
+        val a = Math.toRadians(tilt.toDouble()); val p = (u * kotlin.math.cos(a) + v * kotlin.math.sin(a)).toFloat(); val q = (-u * kotlin.math.sin(a) + v * kotlin.math.cos(a)).toFloat()
+        val soft = 1.5f / (d * w)
+        // The shadow's edge is half an ellipse from pole to pole.
+        val t = (1f - 2f * phase) * sqrt(maxOf(0f, 1f - q * q))
+        val lit = if (phase >= 0.999f) 1f else smooth(t - soft - 0.03f, t + soft + 0.03f, p)
+        val edge = smooth(1f + soft, 1f - soft, rr) * lit
+        val sky = SimScene.ev(skyEv) * (0.9f + 0.2f * y); val m = SimScene.ev(moonEv) * moonFace(u, v) * edge; val hide = if (blue) 0f else edge
+        o[0] = sky * (if (blue) 0.55f else 0.9f) * (1 - hide) + m * tint.r; o[1] = sky * (if (blue) 0.95f else 1f) * (1 - hide) + m * tint.g; o[2] = sky * (if (blue) 1.9f else 1.1f) * (1 - hide) + m * tint.b
+    }.withGlare()
+
+    /** The sun's disc over dark land: [sunEv] 21 and white when high, down to 9 and deep red in haze at the horizon; [skyEv] the sky, brighter and warmer near the sun. */
+    fun sunDisc(zoom: Float, tint: Tint, sunEv: Double, skyEv: Double, w: Int = 750, h: Int = 1000): SimScene = SimScene.of(w, h) { x, y, o ->
+        val d = moonWidth(zoom) * h / w / 2; val rr = hypot(x - 0.45f, (y - 0.42f) * h / w) / d; val land = y > 0.8f + 0.03f * noise(x * 9f, 2f, 5)
+        val dist = hypot(x - 0.45f, (y - 0.42f) * h / w)
+        if (land) { val l = SimScene.ev(skyEv - 4) * (0.5f + fbm(x * 30f, y * 30f, 77)); o[0] = l * 1.05f; o[1] = l; o[2] = l * 0.7f }
+        else {
+            val glow = exp(-dist * 4f); val l = SimScene.ev(skyEv + 1.3 * glow) * (0.85f + 0.3f * smooth(0.45f, 0.65f, fbm(x * 3f, y * 14f, 31)))
+            val k = glow * (if (tint == Tint.WHITE) 0f else 0.6f)
+            val e = smooth(1f + 1.5f / (d * w), 1f - 1.5f / (d * w), rr); val s = SimScene.ev(sunEv) * e
+            fun mix(c: Float, warm: Float) = c * (1 - k) + warm * k
+            o[0] = l * mix(if (tint == Tint.WHITE) 0.6f else 1.1f, tint.r) * (1 - e) + s * tint.r; o[1] = l * mix(0.95f, tint.g) * (1 - e) + s * tint.g; o[2] = l * mix(if (tint == Tint.WHITE) 1.8f else 0.8f, tint.b) * (1 - e) + s * tint.b
+        }
+    }.withGlare(0.002f)
+
     /** A sunset: the sun low over dark land, warm sky and lit cloud streaks. */
     fun sunset(sun: Boolean = true, w: Int = 1000, h: Int = 750): SimScene = SimScene.of(w, h) { x, y, o ->
         val horizon = 0.7f + 0.02f * noise(x * 9f, 2f, 5)

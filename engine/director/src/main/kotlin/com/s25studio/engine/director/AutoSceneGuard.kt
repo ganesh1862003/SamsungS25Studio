@@ -42,7 +42,7 @@ object AutoSceneGuard {
     fun maybeMoon(obs: SceneObservation?, subject: SubjectType?, sceneEv100: Double?, focalEq35: Double? = null): Boolean {
         val st = obs?.stats ?: return false
         // A light of the moon's size, alone in a dark patch of the view, blown out or not, whatever else is lit.
-        if ((sceneEv100 ?: 99.0) < MOON_MAX_EV && st.p50 < 0.45f && obs.faces.none { it.area >= PORTRAIT_FACE } && moonSpots(obs, focalEq35).isNotEmpty()) return true
+        if ((sceneEv100 ?: 99.0) < MOON_MAX_EV && st.p50 < 0.5f && obs.faces.none { it.area >= PORTRAIT_FACE } && moonSpots(obs, focalEq35).isNotEmpty()) return true
         if (obs.faces.isNotEmpty() || st.p50 >= 0.3f || (sceneEv100 ?: 99.0) >= MOON_MAX_EV || st.highlightClipFraction > 0.06f) return false
         if (obs.labels.any { it.confidence >= 0.4f && it.text.equals("moon", true) }) return true
         if (st.highlightClipFraction <= 0f) return false
@@ -54,11 +54,21 @@ object AutoSceneGuard {
     /** The lights in view that are as big as the moon is at [focalEq35] mm, with nothing but even sky around them, evenest first: leaves
      *  in lamp light and windows are the same size, but never stand alone (S25, 27 Dec: the moon 0.014-0.018, 38 other lights 0.036 up). */
     fun moonSpots(obs: SceneObservation?, focalEq35: Double?): List<LightSpot> {
+        return discs(obs, focalEq35).filter { it.around < 0.5f && it.level - it.around >= 0.15f && it.clutter < (if (it.peak >= 0.95f) 0.1f else 0.05f) }.take(2)
+    }
+
+    /** Lights in the view as wide as the moon or the sun: seen from the earth both are half a degree. */
+    private fun discs(obs: SceneObservation?, focalEq35: Double?): List<LightSpot> {
         val want = (focalEq35 ?: return emptyList()) * MOON_SHARE_PER_MM
         // At 1x and 2x it is a dot in the live view, too small to measure.
         if (want < 0.012) return emptyList()
-        return obs?.stats?.spots.orEmpty().filter { it.size >= want * 0.6 - VIEW_CELL && it.size <= want * 1.4 + 2 * VIEW_CELL && it.y < 0.75f && it.around < 0.42f &&
-            it.clutter < (if (it.peak >= 0.95f) 0.08f else 0.05f) }.sortedBy { it.clutter }.take(2)
+        return obs?.stats?.spots.orEmpty().filter { it.size >= want * 0.6 - VIEW_CELL && it.size <= want * 1.4 + 2 * VIEW_CELL && it.y < 0.75f }.sortedBy { it.clutter }
+    }
+
+    /** The moon by day: a disc or crescent of its size, only a little paler than a smooth sky. Exposed right as it is, but it needs contrast. */
+    fun paleMoon(obs: SceneObservation?, sceneEv100: Double?, focalEq35: Double?): LightSpot? {
+        if ((sceneEv100 ?: 0.0) < DAY_EV || (obs?.regions?.sky ?: 0f) < 0.3f || people(obs, null)) return null
+        return discs(obs, focalEq35).firstOrNull { it.peak < 0.9f && it.level - it.around < 0.4f && it.clutter < 0.03f }
     }
 
     /**
@@ -96,14 +106,29 @@ object AutoSceneGuard {
     }
 
     /**
-     * The daytime sun in the sky, often behind clouds: only a small part is washed out, but it is the part one looks at, and
-     * anything on the ground goes black. Worth merging a darker and a brighter exposure. All measured, no label needed.
+     * The sun in the sky, white and high, golden, or red in haze, often behind clouds (or the moon at dusk): only a small
+     * part is washed out, but it is the part one looks at, and anything on the ground goes black. Worth merging darker
+     * exposures. All measured, no label needed.
      */
-    fun sunInSky(obs: SceneObservation?, sceneEv100: Double?): Boolean {
+    fun sunInSky(obs: SceneObservation?, sceneEv100: Double?, focalEq35: Double? = null): Boolean {
         val st = obs?.stats ?: return false
-        if ((obs.regions?.sky ?: 0f) < 0.3f || (sceneEv100 ?: 0.0) < 11.0 || people(obs, null)) return false
+        if ((obs.regions?.sky ?: 0f) < 0.3f || (sceneEv100 ?: 0.0) < MOON_MAX_EV || people(obs, null)) return false
+        // A red sun loses its red long before it looks white: at 0.7 in brightness it is already flat.
+        if (discs(obs, focalEq35).any { it.peak >= 0.7f && it.level - it.around >= 0.1f }) return true
+        // Zoomed out it is a dot: a few washed-out cells close together, high in the view.
+        if (st.highlightClipFraction > 0f && st.highlightClipFraction < 0.002f && st.brightSpotBox < 0.001f && st.brightSpotY in 0f..0.6f && st.p95 < 0.9f) return true
         return st.highlightClipFraction >= 0.002f && st.brightSpotBox in 0.0005f..0.2f && st.brightSpotY < 0.75f
     }
+
+    /**
+     * The exposures to merge for the sun, in stops from the normal one. A white or golden disc is far above the sky; a red
+     * one in haze is only a little, and a much darker frame would draw a dark ring around it. [ground]: brighten the land too.
+     */
+    fun sunBracket(obs: SceneObservation?, focalEq35: Double?, ground: Boolean): List<Float> {
+        val red = (obs?.stats?.highlightClipFraction ?: 0f) <= 0f && discs(obs, focalEq35).any { it.peak >= 0.7f && it.peak < 0.95f }
+        return if (red) listOf(-2f, -1f, 0f) else if (ground) listOf(-4f, -2f, 0f, 2f) else SUN
+    }
+    private val SUN = listOf(-4f, -2f, -1f, 0f)
 
     /** A bright sky washing out: worth the three-exposure merge sooner than a window or a lamp, because the sky is the picture. */
     fun paleSky(obs: SceneObservation?): Boolean = (obs?.regions?.sky ?: 0f) >= 0.2f && (obs?.stats?.highlightClipFraction ?: 0f) > 0.03f
@@ -115,7 +140,9 @@ object AutoSceneGuard {
     /** A face at least this share of the view: head and shoulders, or closer. */
     const val PORTRAIT_FACE = 0.02f
     const val COLOUR_CONFIDENCE = 0.7f
+    /** Darker than this the moon gets frames of its own; from here on exposures of the whole view are merged. */
     const val MOON_MAX_EV = 7.0
+    const val DAY_EV = 10.0
     /** The moon's width (0.52 degrees) as a share of a 4:3 picture's long edge, per mm of focal length. */
     private const val MOON_SHARE_PER_MM = 0.0002623
     /** One cell of the live view's measuring grid, as a share of the long edge. */

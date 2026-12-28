@@ -88,7 +88,7 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
             GroupCard("Auto Scene") {
                 Toggle("Scene suggestions", s.smartDirector, "Names the scene and suggests settings. What you lock by hand is never changed.") { v -> vm.update { it.copy(smartDirector = v) } }
                 Toggle("Apply suggestions automatically", s.directorAutoApply, enabled = s.smartDirector) { v -> vm.update { it.copy(directorAutoApply = v) } }
-                Toggle("Finishing touches", s.autoTouches, "With the Natural look: soft background blur on portraits, slightly richer food, skies and plants. The editor can undo each part.", enabled = s.smartDirector) { v -> vm.update { it.copy(autoTouches = v) } }
+                Toggle("Finishing touches", s.autoTouches, "With the Natural look: soft background blur on portraits, slightly richer food, skies and plants, a clearer moon by day. The editor can undo each part except the moon.", enabled = s.smartDirector) { v -> vm.update { it.copy(autoTouches = v) } }
                 Toggle("Second opinion from Gemini Nano", s.aiSceneCheck, "When a scene is unclear, asks Android's on-phone AI, at most every 20 seconds. Nothing leaves the phone.") { v -> vm.update { it.copy(aiSceneCheck = v) } }
             }
 

@@ -1,4 +1,4 @@
-# Next build: a low, orange moon
+# Next build: the moon and the sun in every colour
 
 After the first moon photos with preview.46, where the moon was an orange patch without detail:
 
@@ -7,6 +7,16 @@ After the first moon photos with preview.46, where the moon was an orange patch 
 - **The moon stays orange.** Its strongest colour now sets the brightness, so its red no longer runs into the limit. Eight frames are merged when they are noisy, none slower than 1/100 s.
 - **The sky around it stays dark** when there is only sky in view, instead of a lifted, noisy grey. With a street in view, the moon goes into the normal night photo.
 - **The card says the moon was seen** before it gives tips about glare from lamps.
+
+Then the other phases and colours, simulated from the light in the sky to the saved photo:
+
+- **Every phase:** thin crescents, half moons and full moons, white, yellow, orange or the red of an eclipse, behind thin cloud or a branch. Thin crescents and eclipses used to be missed or washed out. A hair-thin orange crescent low in haze stays with the normal night photo.
+- **The moon at dusk** keeps the blue sky around it. **The pale moon by day** gets more contrast on its disc, so its seas show; the sky stays as it was. Settings > Finishing touches turns this off.
+- **Focus goes to infinity for the moon.** One frame is taken with autofocus, and the sharper way is used for the rest. Shaken frames are left out, and focus returns before a street is photographed.
+- **Sunlight's white balance for the moon's own frames,** so an orange moon isn't turned grey. A white balance or focus distance you set yourself stays.
+- **The sun is noticed from its size and brightness,** at every zoom, from EV 7, without a scene label. A red sun that isn't washed out is noticed without a label only at high zoom.
+- **The sun's own colour is kept.** Auto Scene merges up to four exposures, the darkest four stops down, and only two stops down for a red sun, where a darker frame drew a ring around it. Exposures that the fastest shutter would make identical are taken once.
+- **With people in front, the person comes first:** neither the moon's nor the sun's own exposure is used.
 
 # S25 Camera Studio 0.9.0-preview.46: a minimal redesign
 
