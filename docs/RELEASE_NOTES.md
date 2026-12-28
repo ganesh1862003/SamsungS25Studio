@@ -1,3 +1,15 @@
+# Next build: sharper HDR at night
+
+After an HDR photo of a street food stall at night with preview.47, where the lit shops were flat white:
+
+- **HDR mode no longer takes a slow frame by hand.** Its bright frame was four times slower than the normal one: about 1/8 s at that stall. It is now taken only when it is fast enough to hold. In dim light, several short frames are merged for the normal exposure instead.
+- **One darker frame when it is needed.** If lit shops, windows or signs are still white two stops down, a frame four stops down is added. Auto Scene's merge for a bright background does the same.
+- **You can take the next photo sooner.** HDR photos are merged and saved in the background, with a small preview right away. The merge itself uses all processor cores.
+- **What moved comes from the normal frame,** not from a dark one that had to be brightened.
+- **HDR mode no longer suggests "-0.7 EV"** for washed-out areas, which would darken the whole photo. The card says what HDR will do instead.
+- **The card offers Food mode when you point at food in another mode,** such as HDR, also when it is only fairly sure ("This may be food"). Birds, animals, sports and products get their own mode offered in HDR, Street and Social Media once the app is sure. The offer comes before advice about brightness, but after warnings about blur or darkness.
+- **The button beside the shutter shows your last photo** from the moment the app opens.
+
 # S25 Camera Studio 0.9.0-preview.47: the moon and the sun in every colour, and better scene recognition
 
 After the first moon photos with preview.46, where the moon was an orange patch without detail:

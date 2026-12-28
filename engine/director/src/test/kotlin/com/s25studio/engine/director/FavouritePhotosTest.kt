@@ -13,6 +13,7 @@ import com.s25studio.core.model.SubjectType
 import com.s25studio.core.model.TestDevices
 import com.s25studio.engine.exposure.ExposureEngine
 import com.s25studio.engine.exposure.HandheldNight
+import com.s25studio.engine.exposure.HdrPlan
 import com.s25studio.engine.imaging.ArgbImage
 import com.s25studio.engine.imaging.EditRecipe
 import com.s25studio.engine.imaging.EditRenderer
@@ -270,6 +271,30 @@ class FavouritePhotosTest {
             var worst = 0.0
             for (x in 440..600 step 2) for (y in 420..480 step 2) worst = maxOf(worst, abs((Px.luma(merged[x, y]) - Px.luma(merged[x + 4, y])) - (Px.luma(normal[x, y]) - Px.luma(normal[x + 4, y]))).toDouble())
             assertTrue("false edges in the sky beside the sun: %.3f".format(worst), worst < 0.05)
+        }
+    }
+
+    /** HDR mode at a street food stall at night (S25, 28 Dec): the lit shops beside it were flat white, and one frame took 1/8 s. */
+    @Test fun aNightStallInHdrModeKeepsTheLitShops() {
+        val lens = s25.wide
+        for (shopEv in listOf(6.5, 8.0, 10.0)) {
+            val scene = SimScenes.nightStall(shopEv); val cam = SimCamera(lens); val (ai, an) = cam.auto(scene); val view = cam.shoot(scene, ai, an)
+            val clip = FrameStatistics().analyzeArgb(view).highlightClipFraction
+            val plan = HdrPlan.plan(ai, an, lens, 22.5, HandheldNight.plan(ai, an, lens, false, 22.5, clip))
+            fun frame(ev: Float, i: Int) = cam.shoot(scene, plan.iso, ExposureEngine.bracketShutters(plan.shutterNs, listOf(ev), lens)[0], i, -i)
+            val evs = plan.evs.toMutableList()
+            val normal = if (plan.normalFrames == 1) frame(0f, 0) else Stacker(Stacker.Mode.DENOISE, noiseSigma = 0.03f, maxFrames = plan.normalFrames).also { st -> repeat(plan.normalFrames) { st.add(frame(0f, it)) } }.result().also { Gain.apply(it, plan.gainEv) }
+            val frames = evs.mapIndexed { i, ev -> if (ev == 0f) normal else frame(ev, i + 1) }.toMutableList()
+            HdrPlan.darker(evs, HdrFusion.washedOut(frames[0]), plan.shutterNs, lens)?.let { evs.add(0, it); frames.add(0, frame(it, 2)) }
+            assertEquals("shops at EV $shopEv: a darker frame only when needed", shopEv > 9, evs.min() < -3f)
+            val out = HdrFusion.fuse(frames, normal = evs.indexOf(0f)); save("stall-$shopEv", natural(out)); save("stall-$shopEv-normal", natural(view))
+            var s = 0.0; var s2 = 0.0; var n = 0; var white = 0
+            for (y in 360 until 580) for (x in 15 until 90) { val l = Px.luma(out[x, y]).toDouble(); s += l; s2 += l * l; n++; if (l > 0.97) white++ }
+            val spread = sqrt(s2 / n - s / n * s / n)
+            assertTrue("shops at EV $shopEv: shelves show, %.3f".format(spread), spread > 0.05)
+            assertTrue("shops at EV $shopEv: $white of $n still white", white < n * 0.1)
+            for ((what, a) in listOf("food" to listOf(0.3f, 0.6f, 0.35f, 0.55f), "pot" to listOf(0.2f, 0.8f, 0.65f, 0.95f), "sky" to listOf(0.02f, 0.15f, 0.05f, 0.25f)))
+                assertEquals("shops at EV $shopEv: the $what is as bright as in the view", mean(view, a[0], a[1], a[2], a[3]), mean(out, a[0], a[1], a[2], a[3]), 0.05)
         }
     }
 

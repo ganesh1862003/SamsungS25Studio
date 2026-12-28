@@ -217,6 +217,12 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     }
 
     init {
+        // The button beside the shutter shows the last photo from the start, not an empty circle until the next one.
+        viewModelScope.launch(Dispatchers.IO) {
+            val p = runCatching { g.db.photos().latest() }.getOrNull() ?: return@launch
+            val bmp = runCatching { BitmapIO.decodeUprightFromUri(g.context, Uri.parse(p.displayUri), 256) }.getOrNull() ?: return@launch
+            _ui.update { if (it.lastThumb == null && it.lastPhotoId == null) it.copy(lastThumb = bmp, lastPhotoId = p.id) else it }
+        }
         _ui.update { it.copy(availability = g.compatibility.evaluateAll().associateBy { a -> a.mode }, lensOptions = lensOptions(LensFacing.BACK)) }
         viewModelScope.launch {
             g.settings.settings.collect { s ->
@@ -969,11 +975,12 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     lastMl?.faces.orEmpty().map { com.s25studio.engine.imaging.computational.FaceLift.Box(it.left, it.top, it.right, it.bottom) },
                     moonFocal(ui, lens)?.let { f -> CapturePipeline.MoonHint(f, com.s25studio.engine.director.AutoSceneGuard.moonSpots(lastObs, f)) }, onSunset(ui), sunInSky(ui),
                     if (onSunset(ui) || sunInSky(ui)) com.s25studio.engine.director.AutoSceneGuard.sunBracket(lastObs, focalInUse(lens), ground = sunInSky(ui) && (ui.report?.sceneEv100 ?: 0.0) >= 11.0) else listOf(-2f, -1f, 0f),
-                    dayMoon(ui, lens))
+                    dayMoon(ui, lens), hdrPlan(ui, lens))
             }
             outcome.onSuccess { o ->
                 val pending = o.pendingSave
                 if (pending != null) {
+                    if (o.exposureChanged) calibrator.reset()
                     // Shutter is free again right away; the thumbnail comes from the camera's own JPEG.
                     _ui.update { it.copy(busy = false, progress = null, lastThumb = o.quickThumb ?: it.lastThumb, savingCount = it.savingCount + 1) }
                     val saved = runCatching { pending.await() }
@@ -1015,7 +1022,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val s = ui.settings
         if (s.iso != null || s.shutterNs != null || ui.locks.iso || ui.locks.shutter) return null
         if (s.flash && lens.flashAvailable) return null // the flash lights the faces; a fixed fast shutter would fight it
-        if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER) return null
+        if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER && s.drive != DriveMode.HDR_STACK) return null
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
         if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.RAW_STUDIO || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.NIGHT || ui.mode == CameraMode.LONG_EXPOSURE) return null
         if (handheldNightPlan(ui, lens) != null) return null
@@ -1140,13 +1147,25 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     /** The camera is pointed at a screen or projection: a moving picture that a merge would smear. */
     private fun onScreen(ui: CameraUiState): Boolean = ui.report?.let { com.s25studio.engine.director.AutoSceneGuard.screen(lastObs, it.subject.value, it.subject.confidence, it.sceneEv100) } == true
 
+    /** True in HDR mode (and presets that use it), when its frames are the app's to choose. */
+    fun hdrMode(): Boolean = activeLens()?.let { hdrPlan(_ui.value, it) != null } == true
+
+    /** HDR mode's frames: none slower than the hand can hold, and short merged ones in dim light. */
+    private fun hdrPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HdrPlan.Plan? {
+        val s = ui.settings; val r = cameraState.value.readout
+        if (s.drive != DriveMode.HDR_STACK || !lens.supportsManualSensor) return null
+        val iso = s.iso ?: r.iso ?: return null; val t = s.shutterNs ?: r.exposureNs ?: return null
+        return com.s25studio.engine.exposure.HdrPlan.plan(iso, t, lens, focalInUse(lens), handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens), steady = motion.value?.onTripod == true)
+    }
+
     private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
         val s = ui.settings
         if (!appSettings.lowLightMerge) return null
         // The user chose the flash for the dark: one flash frame, not a merge of unlit ones.
         if (s.flash && lens.flashAvailable) return null
         if (onScreen(ui) && ui.mode != CameraMode.NIGHT) return null
-        if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER) return null
+        if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER && s.drive != DriveMode.HDR_STACK) return null
+        if (s.drive == DriveMode.HDR_STACK && (s.iso != null || s.shutterNs != null)) return null
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
         if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.RAW_STUDIO) return null
         if (motion.value?.onTripod == true) return null

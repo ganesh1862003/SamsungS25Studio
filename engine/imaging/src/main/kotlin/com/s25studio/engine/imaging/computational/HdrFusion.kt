@@ -1,5 +1,6 @@
 package com.s25studio.engine.imaging.computational
 
+import com.s25studio.engine.color.Parallel
 import com.s25studio.engine.imaging.ArgbImage
 import com.s25studio.engine.imaging.Blur
 import com.s25studio.engine.imaging.FloatPlane
@@ -36,12 +37,13 @@ object HdrFusion {
         require(input.isNotEmpty())
         if (input.size == 1) return input[0]
         val w = input[0].width; val h = input[0].height
-        val ref = input[input.size / 2]
-        val frames = if (p.align) input.map { if (it === ref) it else Alignment.shift(it, Alignment.estimate(ref, it)) } else input
+        // What moved comes from the normal frame when it is known: a dark one would have to be lifted, noise and all.
+        val ref = input[if (normal in input.indices) normal else input.size / 2]
+        val frames = if (p.align) perFrame(input) { if (it === ref) it else Alignment.shift(it, Alignment.estimate(ref, it)) } else input
 
         val scale = p.proxyMaxDim.toFloat() / maxOf(w, h)
         val pw = maxOf(8, (w * scale).toInt()); val ph = maxOf(8, (h * scale).toInt())
-        val proxies = frames.map { Px.resize(it, pw, ph) }
+        val proxies = perFrame(frames) { Px.resize(it, pw, ph) }
 
         // Quality weights on proxies.
         val weights = proxies.map { pr ->
@@ -83,19 +85,17 @@ object HdrFusion {
         val lift = if (normal in frames.indices) liftMap(proxies, bases, wBase, normal) else null
         val out = ArgbImage(w, h)
         val n = frames.size
-        for (y in 0 until h) {
+        // The wide layers don't depend on the pixel, so they are summed once per proxy pixel instead of per pixel of the photo.
+        val wide = Array(3) { c -> FloatPlane(pw, ph, FloatArray(pw * ph) { i -> var s = 0f; for (k in 0 until n) s += (wBase[k].data[i] - wDetail[k].data[i]) * bases[k][c].data[i]; s }) }
+        Parallel.forRanges(h, minChunk = 32) { y0, y1 -> for (y in y0 until y1) {
             val py = (y + 0.5f) * ph / h - 0.5f
             for (x in 0 until w) {
                 val px = (x + 0.5f) * pw / w - 0.5f
-                var r = 0f; var g = 0f; var b = 0f
+                var r = wide[0].sample(px, py); var g = wide[1].sample(px, py); var b = wide[2].sample(px, py)
                 for (k in 0 until n) {
-                    val wb = wBase[k].sample(px, py)
-                    val wd = wDetail[k].sample(px, py)
+                    val wd = wDetail[k].sample(px, py) * Px.INV255
                     val pix = frames[k].pixels[y * w + x]
-                    val br = bases[k][0].sample(px, py); val bg = bases[k][1].sample(px, py); val bb = bases[k][2].sample(px, py)
-                    r += wb * br + wd * (Px.r(pix) * Px.INV255 - br)
-                    g += wb * bg + wd * (Px.g(pix) * Px.INV255 - bg)
-                    b += wb * bb + wd * (Px.b(pix) * Px.INV255 - bb)
+                    r += wd * Px.r(pix); g += wd * Px.g(pix); b += wd * Px.b(pix)
                 }
                 if (lift != null) {
                     val k = lift.sample(px, py)
@@ -106,8 +106,22 @@ object HdrFusion {
                 }
                 out.pixels[y * w + x] = Px.packF(255, r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
             }
-        }
+        } }
         return out
+    }
+
+    /** The share of [img] washed out to white, from a sparse grid. */
+    fun washedOut(img: ArgbImage): Float {
+        val step = maxOf(1, img.pixels.size / 40_000); var n = 0; var white = 0
+        for (i in img.pixels.indices step step) { n++; if (Px.luma(img.pixels[i]) > 0.97f) white++ }
+        return white.toFloat() / maxOf(1, n)
+    }
+
+    /** One frame per core: lining up and shrinking full-size frames takes about as long as the merge itself. */
+    private fun perFrame(frames: List<ArgbImage>, f: (ArgbImage) -> ArgbImage): List<ArgbImage> {
+        val out = arrayOfNulls<ArgbImage>(frames.size)
+        Parallel.forEach(frames.size) { out[it] = f(frames[it]) }
+        return out.map { it!! }
     }
 
     /** Brightness differences well above sqrt of this (about 0.06 of white) count as edges the weights stop at. */
@@ -147,7 +161,7 @@ object HdrFusion {
      */
     fun motionMasks(proxies: List<ArgbImage>, refIndex: Int, stops: Float): List<FloatPlane> {
         val ref = linLuma(proxies[refIndex])
-        val pw = proxies[0].width; val ph = proxies[0].height
+        val pw = proxies[0].width; val ph = proxies[0].height; val rp = proxies[refIndex].pixels
         return proxies.mapIndexed { k, pr ->
             val m = FloatPlane(pw, ph)
             if (k == refIndex) return@mapIndexed m
@@ -163,6 +177,9 @@ object HdrFusion {
                 // Where the reference is blown out (a bright window), a frame that shows something clearly
                 // darker there saw something that moved (a car passing outside), not window detail: found by
                 // the simulated backlit-room test, where it left a ghost of the car.
+                // The same where only one colour is full (a red sun, a coloured sign): its true brightness is unknown.
+                val full = maxOf(Px.r(rp[i]), Px.g(rp[i]), Px.b(rp[i])) >= 250
+                if (full && a < 0.9f) { if (b < a / thr) m.data[i] = 1f; continue }
                 if (a >= 0.9f) { if (b < 0.9f / thr) m.data[i] = 1f; continue }
                 if (a <= 0.003f) { if (b > 0.003f * thr * 4f) m.data[i] = 1f; continue }
                 val ratio = (maxOf(a, b) + 0.004f) / (minOf(a, b) + 0.004f)

@@ -50,6 +50,9 @@ interface PhotoDao {
     @Query("SELECT * FROM photos ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<PhotoEntity>>
 
+    @Query("SELECT * FROM photos ORDER BY createdAt DESC LIMIT 1")
+    suspend fun latest(): PhotoEntity?
+
     @Query("SELECT * FROM photos WHERE id = :id")
     suspend fun get(id: Long): PhotoEntity?
 

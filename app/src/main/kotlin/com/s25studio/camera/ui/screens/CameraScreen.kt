@@ -259,17 +259,21 @@ fun CameraScreen(
                 val freezing = !merging && cam.readout.iso != null && vm.autoFreezesPeople()
                 // A bright background that Auto will merge exposures for: say so instead of warning.
                 val hdring = !merging && cam.readout.iso != null && vm.autoHdrs()
+                // HDR mode takes darker frames itself: "washed out, -0.7 EV" (S25, 28 Dec) would only darken the whole photo.
+                val hdrMode = cam.readout.iso != null && vm.hdrMode()
                 // The moon and a sunset get their own exposure, so the tips that ask for it by hand are moot.
                 val mooning = cam.readout.iso != null && vm.autoMoon()
                 val sunsetting = !mooning && cam.readout.iso != null && vm.autoSunset()
-                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(mooning && (it.shake || it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE || it.action == com.s25studio.engine.director.QuickFix.ZOOM_1X)) && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) && !(freezing && it.shake) && !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) }
-                // With nothing wrong, the card shows the photographer's best tip for this frame instead.
                 fun usable(a: com.s25studio.engine.director.QuickFix?, m: CameraMode? = null): Boolean =
                     a == null || a.usable(cam.zoomRatio, ui.mode, ui.lensOptions.map { it.zoomRatio }, m) { ui.availability[it]?.available == true }
+                // A mode made for this view comes before "-0.7 EV", which would be asked again there anyway. Blur and darkness still come first.
+                val otherMode = !mooning && rep.expert.any { it.priority >= com.s25studio.engine.director.ModeFit.PRIORITY && usable(it.action, it.mode) }
+                val warn = rep.warnings.firstOrNull { it.severity == Severity.WARNING && !(otherMode && it.action == com.s25studio.engine.director.QuickFix.EV_DOWN) && !(mooning && (it.shake || it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE || it.action == com.s25studio.engine.director.QuickFix.ZOOM_1X)) && !(merging && it.action == com.s25studio.engine.director.QuickFix.NIGHT_MODE) && !(freezing && it.shake) && !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) && !(hdrMode && (it.action == com.s25studio.engine.director.QuickFix.EV_DOWN || it.action == com.s25studio.engine.director.QuickFix.HDR_MODE)) }
+                // With nothing wrong, the card shows the photographer's best tip for this frame instead.
                 // A tip whose one-tap fix can't run here (that mode is unavailable, already at 3x) is skipped,
                 // unless it is advice without a button.
                 // The moon in view comes before advice about the lamps around it (S25, 27 Dec: a glare tip hid that it was seen).
-                val tip = if (warn == null) rep.expert.firstOrNull { (!mooning || it.action == com.s25studio.engine.director.QuickFix.ZOOM_3X) && !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) && !(sunsetting && it.action == com.s25studio.engine.director.QuickFix.EV_DOWN) && (it.action == null || usable(it.action, it.mode)) } else null
+                val tip = if (warn == null) rep.expert.firstOrNull { (!mooning || it.action == com.s25studio.engine.director.QuickFix.ZOOM_3X) && !(hdring && it.action == com.s25studio.engine.director.QuickFix.HDR_MODE) && !((sunsetting || hdrMode) && it.action == com.s25studio.engine.director.QuickFix.EV_DOWN) && (it.action == null || usable(it.action, it.mode)) } else null
                 val tipAction = tip?.action?.takeIf { usable(it, tip.mode) }
                 // When unsure, the title says so, instead of naming a subject it isn't sure of.
                 val unsure = rep.preset == null && rep.overallConfidence < com.s25studio.engine.director.SmartDirector.MIN_SUGGEST_CONFIDENCE
@@ -283,6 +287,7 @@ fun CameraScreen(
                     else if (freezing) (if (rep.subject.value == com.s25studio.core.model.SubjectType.SCREEN) "Screen: one frame at about 1/50 s so the picture stays sharp" else "Faces: a faster shutter will be used to keep them sharp")
                     else if (vm.autoPortrait()) "Portrait: the background will be softly blurred as the photo is saved"
                     else if (vm.autoDayMoon()) "Moon by day: it will get a little more contrast"
+                    else if (hdrMode && rep.preset == null) "HDR: several exposures will be merged to keep the bright and the dark parts"
                     else null
                 val suggestion = rep.preset?.name?.takeIf { message == null && !settings.directorAutoApply }
                 val title = if (suggestion != null) "$seen · try $suggestion" else "$seen · ${rep.lighting.value.label}"
