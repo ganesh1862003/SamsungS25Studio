@@ -430,7 +430,7 @@ class CameraController(private val context: Context, private val device: () -> D
     suspend fun apply(s: CaptureSettings) {
         // A settings change while a picture is being taken restarts the camera's repeating request in the
         // middle of the flash pre-metering and focus/exposure sequence: keep it until the shot is done.
-        if (capturing) { pendingApply = s; return }
+        if (capturing || held > 0) { pendingApply = s; return }
         val cam = camera ?: return
         val l = lens ?: return
         val c2 = Camera2CameraControl.from(cam.cameraControl)
@@ -635,8 +635,25 @@ class CameraController(private val context: Context, private val device: () -> D
         capturing = true
         try { return block() } finally {
             capturing = false
-            pendingApply?.let { pendingApply = null; apply(it) }
+            if (held == 0) pendingApply?.let { pendingApply = null; apply(it) }
         }
+    }
+
+    @Volatile private var held = 0
+
+    /**
+     * From here to [endSequence] several frames are taken at their own exposures. A settings change in between (a new lens in
+     * use, zoom, tracking) waits: it would put auto exposure back halfway and spoil the frames still to come.
+     */
+    fun beginSequence() { held++ }
+
+    /** Ends it and applies what changed meanwhile, or else [restore]. */
+    suspend fun endSequence(restore: CaptureSettings?) {
+        held = (held - 1).coerceAtLeast(0)
+        if (held > 0) return
+        val next = pendingApply ?: restore
+        pendingApply = null
+        next?.let { apply(it) }
     }
 
     /** Capture a JPEG to a file (CameraX writes EXIF incl. orientation). */

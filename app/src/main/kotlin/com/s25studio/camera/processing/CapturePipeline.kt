@@ -16,6 +16,7 @@ import com.s25studio.core.model.ImageFormat
 import com.s25studio.core.model.LensInfo
 import com.s25studio.core.model.LookId
 import com.s25studio.engine.exposure.ExposureEngine
+import com.s25studio.engine.exposure.HdrPlan
 import com.s25studio.engine.imaging.ArgbImage
 import com.s25studio.engine.imaging.Detail
 import com.s25studio.engine.imaging.EditRecipe
@@ -68,6 +69,8 @@ data class CaptureOutcome(
     val quickThumb: Bitmap? = null,
     /** Single shots: look processing and saving continue in the background; completes with the saved photo. */
     val pendingSave: kotlinx.coroutines.Deferred<CaptureOutcome>? = null,
+    /** Frames at other exposures were taken: the live meter's history no longer counts. */
+    val exposureChanged: Boolean = false,
 )
 
 /**
@@ -109,7 +112,9 @@ class CapturePipeline(
                         /** The auto HDR's exposures, in stops from the normal one. */
                         autoEvs: List<Float> = listOf(-2f, -1f, 0f),
                         /** The pale moon in a daytime sky: exposed as it is, with more contrast on its disc. */
-                        dayMoon: MoonHint? = null): CaptureOutcome {
+                        dayMoon: MoonHint? = null,
+                        /** HDR mode: its frames. */
+                        hdr: HdrPlan.Plan? = null): CaptureOutcome {
         if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
             for (i in s.timerSeconds downTo 1) { progress(CaptureProgress.Countdown(i)); delay(1000) }
         }
@@ -128,17 +133,22 @@ class CapturePipeline(
                 // frames are shorter still), so faces are as sharp as without the merge.
                 bracket(s.copy(bracketEvs = autoEvs), lens,
                     meta.copy(summary = meta.summary + "\nProcessing: auto HDR, " + (if (sunset) "sunset" else if (sunInSky) "the sun or a bright moon in the sky" else "${(autoHdrClip * 100).toInt()}% of the view was washed out to white") +
-                        (people?.let { "; ${it.note}" } ?: "")), progress, fuse = true, faces = faces, base = people?.let { it.iso to it.shutterNs }, dayMoon = dayMoon)
-                    .let { it.copy(message = if (sunset) "Sunset: merged several exposures to keep the colours of the sky and the sun" else if (sunInSky) "Bright sun or moon: merged several exposures to keep it and the sky around it" else "Bright background: merged 3 exposures to keep it") }
+                        (people?.let { "; ${it.note}" } ?: "")), progress, fuse = true, faces = faces, base = people?.let { it.iso to it.shutterNs }, dayMoon = dayMoon,
+                    message = if (sunset) "Sunset: merged several exposures to keep the colours of the sky and the sun" else if (sunInSky) "Bright sun or moon: merged several exposures to keep it and the sky around it" else "Bright background: merged several exposures to keep it")
             } else if (people != null) {
                 // One frame at a faster shutter and higher ISO, then back to auto.
-                camera.setExposureOverride(people.iso, people.shutterNs)
-                delay(300)
-                try { single(s, meta.copy(summary = meta.summary + "\nProcessing: ${people.note}")) } finally { camera.apply(s) }
+                camera.beginSequence()
+                try {
+                    camera.setExposureOverride(people.iso, people.shutterNs)
+                    delay(300)
+                    single(s, meta.copy(summary = meta.summary + "\nProcessing: ${people.note}"))
+                } finally { camera.endSequence(s) }
             } else single(s, meta, dayMoon)
             DriveMode.BURST -> burst(s, meta, progress)
             DriveMode.BRACKET -> bracket(s, lens, meta, progress, fuse = false)
-            DriveMode.HDR_STACK -> bracket(s.copy(bracketEvs = listOf(-2f, 0f, 2f)), lens, meta, progress, fuse = true, faces = faces)
+            DriveMode.HDR_STACK -> if (hdr == null) bracket(s.copy(bracketEvs = listOf(-2f, 0f, 2f)), lens, meta, progress, fuse = true, faces = faces)
+                else bracket(s.copy(bracketEvs = hdr.evs), lens, meta.copy(summary = meta.summary + "\nProcessing: HDR, ${hdr.note}"), progress, fuse = true, faces = faces,
+                    base = hdr.iso to hdr.shutterNs, normalFrames = hdr.normalFrames, gainEv = hdr.gainEv)
             DriveMode.NIGHT_STACK -> stack(s, lens, meta, progress, Stacker.Mode.DENOISE)
             DriveMode.LONG_EXPOSURE_STACK -> longExposure(s, lens, meta, progress)
             DriveMode.INTERVAL -> interval(s, meta, progress)
@@ -161,7 +171,7 @@ class CapturePipeline(
         val bytes = jpeg.readBytes()
         jpeg.delete()
         val msg = if (s.format.needsRaw && rawUri == null) "Saved JPEG (RAW not supported by this camera configuration)" else if (rawUri != null) "Saved RAW + JPEG" else "Saved"
-        val thumb = withContext(Dispatchers.Default) { runCatching { BitmapIO.decodeUpright(bytes, 256).let { if (meta.finish.mirror && s.format != ImageFormat.ULTRA_HDR) BitmapIO.mirror(it) else it } }.getOrNull() }
+        val thumb = thumbOf(bytes, meta.finish.mirror && s.format != ImageFormat.ULTRA_HDR)
         val save = saveScope.async {
             saveLock.withLock {
                 val moon = dayMoon?.let { BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096)).takeIf { img -> liftDayMoon(img, dayMoon) } }
@@ -172,6 +182,10 @@ class CapturePipeline(
         }
         return CaptureOutcome(emptyList(), msg, thumb, save)
     }
+
+    /** A small preview from the camera's own JPEG, shown while the photo is still being finished. */
+    private suspend fun thumbOf(bytes: ByteArray, mirror: Boolean): Bitmap? =
+        withContext(Dispatchers.Default) { runCatching { BitmapIO.decodeUpright(bytes, 256).let { if (mirror) BitmapIO.mirror(it) else it } }.getOrNull() }
 
     /** Where the moon may be: the 35 mm focal length in use, which says how big it must be, and the lights in the live view of that size. */
     data class MoonHint(val focalEq35: Double, val spots: List<com.s25studio.core.model.LightSpot>)
@@ -203,6 +217,7 @@ class CapturePipeline(
         // The user's own focus distance or white balance stays.
         val daylight = s.whiteBalance == com.s25studio.core.model.WhiteBalance.Auto
         val chooseFocus = lens.supportsManualFocus && s.focus !is com.s25studio.core.model.FocusStrategy.Manual
+        camera.beginSequence()
         try {
             camera.moonOverride(infinity = if (chooseFocus) true else null, daylight = daylight)
             progress(CaptureProgress.Processing("Checking for the moon"))
@@ -257,7 +272,7 @@ class CapturePipeline(
                 withContext(Dispatchers.Default) { MoonShot.hasForeground(dark, f.third) || MoonShot.skyWorthKeeping(dark) }
             }
         } finally {
-            camera.apply(s)
+            camera.endSequence(s)
             // The next frames may show a street close by: let the lens come back from infinity first.
             if (chooseFocus) { camera.focusForShot(); delay(600) }
         }
@@ -302,18 +317,22 @@ class CapturePipeline(
 
     private suspend fun bracket(s: CaptureSettings, lens: LensInfo, meta: CaptureMeta, progress: (CaptureProgress) -> Unit, fuse: Boolean,
                                 faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList(),
-                                base: Pair<Int, Long>? = null, dayMoon: MoonHint? = null): CaptureOutcome {
+                                base: Pair<Int, Long>? = null, dayMoon: MoonHint? = null, message: String? = null,
+                                /** The normal exposure is taken this many times and merged against noise, then lifted by [gainEv]. */
+                                normalFrames: Int = 1, gainEv: Double = 0.0): CaptureOutcome {
         val asked = s.bracketEvs.ifEmpty { listOf(-2f, 0f, 2f) }
         val readout = camera.state.value.readout
         val baseIso = base?.first ?: s.iso ?: readout.iso
         val baseT = base?.second ?: s.shutterNs ?: readout.exposureNs
         val manual = lens.supportsManualSensor && baseIso != null && baseT != null
         // In bright light the fastest shutter stops the darkest frames from being any darker: each exposure is taken once.
-        val evs = if (fuse && manual) ExposureEngine.distinctBracket(baseT!!, asked, lens) else asked
+        val evs = (if (fuse && manual) ExposureEngine.distinctBracket(baseT!!, asked, lens) else asked).toMutableList()
         val frames = mutableListOf<Pair<String, ByteArray>>()
+        val moreNormal = mutableListOf<ByteArray>()
+        camera.beginSequence()
         try {
-            evs.forEachIndexed { i, ev ->
-                progress(CaptureProgress.Frames(i, evs.size, if (fuse) "HDR bracket" else "Bracket %+.1f EV".format(ev)))
+            suspend fun take(i: Int, ev: Float): Pair<String, ByteArray> {
+                progress(CaptureProgress.Frames(i, maxOf(evs.size, i + 1), if (fuse) "HDR bracket" else "Bracket %+.1f EV".format(ev)))
                 if (manual) {
                     val t = ExposureEngine.bracketShutters(baseT!!, listOf(ev), lens).first()
                     camera.setExposureOverride(baseIso!!, t)
@@ -322,21 +341,46 @@ class CapturePipeline(
                 val base = media.newBaseName("S25BR")
                 val f = File(media.tempDir(), "$base.jpg")
                 camera.captureJpegToFile(f)
-                frames += base to f.readBytes(); f.delete()
+                val shot = base to f.readBytes(); f.delete()
+                if (fuse && manual && ev == 0f) repeat(normalFrames - 1) {
+                    val more = File(media.tempDir(), "hdr_normal.jpg")
+                    camera.captureJpegToFile(more)
+                    moreNormal += more.readBytes(); more.delete()
+                }
+                return shot
+            }
+            for (i in evs.indices) frames += take(i, evs[i])
+            // Lit shops at night were white in the frame two stops down as well (S25, 28 Dec): then one more, darker still.
+            if (fuse && manual) {
+                val white = withContext(Dispatchers.Default) { HdrFusion.washedOut(BitmapIO.toArgb(BitmapIO.decodeUpright(frames[evs.indexOf(evs.min())].second, 512))) }
+                HdrPlan.darker(evs, white, baseT!!, lens)?.let { ev -> frames.add(0, take(evs.size, ev)); evs.add(0, ev) }
             }
         } finally {
-            camera.apply(s)
+            camera.endSequence(s)
         }
         if (!fuse) {
             progress(CaptureProgress.Processing("Saving bracket"))
             val ids = frames.map { (b, bytes) -> processAndSave(bytes, b, s.look, s.lookIntensity, meta, null) }
             return CaptureOutcome(ids, "Saved ${ids.size} bracketed frames" + if (!manual) " (exposure compensation bracketing)" else "")
         }
-        progress(CaptureProgress.Processing("Fusing HDR"))
+        val normalAt = evs.indexOfFirst { kotlin.math.abs(it) < 0.01f }
+        val shown = frames[normalAt.takeIf { it >= 0 } ?: (frames.size / 2)].second
+        val done = message ?: "HDR: merged ${frames.size} exposures"
+        // Merging takes seconds, and needs nothing more from the camera: the next photo can be taken meanwhile.
+        val save = saveScope.async { saveLock.withLock { CaptureOutcome(listOf(fuseAndSave(s, meta, frames, evs, normalAt, moreNormal, gainEv, faces, dayMoon)), done) } }
+        return CaptureOutcome(emptyList(), done, thumbOf(shown, meta.finish.mirror), save, exposureChanged = true)
+    }
+
+    private suspend fun fuseAndSave(s: CaptureSettings, meta: CaptureMeta, frames: List<Pair<String, ByteArray>>, evs: List<Float>, normalAt: Int, moreNormal: List<ByteArray>, gainEv: Double,
+                                    faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box>, dayMoon: MoonHint?): Long {
         var faceNote = ""
         val fused = withContext(Dispatchers.Default) {
-            val imgs = frames.map { BitmapIO.toArgb(BitmapIO.decodeUpright(it.second, 4096)) }
-            val normalAt = evs.indexOfFirst { kotlin.math.abs(it) < 0.01f }
+            fun read(b: ByteArray) = BitmapIO.toArgb(BitmapIO.decodeUpright(b, 4096))
+            // First, while the other frames aren't in memory yet.
+            val merged = if (moreNormal.isEmpty() || normalAt < 0) null else
+                Stacker(Stacker.Mode.DENOISE, noiseSigma = 0.03f, maxFrames = moreNormal.size + 1).also { st -> st.add(read(frames[normalAt].second)); moreNormal.forEach { st.add(read(it)) } }
+                    .result().also { com.s25studio.engine.imaging.computational.Gain.apply(it, gainEv) }
+            val imgs = frames.mapIndexed { i, f -> if (i == normalAt && merged != null) merged else read(f.second) }
             HdrFusion.fuse(imgs, normal = normalAt).also { out ->
                 // Keep faces as bright as in the normal exposure (the merge can pull them down next to a window).
                 val normal = imgs[normalAt.takeIf { it >= 0 } ?: (imgs.size / 2)]
@@ -345,9 +389,9 @@ class CapturePipeline(
                 dayMoon?.let { liftDayMoon(out, it) }
             }
         }
-        val id = saveProcessed(fused, frames[frames.size / 2].second, media.newBaseName("S25HDR"), s.look, s.lookIntensity,
-            meta.copy(summary = meta.summary + faceNote.takeIf { it.isNotEmpty() }?.let { "\nProcessing: HDR$it" }.orEmpty()), Detail(), "HDR fusion of ${frames.size} frames")
-        return CaptureOutcome(listOf(id), "HDR fused from ${frames.size} exposures")
+        val id = saveProcessed(fused, frames[normalAt.takeIf { it >= 0 } ?: (frames.size / 2)].second, media.newBaseName("S25HDR"), s.look, s.lookIntensity,
+            meta.copy(summary = meta.summary + faceNote.takeIf { it.isNotEmpty() }?.let { "\nProcessing: HDR$it" }.orEmpty()), Detail(), "HDR fusion of ${frames.size} exposures (${evs.joinToString { "%+.0f".format(it) }} EV)")
+        return id
     }
 
     /**
@@ -388,11 +432,12 @@ class CapturePipeline(
         var recoverKind: HighlightRecovery.Kind? = null
         var shortFrame: ByteArray? = null
         var shortStops = 0f
-        if (frameExposure != null) {
-            camera.setExposureOverride(frameExposure.first, frameExposure.second)
-            delay(400) // let the manual exposure reach the sensor before the first frame
-        } else camera.lockAutoExposure(true)
+        camera.beginSequence()
         try {
+            if (frameExposure != null) {
+                camera.setExposureOverride(frameExposure.first, frameExposure.second)
+                delay(400) // let the manual exposure reach the sensor before the first frame
+            } else camera.lockAutoExposure(true)
             for (i in 0 until n) {
                 progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Hold steady"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN, Stacker.Mode.TRAILS -> "Light trails" }))
                 val f = File(media.tempDir(), "stack_$i.jpg")
@@ -435,7 +480,7 @@ class CapturePipeline(
         } finally {
             if (frameExposure == null) camera.lockAutoExposure(false)
             // Manual frames (the low-light plan or the short highlight frame) hand back to the normal settings.
-            if (frameExposure != null || recoverHighlights) camera.apply(s)
+            camera.endSequence(if (frameExposure != null || recoverHighlights) s else null)
         }
         progress(CaptureProgress.Processing("Merging ${stacker.frames} frames"))
         val result = withContext(Dispatchers.Default) {

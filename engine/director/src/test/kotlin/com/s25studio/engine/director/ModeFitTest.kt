@@ -22,7 +22,20 @@ class ModeFitTest {
         assertNull(tip(CameraMode.FOOD, SubjectType.FOOD)); assertNull(tip(CameraMode.FOOD, SubjectType.DRINK)); assertNull(tip(CameraMode.LANDSCAPE, SubjectType.SKY))
         assertNull("a guess", tip(CameraMode.FOOD, SubjectType.SKY, 0.6f))
         assertNull("a person at the beach", tip(CameraMode.PORTRAIT, SubjectType.WATER, faces = 1))
-        for (s in SubjectType.entries) for (m in listOf(CameraMode.AUTO_SCENE, CameraMode.PRO_MANUAL, CameraMode.RAW_STUDIO, CameraMode.HDR, CameraMode.NIGHT, CameraMode.PANORAMA, CameraMode.TIMER)) assertNull("$m $s", tip(m, s))
+        for (s in SubjectType.entries) for (m in listOf(CameraMode.AUTO_SCENE, CameraMode.PRO_MANUAL, CameraMode.RAW_STUDIO, CameraMode.NIGHT, CameraMode.PANORAMA, CameraMode.TIMER)) assertNull("$m $s", tip(m, s))
+    }
+
+    /** The pani puri stall of 28 Dec: HDR mode, food 40%, a person 37%. */
+    @Test fun foodInAnotherModeOffersFoodMode() {
+        for (m in listOf(CameraMode.HDR, CameraMode.AUTO_SCENE, CameraMode.STREET, CameraMode.SOCIAL)) for (s in listOf(SubjectType.FOOD, SubjectType.DRINK)) {
+            val t = tip(m, s, 0.40f); assertNotNull("$m $s", t); assertEquals(QuickFix.SWITCH_MODE, t!!.action); assertEquals(CameraMode.FOOD, t.mode)
+            assertNull("a wild guess in $m", tip(m, s, 0.3f))
+        }
+        assertEquals("a dish in Landscape mode", CameraMode.FOOD, tip(CameraMode.LANDSCAPE, SubjectType.FOOD)!!.mode)
+        assertNull("only a guess there", tip(CameraMode.LANDSCAPE, SubjectType.FOOD, 0.5f))
+        assertNull("a guess at a product", tip(CameraMode.HDR, SubjectType.PRODUCT, 0.6f))
+        assertEquals(CameraMode.BIRDS, tip(CameraMode.HDR, SubjectType.BIRD)!!.mode)
+        for (s in listOf(SubjectType.LANDSCAPE, SubjectType.BUILDING, SubjectType.PERSON, SubjectType.SKY, SubjectType.STREET)) assertNull("HDR suits $s", tip(CameraMode.HDR, s))
     }
 
     @Test fun aSkySuggestsTheSkyPreset() {

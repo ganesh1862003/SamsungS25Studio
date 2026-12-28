@@ -94,6 +94,22 @@ class SimCamera(private val lens: LensInfo, seed: Long = 7) {
 
 /** Scenes for the photos the user takes most. */
 object SimScenes {
+    /**
+     * A street food stall at night (S25, 28 Dec): food under plastic in dim light, a dark sky, and lit shops on both sides that are
+     * [shopEv] bright, with shelves of goods in them.
+     */
+    fun nightStall(shopEv: Double, w: Int = 750, h: Int = 1000): SimScene = SimScene.of(w, h) { x, y, o ->
+        val shop = y in 0.33f..0.6f && (x < 0.16f || x > 0.84f); val pile = hypot((x - 0.48f) / 0.4f, (y - 0.5f) / 0.36f) < 1f && y < 0.58f
+        val l = when {
+            shop -> SimScene.ev(shopEv) * (if ((y * 40).toInt() % 3 == 0) 0.45f else 0.75f + 0.5f * noise(x * 60f, y * 45f, 9))
+            pile -> SimScene.ev(4.2) * (0.35f + 1.1f * fbm(x * 22f, y * 28f, 3))
+            y > 0.58f -> SimScene.ev(4.0) * (0.6f + 0.6f * fbm(x * 40f, y * 50f, 4))
+            y < 0.3f && x < 0.2f -> SimScene.ev(0.5)
+            else -> SimScene.ev(2.6) * (0.5f + fbm(x * 9f, y * 14f, 5))
+        }
+        o[0] = l * (if (pile) 1.4f else 1f); o[1] = l; o[2] = l * (if (pile) 0.5f else 0.95f)
+    }.withGlare()
+
     private fun hash(x: Int, y: Int, s: Int): Float { var h = x * 374761393 + y * 668265263 + s * 1274126177; h = (h xor (h ushr 13)) * 1274126177; return ((h xor (h ushr 16)) and 0xFFFF) / 65535f }
     fun noise(x: Float, y: Float, s: Int): Float {
         val xi = floor(x).toInt(); val yi = floor(y).toInt(); val fx = x - xi; val fy = y - yi
