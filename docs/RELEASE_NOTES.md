@@ -1,4 +1,4 @@
-# Next build: the moon and the sun in every colour
+# S25 Camera Studio 0.9.0-preview.47: the moon and the sun in every colour, and better scene recognition
 
 After the first moon photos with preview.46, where the moon was an orange patch without detail:
 
@@ -17,6 +17,8 @@ Then the other phases and colours, simulated from the light in the sky to the sa
 - **The sun is noticed from its size and brightness,** at every zoom, from EV 7, without a scene label. A red sun that isn't washed out is noticed without a label only at high zoom.
 - **The sun's own colour is kept.** Auto Scene merges up to four exposures, the darkest four stops down, and only two stops down for a red sun, where a darker frame drew a ring around it. Exposures that the fastest shutter would make identical are taken once.
 - **With people in front, the person comes first:** neither the moon's nor the sun's own exposure is used.
+
+Auto Scene recognises skies, parties and products more reliably. The scene model was retrained (same size and speed). On 1,255 new test photos, played through the app's own scene code on the emulator, the exact scene went from 84.0% to 90.3% right and from 3.3% to 2.2% wrong: skies 88% to 95%, parties 72% to 81%, everyday products 79% to 92%. Selfies, food, travel and nature held or improved. The old model's copy is removed from the phone.
 
 # S25 Camera Studio 0.9.0-preview.46: a minimal redesign
 
