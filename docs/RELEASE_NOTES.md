@@ -4,6 +4,7 @@ After an HDR photo of a street food stall at night with preview.47, where the li
 
 - **HDR mode no longer takes a slow frame by hand.** Its bright frame was four times slower than the normal one: about 1/8 s at that stall. It is now taken only when it is fast enough to hold. In dim light, several short frames are merged for the normal exposure instead.
 - **One darker frame when it is needed.** If lit shops, windows or signs are still white two stops down, a frame four stops down is added. Auto Scene's merge for a bright background does the same.
+- **Settings that change by themselves during a merged photo wait until its last frame,** such as focus tracking or a lens change. They could put automatic exposure back halfway. This goes for night, moon and HDR photos.
 - **You can take the next photo sooner.** HDR photos are merged and saved in the background, with a small preview right away. The merge itself uses all processor cores.
 - **What moved comes from the normal frame,** not from a dark one that had to be brightened.
 - **HDR mode no longer suggests "-0.7 EV"** for washed-out areas, which would darken the whole photo. The card says what HDR will do instead.

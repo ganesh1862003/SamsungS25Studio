@@ -137,9 +137,12 @@ class CapturePipeline(
                     message = if (sunset) "Sunset: merged several exposures to keep the colours of the sky and the sun" else if (sunInSky) "Bright sun or moon: merged several exposures to keep it and the sky around it" else "Bright background: merged several exposures to keep it")
             } else if (people != null) {
                 // One frame at a faster shutter and higher ISO, then back to auto.
-                camera.setExposureOverride(people.iso, people.shutterNs)
-                delay(300)
-                try { single(s, meta.copy(summary = meta.summary + "\nProcessing: ${people.note}")) } finally { camera.apply(s) }
+                camera.beginSequence()
+                try {
+                    camera.setExposureOverride(people.iso, people.shutterNs)
+                    delay(300)
+                    single(s, meta.copy(summary = meta.summary + "\nProcessing: ${people.note}"))
+                } finally { camera.endSequence(s) }
             } else single(s, meta, dayMoon)
             DriveMode.BURST -> burst(s, meta, progress)
             DriveMode.BRACKET -> bracket(s, lens, meta, progress, fuse = false)
@@ -214,6 +217,7 @@ class CapturePipeline(
         // The user's own focus distance or white balance stays.
         val daylight = s.whiteBalance == com.s25studio.core.model.WhiteBalance.Auto
         val chooseFocus = lens.supportsManualFocus && s.focus !is com.s25studio.core.model.FocusStrategy.Manual
+        camera.beginSequence()
         try {
             camera.moonOverride(infinity = if (chooseFocus) true else null, daylight = daylight)
             progress(CaptureProgress.Processing("Checking for the moon"))
@@ -268,7 +272,7 @@ class CapturePipeline(
                 withContext(Dispatchers.Default) { MoonShot.hasForeground(dark, f.third) || MoonShot.skyWorthKeeping(dark) }
             }
         } finally {
-            camera.apply(s)
+            camera.endSequence(s)
             // The next frames may show a street close by: let the lens come back from infinity first.
             if (chooseFocus) { camera.focusForShot(); delay(600) }
         }
@@ -325,6 +329,7 @@ class CapturePipeline(
         val evs = (if (fuse && manual) ExposureEngine.distinctBracket(baseT!!, asked, lens) else asked).toMutableList()
         val frames = mutableListOf<Pair<String, ByteArray>>()
         val moreNormal = mutableListOf<ByteArray>()
+        camera.beginSequence()
         try {
             suspend fun take(i: Int, ev: Float): Pair<String, ByteArray> {
                 progress(CaptureProgress.Frames(i, maxOf(evs.size, i + 1), if (fuse) "HDR bracket" else "Bracket %+.1f EV".format(ev)))
@@ -351,7 +356,7 @@ class CapturePipeline(
                 HdrPlan.darker(evs, white, baseT!!, lens)?.let { ev -> frames.add(0, take(evs.size, ev)); evs.add(0, ev) }
             }
         } finally {
-            camera.apply(s)
+            camera.endSequence(s)
         }
         if (!fuse) {
             progress(CaptureProgress.Processing("Saving bracket"))
@@ -427,11 +432,12 @@ class CapturePipeline(
         var recoverKind: HighlightRecovery.Kind? = null
         var shortFrame: ByteArray? = null
         var shortStops = 0f
-        if (frameExposure != null) {
-            camera.setExposureOverride(frameExposure.first, frameExposure.second)
-            delay(400) // let the manual exposure reach the sensor before the first frame
-        } else camera.lockAutoExposure(true)
+        camera.beginSequence()
         try {
+            if (frameExposure != null) {
+                camera.setExposureOverride(frameExposure.first, frameExposure.second)
+                delay(400) // let the manual exposure reach the sensor before the first frame
+            } else camera.lockAutoExposure(true)
             for (i in 0 until n) {
                 progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Hold steady"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN, Stacker.Mode.TRAILS -> "Light trails" }))
                 val f = File(media.tempDir(), "stack_$i.jpg")
@@ -474,7 +480,7 @@ class CapturePipeline(
         } finally {
             if (frameExposure == null) camera.lockAutoExposure(false)
             // Manual frames (the low-light plan or the short highlight frame) hand back to the normal settings.
-            if (frameExposure != null || recoverHighlights) camera.apply(s)
+            camera.endSequence(if (frameExposure != null || recoverHighlights) s else null)
         }
         progress(CaptureProgress.Processing("Merging ${stacker.frames} frames"))
         val result = withContext(Dispatchers.Default) {
