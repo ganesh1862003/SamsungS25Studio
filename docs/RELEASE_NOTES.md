@@ -1,4 +1,4 @@
-# Next build: dim photos with the phone's own night processing
+# S25 Camera Studio 0.9.0-preview.51: dim photos with the phone's own night processing, and bright, clean photos in a nearly dark room
 
 After a plate of snacks in a dim room, where Samsung's camera was far brighter, cleaner and sharper than this app (29 Dec):
 
@@ -11,7 +11,7 @@ After a plate of snacks in a dim room, where Samsung's camera was far brighter, 
 
 Not yet tried on a Galaxy S25: whether it offers Night to this app, on which cameras and zooms, and how close it comes to Samsung's own camera app.
 
-# S25 Camera Studio 0.9.0-preview.50: bright, clean food photos in a nearly dark room
+## Also in preview.51 (prepared as preview.50, which was not published): bright, clean food photos in a nearly dark room
 
 After a plate of snacks on a dark floor, taken in Food mode with preview.49 next to Samsung's camera, came out dark and blotchy:
 
