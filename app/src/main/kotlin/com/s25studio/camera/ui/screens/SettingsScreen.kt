@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,6 +70,13 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
             GroupCard("Taking photos") {
                 Toggle("Fast shutter", s.fastShutter, "Takes the photo the moment you press. Off: up to a second slower, with the most processing. RAW and Ultra HDR always use the slower way.") { v -> vm.update { it.copy(fastShutter = v) } }
                 Toggle("Sharp low-light shots", s.lowLightMerge, "In dim light, merges 4 to 8 short frames instead of one blurry one. Not in Pro Manual, RAW or Astro.") { v -> vm.update { it.copy(lowLightMerge = v) } }
+                // Known once the camera has been opened; until then the switch only stores the wish.
+                val phoneModes by ctx.graph.camera.phoneModes.collectAsState(context = kotlinx.coroutines.Dispatchers.Main.immediate)
+                val noPhoneNight = phoneModes.isNotEmpty() && phoneModes.values.none { com.s25studio.core.model.CameraExtension.NIGHT in it.cameraX }
+                Toggle("Phone's own night processing", s.phoneNight && !noPhoneNight,
+                    if (noPhoneNight) "Not available: this phone doesn't offer it to other apps, so the app merges its own frames."
+                    else "In dim light, the phone takes and processes the photo, and the look adds only its colours. Takes a few seconds. Not with settings you set by hand.",
+                    enabled = !noPhoneNight) { v -> vm.update { it.copy(phoneNight = v) } }
                 Toggle("Auto HDR for bright backgrounds", s.autoHdr, "In Auto Scene, merges three exposures so faces stay bright and skies keep their detail.") { v -> vm.update { it.copy(autoHdr = v) } }
                 Toggle("Calibrate to the live view", s.liveCalibration, "Keeps exposure, colour and focus matched as the light changes. Never touches what you lock, or Pro Manual.") { v -> vm.update { it.copy(liveCalibration = v) } }
                 Choice("Image processing", com.s25studio.core.model.ProcessingLevel.entries, s.processing, { it.title }, { it.description }) { v -> vm.update { it.copy(processing = v) } }

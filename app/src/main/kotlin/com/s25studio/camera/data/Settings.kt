@@ -42,6 +42,8 @@ data class AppSettings(
     val fastShutter: Boolean = true,
     /** Dim handheld shots: merge several short frames instead of one slow, blurry frame. */
     val lowLightMerge: Boolean = true,
+    /** Dim shots: use the phone's own Night processing when it offers it to apps (see PhoneNight). */
+    val phoneNight: Boolean = true,
     /** Ask the on-phone language model (Gemini Nano) about the scene when the other models are unsure. */
     val aiSceneCheck: Boolean = true,
     /** Auto Scene merges 3 exposures when a bright window or sky would wash out. */
@@ -93,6 +95,7 @@ class SettingsRepository(private val context: Context) {
         val forceTele = booleanPreferencesKey("force_telephoto")
         val fastShutter = booleanPreferencesKey("fast_shutter")
         val lowLightMerge = booleanPreferencesKey("low_light_merge")
+        val phoneNight = booleanPreferencesKey("phone_night")
         val aiScene = booleanPreferencesKey("ai_scene_check")
         val autoHdr = booleanPreferencesKey("auto_hdr")
         val autoTouches = booleanPreferencesKey("auto_touches")
@@ -133,6 +136,7 @@ class SettingsRepository(private val context: Context) {
             forceTelephoto = p[K.forceTele] ?: d.forceTelephoto,
             fastShutter = p[K.fastShutter] ?: d.fastShutter,
             lowLightMerge = p[K.lowLightMerge] ?: d.lowLightMerge,
+            phoneNight = p[K.phoneNight] ?: d.phoneNight,
             aiSceneCheck = p[K.aiScene] ?: d.aiSceneCheck,
             autoHdr = p[K.autoHdr] ?: d.autoHdr,
             autoTouches = p[K.autoTouches] ?: d.autoTouches,
@@ -164,7 +168,7 @@ class SettingsRepository(private val context: Context) {
             p[K.uiStyle] = n.uiStyle.name; p[K.theme] = n.theme.name; p[K.grid] = n.grid.name
             p[K.histogram] = n.histogram; p[K.zebra] = n.zebra; p[K.zebraThreshold] = n.zebraThreshold
             p[K.peaking] = n.focusPeaking; p[K.level] = n.level; p[K.haptics] = n.haptics
-            p[K.director] = n.smartDirector; p[K.directorAuto] = n.directorAutoApply; p[K.liveCal] = n.liveCalibration; p[K.forceTele] = n.forceTelephoto; p[K.fastShutter] = n.fastShutter; p[K.lowLightMerge] = n.lowLightMerge; p[K.aiScene] = n.aiSceneCheck; p[K.autoHdr] = n.autoHdr; p[K.telephotoIgnored] = n.telephotoIgnored; p[K.flashMethod] = n.flashMethod
+            p[K.director] = n.smartDirector; p[K.directorAuto] = n.directorAutoApply; p[K.liveCal] = n.liveCalibration; p[K.forceTele] = n.forceTelephoto; p[K.fastShutter] = n.fastShutter; p[K.lowLightMerge] = n.lowLightMerge; p[K.phoneNight] = n.phoneNight; p[K.aiScene] = n.aiSceneCheck; p[K.autoHdr] = n.autoHdr; p[K.telephotoIgnored] = n.telephotoIgnored; p[K.flashMethod] = n.flashMethod
             p[K.look] = n.defaultLook.name; p[K.lookIntensity] = n.defaultLookIntensity; p[K.jpegQuality] = n.jpegQuality
             p[K.keepOriginals] = n.keepOriginals; p[K.stripLocation] = n.stripLocation; p[K.onboarding] = n.onboardingDone
             p[K.processing] = n.processing.name; p[K.ois] = n.opticalStabilization; p[K.png] = n.capturePng

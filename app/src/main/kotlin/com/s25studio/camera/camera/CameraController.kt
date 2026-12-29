@@ -28,6 +28,9 @@ import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.extensions.ExtensionMode
+import androidx.camera.extensions.ExtensionSessionConfig
+import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.concurrent.futures.await
@@ -39,6 +42,7 @@ import com.s25studio.core.model.Control
 import com.s25studio.core.model.ControlPlan
 import com.s25studio.core.model.DeviceCapabilities
 import com.s25studio.core.model.AwbMode
+import com.s25studio.core.model.CameraExtension
 import com.s25studio.core.model.CaptureSettings
 import com.s25studio.core.model.FocusStrategy
 import com.s25studio.core.model.ImageFormat
@@ -54,6 +58,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -171,6 +176,13 @@ class CameraController(private val context: Context, private val device: () -> D
         }
     }
 
+    /** The last [bind], to go back to it after a photo with the phone's own processing; null once unbound. */
+    private class Binding(val owner: LifecycleOwner, val surface: Preview.SurfaceProvider, val lens: LensInfo, val format: ImageFormat,
+                          val analyzer: ImageAnalysis.Analyzer?, val effect: CameraEffect?, val physical: LensInfo?, val physicalZoomScale: Float)
+    @Volatile private var binding: Binding? = null
+    /** One change of the camera's configuration at a time: a lens or format change waits for a phone-processed photo. */
+    private val bindLock = kotlinx.coroutines.sync.Mutex()
+
     suspend fun bind(
         owner: LifecycleOwner,
         surfaceProvider: Preview.SurfaceProvider,
@@ -180,15 +192,25 @@ class CameraController(private val context: Context, private val device: () -> D
         effect: CameraEffect?,
         physical: LensInfo? = null,
         physicalZoomScale: Float = 1f,
-    ) {
+    ) = bindLock.withLock {
+        val b = Binding(owner, surfaceProvider, lensInfo, format, analyzer, effect, physical, physicalZoomScale)
+        binding = b
+        bindNow(b)
+    }
+
+    private fun selectorFor(lensInfo: LensInfo, physical: LensInfo? = null): CameraSelector = CameraSelector.Builder()
+        .requireLensFacing(if (lensInfo.facing == LensFacing.FRONT) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK)
+        .addCameraFilter { infos -> infos.filter { Camera2CameraInfo.from(it).cameraId == lensInfo.cameraId }.ifEmpty { infos } }
+        .also { if (physical != null && Build.VERSION.SDK_INT >= 28) it.setPhysicalCameraId(physical.cameraId) }
+        .build()
+
+    private suspend fun bindNow(b: Binding) {
+        val owner = b.owner; val surfaceProvider = b.surface; val lensInfo = b.lens; val format = b.format
+        val analyzer = b.analyzer; val effect = b.effect; val physical = b.physical; val physicalZoomScale = b.physicalZoomScale
         val p = provider ?: ProcessCameraProvider.awaitInstance(context).also { provider = it }
         p.unbindAll()
         lens = lensInfo
-        val selector = CameraSelector.Builder()
-            .requireLensFacing(if (lensInfo.facing == LensFacing.FRONT) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK)
-            .addCameraFilter { infos -> infos.filter { Camera2CameraInfo.from(it).cameraId == lensInfo.cameraId }.ifEmpty { infos } }
-            .also { if (physical != null && Build.VERSION.SDK_INT >= 28) it.setPhysicalCameraId(physical.cameraId) }
-            .build()
+        val selector = selectorFor(lensInfo, physical)
         zoomScale = if (physical != null) physicalZoomScale else 1f
         boundPhysicalId = physical?.cameraId
 
@@ -289,6 +311,7 @@ class CameraController(private val context: Context, private val device: () -> D
     }
 
     fun unbind() {
+        binding = null
         provider?.unbindAll()
         camera = null
         _state.value = _state.value.copy(bound = false)
@@ -694,8 +717,148 @@ class CameraController(private val context: Context, private val device: () -> D
         }
     }
 
+    // ---------------- The phone's own processing (camera extensions) ----------------
+
+    /**
+     * What the phone maker's processing offers to other apps for one camera. [cameraX] is what this app can use;
+     * [camera2] lists Android's own numbers for the same, with any extra ones the maker defined (Android 17 allows that).
+     */
+    data class PhoneModes(val cameraX: Set<CameraExtension>, val camera2: List<Int>, val nightMs: android.util.Range<Long>?, val problem: String? = null,
+                          /** Zoom the phone's Night mode was seen to allow; null until a photo asked for more. */
+                          val nightZoom: ClosedFloatingPointRange<Float>? = null)
+
+    private val _phoneModes = MutableStateFlow<Map<String, PhoneModes>>(emptyMap())
+    /** By camera id; a camera is missing until it has been asked. */
+    val phoneModes: StateFlow<Map<String, PhoneModes>> = _phoneModes.asStateFlow()
+
+    /** Photos with the phone's processing that failed in a row. After [MAX_PHONE_FAILURES] the app stops trying until it restarts. */
+    @Volatile private var phoneFailures = 0
+
+    /** The phone's own Night processing can take a photo on this camera at the current zoom. */
+    fun offersPhoneNight(lensInfo: LensInfo): Boolean {
+        val m = _phoneModes.value[lensInfo.cameraId] ?: return false
+        return phoneFailures < MAX_PHONE_FAILURES && CameraExtension.NIGHT in m.cameraX && m.nightZoom?.let { _state.value.zoomRatio in it } != false
+    }
+
+    private var extensions: ExtensionsManager? = null
+
+    private suspend fun extensionsManager(): ExtensionsManager {
+        extensions?.let { return it }
+        val p = provider ?: ProcessCameraProvider.awaitInstance(context).also { provider = it }
+        return ExtensionsManager.getInstanceAsync(context, p).await().also { extensions = it }
+    }
+
+    /** Asks once per camera which of the phone's own processing modes other apps may use. */
+    suspend fun findPhoneModes(lensInfo: LensInfo) {
+        if (lensInfo.cameraId in _phoneModes.value) return
+        val camera2 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            if (Build.VERSION.SDK_INT < 31) emptyList() else runCatching {
+                context.getSystemService(android.hardware.camera2.CameraManager::class.java).getCameraExtensionCharacteristics(lensInfo.cameraId).supportedExtensions.toList()
+            }.onFailure { Log.w(TAG, "camera2 extensions of ${lensInfo.cameraId}", it) }.getOrDefault(emptyList())
+        }
+        val found = runCatching {
+            val m = extensionsManager()
+            val selector = selectorFor(lensInfo)
+            val modes = CameraExtension.entries.filter { m.isExtensionAvailable(selector, extensionMode(it)) }.toSet()
+            val time = if (CameraExtension.NIGHT in modes) runCatching { m.getEstimatedCaptureLatencyRange(selector, ExtensionMode.NIGHT) }.getOrNull() else null
+            PhoneModes(modes, camera2, time)
+        }.getOrElse { e ->
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w(TAG, "extensions of ${lensInfo.cameraId}", e)
+            PhoneModes(emptySet(), camera2, null, e.message ?: e.javaClass.simpleName)
+        }
+        _phoneModes.value = _phoneModes.value + (lensInfo.cameraId to found)
+    }
+
+    private fun extensionMode(e: CameraExtension): Int = when (e) {
+        CameraExtension.NIGHT -> ExtensionMode.NIGHT
+        CameraExtension.HDR -> ExtensionMode.HDR
+        CameraExtension.BOKEH -> ExtensionMode.BOKEH
+        CameraExtension.FACE_RETOUCH -> ExtensionMode.FACE_RETOUCH
+        CameraExtension.AUTO -> ExtensionMode.AUTO
+    }
+
+    /**
+     * One photo taken and processed by the phone's own Night mode. The extension runs in a camera session of its own, without
+     * scene analysis or manual controls, so the camera is switched to it for the photo and back afterwards, whatever happens.
+     * Throws when the phone won't do it; the caller then takes the photo its own way.
+     */
+    suspend fun capturePhoneNight(file: File, onProgress: (Int) -> Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            val settings = lastSettings
+            beginSequence()
+            try {
+                bindLock.withLock { phoneNightLocked(file, onProgress) }
+            } finally {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { endSequence(settings) }
+            }
+        }
+    }
+
+    private suspend fun phoneNightLocked(file: File, onProgress: (Int) -> Unit) {
+        val back = binding ?: error("Camera not ready")
+        val p = provider ?: error("Camera not ready")
+        val zoom = _state.value.zoomRatio
+        val focus = lastPoint?.takeIf { System.currentTimeMillis() - it.third < 10_000 }?.second
+        var zoomRefused = false
+        try {
+            kotlinx.coroutines.withTimeout(PHONE_NIGHT_TIMEOUT_MS) {
+                val manager = extensionsManager()
+                val pv = Preview.Builder().build().also { it.surfaceProvider = back.surface }
+                val ic = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setJpegQuality(100).setTargetRotation(targetRotation).build()
+                p.unbindAll()
+                val cam = p.bindToLifecycle(back.owner, selectorFor(back.lens), ExtensionSessionConfig(ExtensionMode.NIGHT, manager, pv, ic))
+                if (kotlin.math.abs(zoom - 1f) > 0.01f) {
+                    val z = cam.cameraInfo.zoomState.value
+                    val lo = z?.minZoomRatio ?: 1f; val hi = z?.maxZoomRatio ?: 1f
+                    if (zoom < lo - 0.01f || zoom > hi + 0.01f) {
+                        // Not a fault: remembered, so the next photo at this zoom goes straight to the app's own way.
+                        zoomRefused = true
+                        _phoneModes.value[back.lens.cameraId]?.let { _phoneModes.value = _phoneModes.value + (back.lens.cameraId to it.copy(nightZoom = lo..hi)) }
+                        error("its zoom is %.1fx to %.1fx".format(lo, hi))
+                    }
+                    cam.cameraControl.setZoomRatio(zoom.coerceIn(lo, hi)).await()
+                }
+                // The new session starts metering and focusing from nothing.
+                kotlinx.coroutines.delay(PHONE_NIGHT_SETTLE_MS)
+                if (focus != null) {
+                    val action = FocusMeteringAction.Builder(focus, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE).disableAutoCancel().build()
+                    if (cam.cameraInfo.isFocusMeteringSupported(action)) runCatching { kotlinx.coroutines.withTimeoutOrNull(FOCUS_WAIT_MS) { cam.cameraControl.startFocusAndMetering(action).await() } }
+                }
+                suspendCancellableCoroutine<Unit> { cont ->
+                    ic.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), cameraExecutor, object : ImageCapture.OnImageSavedCallback {
+                        override fun onImageSaved(output: ImageCapture.OutputFileResults) { if (cont.isActive) cont.resume(Unit) }
+                        override fun onError(exception: ImageCaptureException) { if (cont.isActive) cont.resumeWithException(exception) }
+                        override fun onCaptureProcessProgressed(progress: Int) { onProgress(progress) }
+                    })
+                }
+            }
+            phoneFailures = 0
+        } catch (t: Throwable) {
+            val timedOut = t is kotlinx.coroutines.TimeoutCancellationException
+            // Leaving the camera screen isn't the phone's fault.
+            if (binding != null && !zoomRefused && (timedOut || t !is kotlinx.coroutines.CancellationException)) phoneFailures++
+            Log.w(TAG, "phone night photo failed", t)
+            // A timeout is a CancellationException, which would silently end the caller instead of falling back.
+            if (timedOut) error("no photo within ${PHONE_NIGHT_TIMEOUT_MS / 1000} s")
+            throw t
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                // Unbound meanwhile (the camera screen was left): leave it so.
+                val b = binding
+                if (b == null) p.unbindAll()
+                else runCatching { bindNow(b) }.onFailure { e -> _state.value = _state.value.copy(error = "Camera error: ${e.message}") }
+            }
+        }
+    }
+
     fun shutdown() {
         provider?.unbindAll()
         cameraExecutor.shutdown()
     }
 }
+
+/** Longest wait for a photo with the phone's own night processing, from the switch to it until the file is there. */
+private const val PHONE_NIGHT_TIMEOUT_MS = 12_000L
+private const val PHONE_NIGHT_SETTLE_MS = 900L
+private const val MAX_PHONE_FAILURES = 2
