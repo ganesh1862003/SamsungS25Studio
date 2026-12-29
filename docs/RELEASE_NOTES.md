@@ -1,4 +1,4 @@
-# Next build: clean photos of a TV, and night photos without traces of other frames
+# S25 Camera Studio 0.9.0-preview.49: clean photos of a TV, and night photos without traces of other frames
 
 After a photo of a film on a TV in a dark room, taken in Night mode with preview.48, with faint outlines in the dark parts and soft detail:
 
