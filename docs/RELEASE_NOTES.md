@@ -1,3 +1,13 @@
+# Next build: clean photos of a TV, and night photos without traces of other frames
+
+After a photo of a film on a TV in a dark room, taken in Night mode with preview.48, with faint outlines in the dark parts and soft detail:
+
+- **Night mode takes one frame of a TV or projected picture,** at about 1/50 s when the light allows, as the other modes do. A film shows another picture in each frame, so merging can't make it cleaner.
+- **Dark things that move leave no trace in night photos.** Frames are now compared in small areas and in colour, not only pixel by pixel. Someone in dark clothes walking through a dim room used to show faintly in several places. Still parts lose as much noise as before.
+- **If the view keeps changing completely, the app stops taking frames,** also when it didn't recognise the screen, and keeps the first one.
+- **HDR mode leaves out a frame that shows another picture,** and notices movement in the dark parts of its darker frames.
+- **White spots all over a screen or street are no longer taken for the moon,** which cost an extra, almost black frame.
+
 # S25 Camera Studio 0.9.0-preview.48: sharper HDR at night
 
 After an HDR photo of a street food stall at night with preview.47, where the lit shops were flat white:

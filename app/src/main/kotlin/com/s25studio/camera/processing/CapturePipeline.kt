@@ -439,6 +439,8 @@ class CapturePipeline(
                 delay(400) // let the manual exposure reach the sensor before the first frame
             } else camera.lockAutoExposure(true)
             for (i in 0 until n) {
+                // A film on a TV: the other frames show other pictures, so waiting for more of them gains nothing.
+                if (stacker.sceneKeepsChanging) break
                 progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Hold steady"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN, Stacker.Mode.TRAILS -> "Light trails" }))
                 val f = File(media.tempDir(), "stack_$i.jpg")
                 camera.captureJpegToFile(f)
@@ -450,6 +452,8 @@ class CapturePipeline(
                     stacker.add(img)
                 }
             }
+            // Its picture has changed by now: a shorter frame would put another picture's detail into the bright parts.
+            if (stacker.sceneKeepsChanging) recoverHighlights = false
             // A small blown-out light (the moon, a lamp): one short frame keeps its detail.
             if (recoverHighlights && lens.supportsManualSensor && lens.isoRange != null) {
                 val r = camera.state.value.readout
@@ -496,6 +500,7 @@ class CapturePipeline(
         val detail = if (mode == Stacker.Mode.DENOISE) Detail(sharpening = 0.25f, noiseReduction = 0.1f, colorNoiseReduction = 0.3f) else Detail()
         val note = "${mode.name.lowercase()} stack of ${stacker.frames - stacker.rejected} frames" +
             (if (stacker.rejected > 0) " (${stacker.rejected} shaken frame(s) left out)" else "") +
+            (if (stacker.sceneKeepsChanging) ", the picture kept changing so the first frame leads" else "") +
             (if (shortFrame != null) ", bright-light detail from a %.0f-stop shorter frame".format(shortStops) else "")
         val id = saveProcessed(result, firstBytes!!, media.newBaseName("S25ST"), s.look, s.lookIntensity, meta, detail, note)
         return CaptureOutcome(listOf(id), "Merged ${stacker.frames} frames" + if (mode == Stacker.Mode.DENOISE) " (~%.1fx less noise)".format(stacker.expectedNoiseReduction) else "")

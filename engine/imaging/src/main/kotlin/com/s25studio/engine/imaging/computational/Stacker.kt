@@ -1,5 +1,6 @@
 package com.s25studio.engine.imaging.computational
 
+import com.s25studio.engine.color.Parallel
 import com.s25studio.engine.imaging.ArgbImage
 import com.s25studio.engine.imaging.Px
 import kotlin.math.abs
@@ -40,6 +41,14 @@ class Stacker(
     /** Frames left out because they could not be lined up with the first one (a big jolt). */
     var rejected = 0; private set
     val offsets = mutableListOf<Alignment.Offset>()
+    /** For every merged frame after the first: the share (0..1) of the lit scene that no longer matched the first one. */
+    val changed = mutableListOf<Float>()
+
+    /**
+     * The lit part of the scene is a different picture in every frame so far (a film on a TV). More frames
+     * can't take any noise out of it, and a frame taken now shows something else than the first one did.
+     */
+    val sceneKeepsChanging: Boolean get() = changed.isNotEmpty() && changed.size + rejected >= 2 && changed.all { it > MOSTLY_CHANGED }
 
     init { require(maxFrames in 1..MAX_SUPPORTED_FRAMES) }
 
@@ -112,12 +121,13 @@ class Stacker(
         // off) a different colour, a straight seam 100 px in from the edge (S25, preview.41).
         val gain = if (isRef || mode == Mode.TRAILS) floatArrayOf(1f, 1f, 1f) else channelGains(r, f, o)
         val gR = gain[0]; val gG = gain[1]; val gB = gain[2]
+        val same = if (isRef || mode != Mode.DENOISE) null else sameness(r, f, o, gain)
         val feather = maxOf(8, fw / FEATHER_DIV)
         // Tight enough that a bright object in a different place (the moon in a shaken frame) is
         // rejected, loose enough that sensor noise still averages out.
         val sigma = (0.03f + 2f * noiseSigma)
         val inv2s2 = 1f / (2f * sigma * sigma)
-        for (y in 0 until h) {
+        Parallel.forRanges(h, minChunk = 32) { from, to -> for (y in from until to) {
           val sy = y + o.dy
           if (sy !in 0 until h) continue
           for (x in 0 until fw) {
@@ -131,6 +141,7 @@ class Stacker(
                 val d = abs(Px.luma(p) - Px.luma(r.pixels[i]))
                 (wScale * exp(-d * d * inv2s2)).toInt()
             }
+            if (same != null && w > 0) w = (w * same.at(x, y) + 0.5f).toInt()
             // Fade a shifted frame in over [feather] pixels from the side it doesn't cover, so the
             // reference-only strip blends in instead of ending at a hard line.
             if (!isRef && w > 0 && (o.dx != 0 || o.dy != 0)) {
@@ -145,7 +156,99 @@ class Stacker(
             sb[i] = (sb[i].code + Px.b(p) * w).toChar()
             ws[i] = (ws[i].code + w).toChar()
           }
+        } }
+    }
+
+    /** Mean colour of the reference in blocks of [side] pixels, kept because every frame is compared with it. */
+    private var refBlocks: Blocks? = null
+
+    private class Blocks(val side: Int, val cols: Int, val rows: Int) {
+        val mean = FloatArray(cols * rows * 3)
+        val valid = BooleanArray(cols * rows)
+    }
+
+    /** Weights (0..1) at block centres, read smoothly in between so that no block edge can show. */
+    private class BlockWeights(val side: Int, val cols: Int, val rows: Int) {
+        val w = FloatArray(cols * rows)
+        fun at(x: Int, y: Int): Float {
+            val fx = ((x + 0.5f) / side - 0.5f).coerceIn(0f, cols - 1f); val fy = ((y + 0.5f) / side - 0.5f).coerceIn(0f, rows - 1f)
+            val x0 = fx.toInt(); val y0 = fy.toInt(); val x1 = minOf(x0 + 1, cols - 1); val y1 = minOf(y0 + 1, rows - 1)
+            val tx = fx - x0; val ty = fy - y0
+            val a = w[y0 * cols + x0] * (1 - tx) + w[y0 * cols + x1] * tx
+            val b = w[y1 * cols + x0] * (1 - tx) + w[y1 * cols + x1] * tx
+            return a * (1 - ty) + b * ty
         }
+    }
+
+    private fun blockMeans(img: ArgbImage, o: Alignment.Offset, gain: FloatArray?): Blocks {
+        val w = img.width; val h = img.height
+        val side = maxOf(4, minOf(w, h) / BLOCK_DIV)
+        val b = Blocks(side, (w + side - 1) / side, (h + side - 1) / side)
+        Parallel.forRanges(b.rows, minChunk = 4) { from, to ->
+            for (by in from until to) for (bx in 0 until b.cols) {
+                var sr = 0; var sg = 0; var sb = 0; var n = 0
+                for (y in by * side until minOf(h, (by + 1) * side)) {
+                    val sy = y + o.dy; if (sy !in 0 until h) continue
+                    for (x in bx * side until minOf(w, (bx + 1) * side)) {
+                        val sx = x + o.dx; if (sx !in 0 until w) continue
+                        val p = img.pixels[sy * w + sx]; sr += Px.r(p); sg += Px.g(p); sb += Px.b(p); n++
+                    }
+                }
+                val i = by * b.cols + bx
+                // A block the shifted frame covers only in part can't be compared; the pixel test and the feather handle it.
+                b.valid[i] = n == (minOf(h, (by + 1) * side) - by * side) * (minOf(w, (bx + 1) * side) - bx * side)
+                if (n > 0) {
+                    b.mean[i * 3] = sr * Px.INV255 / n * (gain?.get(0) ?: 1f)
+                    b.mean[i * 3 + 1] = sg * Px.INV255 / n * (gain?.get(1) ?: 1f)
+                    b.mean[i * 3 + 2] = sb * Px.INV255 / n * (gain?.get(2) ?: 1f)
+                }
+            }
+        }
+        return b
+    }
+
+    /**
+     * How far frame [f] still shows the reference's picture, block by block. Single pixels are noisy, so
+     * their test has to allow differences that are large in the dark, and a dark coat, a dim door or the
+     * room behind a TV came through from other frames as faint outlines (S25, preview.48). The mean of a
+     * block has hardly any noise, so it can be judged strictly, and in colour. Next to an edge a small rest
+     * of hand movement or rotation is allowed: about one pixel of the step between neighbouring blocks.
+     */
+    private fun sameness(r: ArgbImage, f: ArgbImage, o: Alignment.Offset, gain: FloatArray): BlockWeights {
+        val a = refBlocks ?: blockMeans(r, Alignment.Offset(0, 0), null).also { refBlocks = it }
+        val b = blockMeans(f, o, gain)
+        val cols = a.cols; val rows = a.rows
+        val diff = FloatArray(cols * rows); val lit = BooleanArray(cols * rows)
+        val litDiffs = ArrayList<Float>()
+        for (i in diff.indices) {
+            if (!b.valid[i]) continue
+            var d = 0f; var top = 0f
+            for (k in 0..2) { d = maxOf(d, abs(a.mean[i * 3 + k] - b.mean[i * 3 + k])); top = maxOf(top, a.mean[i * 3 + k]) }
+            val x = i % cols; val y = i / cols
+            var step = 0f
+            for (k in 0..2) {
+                val c = a.mean[i * 3 + k]
+                if (x > 0) step = maxOf(step, abs(c - a.mean[(i - 1) * 3 + k])); if (x < cols - 1) step = maxOf(step, abs(c - a.mean[(i + 1) * 3 + k]))
+                if (y > 0) step = maxOf(step, abs(c - a.mean[(i - cols) * 3 + k])); if (y < rows - 1) step = maxOf(step, abs(c - a.mean[(i + cols) * 3 + k]))
+            }
+            diff[i] = (d - minOf(step / a.side, MAX_EDGE_ALLOWANCE)).coerceAtLeast(0f)
+            lit[i] = top > LIT
+            if (lit[i]) litDiffs += diff[i]
+        }
+        // What the still part of the scene differs by is this photo's own noise (blotches at high ISO).
+        litDiffs.sort()
+        val own = if (litDiffs.isEmpty()) 0f else litDiffs[litDiffs.size / 4]
+        // More than that is no noise but another picture, which must not earn a looser limit.
+        val sigma = if (own * 2.5f > MAX_BLOCK_SIGMA) MIN_BLOCK_SIGMA else maxOf(own * 2.5f, MIN_BLOCK_SIGMA)
+        val out = BlockWeights(a.side, cols, rows)
+        var off = 0
+        for (i in diff.indices) {
+            val q = diff[i] / sigma
+            out.w[i] = if (!b.valid[i]) 1f else exp(-0.5f * q * q)
+            if (lit[i] && out.w[i] < 0.5f) off++
+        }
+        if (litDiffs.isNotEmpty()) changed += off.toFloat() / litDiffs.size
+        return out
     }
 
     /** Per-channel gains that bring frame [f] (shifted by [o]) to the reference's colour, from a coarse grid of mid-tones. */
@@ -214,5 +317,16 @@ class Stacker(
         const val MAX_SHIFT = 0.06f
         /** Mean brightness difference above which an aligned frame is treated as not matching. */
         const val MAX_MISMATCH = 0.12f
+        /** Blocks compared between frames are the short side / this many pixels (12 for a 12 MP photo). */
+        const val BLOCK_DIV = 256
+        /** Difference between block means (0..1) at which a frame counts for 60%: strictest, and for the noisiest photos. */
+        const val MIN_BLOCK_SIGMA = 0.010f
+        const val MAX_BLOCK_SIGMA = 0.030f
+        /** Most a block's difference is excused because it lies next to an edge. */
+        const val MAX_EDGE_ALLOWANCE = 0.015f
+        /** A block brighter than this (0..1) counts as lit. */
+        const val LIT = 0.05f
+        /** Share of the lit scene that must differ for the picture to count as another one. */
+        const val MOSTLY_CHANGED = 0.5f
     }
 }

@@ -166,14 +166,21 @@ object HdrFusion {
             val m = FloatPlane(pw, ph)
             if (k == refIndex) return@mapIndexed m
             val f = linLuma(pr)
-            // Exposure ratio from pixels both frames saw well.
-            var sr = 0.0; var sf = 0.0
-            for (i in m.data.indices) if (valid(ref.data[i]) && valid(f.data[i])) { sr += ref.data[i]; sf += f.data[i] }
-            val gain = if (sf > 1e-6) (sr / sf).toFloat() else 1f
+            // Exposure ratio from pixels both frames saw well: the middle one, which moving things hardly shift.
+            val ratios = FloatArray(m.data.size); var seen = 0
+            for (i in m.data.indices) if (valid(ref.data[i]) && valid(f.data[i])) ratios[seen++] = ref.data[i] / f.data[i]
+            ratios.sort(0, seen)
+            val gain = if (seen > 0) ratios[seen / 2] else 1f
             val thr = Math.pow(2.0, stops.toDouble()).toFloat()
             for (i in m.data.indices) {
                 val a = ref.data[i]; val b = f.data[i] * gain
-                if (!valid(f.data[i])) continue
+                if (!valid(f.data[i])) {
+                    // Black where the reference is lit well enough for this frame to have seen it, or white where the
+                    // reference is dark: another picture (a film on a screen), not a frame at its limit.
+                    if (f.data[i] <= 0.003f && a < 0.9f && a > (0.003f + BLACK_MARGIN) * gain * thr) m.data[i] = 1f
+                    if (f.data[i] >= 0.9f && a < 0.9f && 0.9f * gain > a * thr * 1.2f) m.data[i] = 1f
+                    continue
+                }
                 // Where the reference is blown out (a bright window), a frame that shows something clearly
                 // darker there saw something that moved (a car passing outside), not window detail: found by
                 // the simulated backlit-room test, where it left a ghost of the car.
@@ -185,12 +192,23 @@ object HdrFusion {
                 val ratio = (maxOf(a, b) + 0.004f) / (minOf(a, b) + 0.004f)
                 m.data[i] = ((ratio - 1f) / (thr - 1f) - 0.5f).coerceIn(0f, 1f) * 2f
             }
+            // Most of what is lit disagrees: this frame shows another picture (a film on a screen). Its brightness and
+            // its position can't be matched to the reference then, so none of it is used.
+            var lit = 0; var off = 0
+            for (i in m.data.indices) if (ref.data[i] > 0.01f) { lit++; if (m.data[i] > 0.5f) off++ }
+            if (lit > 0 && off > lit * ANOTHER_PICTURE) { m.data.fill(1f); return@mapIndexed m }
             // Grow and soften so the edges of moving things are covered too.
             val grown = Blur.gaussianApprox(m, 2.5f)
             for (i in grown.data.indices) grown.data[i] = (grown.data[i] * 3f).coerceIn(0f, 1f)
             grown
         }
     }
+
+    /** Share of the lit view that must disagree for a frame to be left out altogether. */
+    private const val ANOTHER_PICTURE = 0.4f
+
+    /** Linear light above black (0..1) that a frame surely shows. */
+    private const val BLACK_MARGIN = 0.002f
 
     private fun valid(v: Float) = v > 0.003f && v < 0.9f
 
