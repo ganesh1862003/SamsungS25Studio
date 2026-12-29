@@ -11,7 +11,7 @@ After a plate of snacks in a dim room, where Samsung's camera was far brighter, 
 
 Not yet tried on a Galaxy S25: whether it offers Night to this app, on which cameras and zooms, and how close it comes to Samsung's own camera app.
 
-# Next build: bright, clean food photos in a nearly dark room
+# S25 Camera Studio 0.9.0-preview.50: bright, clean food photos in a nearly dark room
 
 After a plate of snacks on a dark floor, taken in Food mode with preview.49 next to Samsung's camera, came out dark and blotchy:
 
