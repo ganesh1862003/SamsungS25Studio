@@ -56,6 +56,8 @@ object Adaptations {
             advice = "Indoor tungsten: neutral skin, keep ambient warmth."),
         LOW_LIGHT to Adaptation(maxIsoOverride = 3200, evBiasDelta = 0f, lookOverride = LookId.NAT,
             gradeDelta = g.copy(shadows = 0.15f), advice = "Low light portrait: use the main lens (widest aperture), keep subject still."),
+        NIGHT to Adaptation(maxIsoOverride = 3200, driveOverride = DriveMode.NIGHT_STACK, lookOverride = LookId.NAT,
+            gradeDelta = g.copy(shadows = 0.15f, highlights = -0.2f), advice = "Portrait at night: several frames are merged; ask them to keep still."),
         BACKLIT to Adaptation(evBiasDelta = 1.0f, meteringOverride = MeteringMode.SPOT, modeOverride = CameraMode.HDR,
             gradeDelta = g.copy(shadows = 0.35f, highlights = -0.4f), advice = "Backlit portrait: spot-meter the face; HDR keeps the sky."),
         MIXED to Adaptation(lookOverride = LookId.NAT, gradeDelta = g.copy(saturation = -0.08f),
@@ -66,6 +68,9 @@ object Adaptations {
         INDOOR_WARM to Adaptation(whiteBalanceK = 3400, gradeDelta = g.copy(temperature = 2f), advice = "Keep food warm but whites neutral."),
         INDOOR_COOL to Adaptation(whiteBalanceK = 4500, gradeDelta = g.copy(temperature = 6f, tint = 4f), advice = "Cool light makes food look stale: warm it."),
         LOW_LIGHT to Adaptation(maxIsoOverride = 1600, evBiasDelta = 0.3f, advice = "Dim restaurant: brace on the table, move to window light if possible."),
+        // The general night setting darkens by 0.7 EV to keep lamps in the picture from burning out. A plate has none (S25, 29 Dec).
+        NIGHT to Adaptation(maxIsoOverride = 3200, driveOverride = DriveMode.NIGHT_STACK, gradeDelta = g.copy(shadows = 0.1f),
+            advice = "Very dark: several frames are merged and brightened; rest your hands on the table."),
         BRIGHT_SUN to Adaptation(evBiasDelta = -0.3f, gradeDelta = g.copy(highlights = -0.4f), advice = "Direct sun on food: protect specular highlights."),
     )
 

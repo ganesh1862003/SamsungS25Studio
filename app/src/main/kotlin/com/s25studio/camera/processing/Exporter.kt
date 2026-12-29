@@ -36,6 +36,16 @@ class Exporter(private val context: Context, private val media: MediaRepository)
     fun sourceBytes(photo: PhotoEntity): ByteArray =
         photo.originalPath?.let { p -> File(p).takeIf { it.exists() }?.readBytes() } ?: BitmapIO.readAll(context, Uri.parse(photo.displayUri))
 
+    /** The kept original of a merged photo has no camera data of its own; the saved photo has it. */
+    private fun exifSource(photo: PhotoEntity, original: ByteArray): ByteArray {
+        val has = runCatching { androidx.exifinterface.media.ExifInterface(java.io.ByteArrayInputStream(original)).getAttribute(androidx.exifinterface.media.ExifInterface.TAG_DATETIME) }.getOrNull() != null
+        return if (has) original else runCatching { BitmapIO.readAll(context, Uri.parse(photo.displayUri)) }.getOrDefault(original)
+    }
+
+    /** An exported copy keeps the record of how the photo was taken, not only the edit. */
+    private fun comment(photo: PhotoEntity, recipe: EditRecipe?): String =
+        BitmapIO.record(listOfNotNull(photo.summary.ifBlank { null }, recipe?.let { "Edited: ${it.look.code}" }).joinToString("\n"))
+
     suspend fun export(photo: PhotoEntity, recipe: EditRecipe, opts: ExportOptions, subjectMask: FloatPlane? = null, lut: com.s25studio.engine.color.Lut3D? = null,
                depth: FloatPlane? = null, sky: FloatPlane? = null, faces: List<FaceLift.Box>? = null): Result = withContext(Dispatchers.Default) {
         val base = media.newBaseName("S25EX")
@@ -48,7 +58,12 @@ class Exporter(private val context: Context, private val media: MediaRepository)
         val src = sourceBytes(photo)
         val plan = ExportPlanner.plan(photo.width, photo.height, recipe, opts, srcIsJpeg = true)
         if (plan.passthrough && photo.originalPath != null) {
-            val uri = media.saveImage("$base.jpg", "image/jpeg") { it.write(src) }
+            // The pixels stay as they are; only the record of how the photo was made is added.
+            val copy = File(media.tempDir(), "$base.jpg").apply { writeBytes(src) }
+            if (opts.keepMetadata && !BitmapIO.hasGainMap(src))
+                runCatching { BitmapIO.copyExif(exifSource(photo, src), copy, opts.stripLocation, "S25 Camera Studio", comment(photo, null), inPlace = true) }.onFailure { copy.writeBytes(src) }
+            val uri = media.saveFile("$base.jpg", "image/jpeg", copy)
+            copy.delete()
             return@withContext Result(uri, photo.width, photo.height, true, src.size.toLong())
         }
         val decoded = BitmapIO.decodeUpright(src)
@@ -69,7 +84,10 @@ class Exporter(private val context: Context, private val media: MediaRepository)
             else -> Triple(BitmapIO.encodeJpeg(bmp, opts.quality), "image/jpeg", "jpg")
         }
         val tmp = File(media.tempDir(), "$base.$ext").apply { writeBytes(bytes) }
-        if (opts.keepMetadata && ext == "jpg") BitmapIO.copyExif(src, tmp, opts.stripLocation, "S25 Camera Studio", "Edited: ${recipe.look.code}")
+        if (opts.keepMetadata) {
+            val write = { BitmapIO.copyExif(exifSource(photo, src), tmp, opts.stripLocation, "S25 Camera Studio", comment(photo, recipe)) }
+            if (ext == "jpg") write() else runCatching(write).onFailure { tmp.writeBytes(bytes) }
+        }
         val uri = media.saveFile("$base.$ext", mime, tmp)
         val len = tmp.length(); tmp.delete()
         Result(uri, bmp.width, bmp.height, false, len)

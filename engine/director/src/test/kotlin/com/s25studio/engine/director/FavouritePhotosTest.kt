@@ -349,4 +349,37 @@ class FavouritePhotosTest {
         assertEquals("too dark for it", 20_000_000L, HandheldNight.plan(3200, 40_000_000L, lens, true, 22.5, moving = true)!!.shutterNs)
         assertEquals("nobody in view", 20_000_000L, HandheldNight.plan(1600, 30_000_000L, lens, false, 22.5, moving = true)!!.shutterNs)
     }
+
+    /** Auto exposure at its limit on the S25 (ISO 7227, 1/25 s): the merge has to add what it could not reach. */
+    @Test fun aPlateInANearlyDarkRoomComesOutBrightAndClean() {
+        val lens = s25.wide; val cam = SimCamera(lens); val aeIso = 7227; val aeT = 40_000_000L
+        val scene = SimScenes.darkPlate(-1.6)
+        val st = FrameStatistics().analyzeArgb(cam.shoot(scene, aeIso, aeT))
+        val missing = HandheldNight.missingEv(st.p50, st.p95, st.highlightClipFraction)
+        val plan = HandheldNight.plan(aeIso, aeT, lens, false, 22.5, st.highlightClipFraction, missingEv = missing, handSpeed = 0.03f)!!
+        fun merge(n: Int, iso: Int, t: Long, gain: Double) = Stacker(Stacker.Mode.DENOISE, noiseSigma = 0.03f, maxFrames = n).also { s -> repeat(n) { s.add(cam.shoot(scene, iso, t, it % 3, it % 2)) } }.result().also { Gain.apply(it, gain) }
+        val old = merge(8, (aeIso / 2.0.pow(0.4)).toInt(), aeT, 0.0); val new = merge(plan.frames, plan.iso, plan.shutterNs, plan.gainEv)
+        fun vivid(im: ArgbImage) = EditRenderer().render(EditRenderer.Inputs(im), EditRecipe(look = LookId.VIB, lookIntensity = 0.7f))
+        save("plate_old", vivid(old)); save("plate_new", vivid(new))
+        fun p95(im: ArgbImage) = FrameStatistics().analyzeArgb(im).p95
+        println("plate: view p50 ${st.p50} p95 ${st.p95}, missing %.2f, plan $plan; p95 old %.2f new %.2f".format(missing, p95(old), p95(new)))
+        assertTrue("brightness of the lit parts: ${p95(new)}", p95(new) in 0.5f..0.75f)
+        assertTrue("frames as slow as a calm hand allows: $plan", plan.shutterNs > 20_000_000L && plan.pickSharpest)
+        // Noise on the smooth floor, relative to its brightness.
+        fun grain(im: ArgbImage): Double { var s = 0.0; var m = 0.0; var n = 0; for (y in 800 until 950) for (x in 100 until 600) { val l = Px.luma(im[x, y]); s += abs(l - Px.luma(im[x + 1, y])); m += l; n++ }; return s / m }
+        println("plate grain old ${grain(old)} new ${grain(new)}")
+        assertTrue("cleaner than before", grain(new) < grain(old) * 0.8)
+    }
+
+    @Test fun onlyAViewThatIsTooDarkIsBrightened() {
+        assertEquals("normal photo", 0.0, HandheldNight.missingEv(0.42f, 0.7f, 0f), 0.0)
+        assertEquals("night street with lamps", 0.0, HandheldNight.missingEv(0.12f, 0.75f, 0.01f), 0.0)
+        assertEquals("open night sky or a covered lens", 0.0, HandheldNight.missingEv(0.02f, 0.05f, 0f), 0.0)
+        assertTrue("candle light keeps its mood", HandheldNight.missingEv(0.1f, 0.25f, 0.005f) <= 1.0)
+        val lens = s25.wide
+        fun t(people: Boolean = false, moving: Boolean = false, speed: Float? = 0.03f) = HandheldNight.plan(7227, 40_000_000L, lens, people, 22.5, moving = moving, missingEv = 2.0, handSpeed = speed)!!.shutterNs
+        assertEquals("people", 20_000_000L, t(people = true)); assertEquals("movement", 20_000_000L, t(moving = true))
+        assertEquals("unknown hand", 20_000_000L, t(speed = null)); assertEquals("restless hand", 20_000_000L, t(speed = 0.5f))
+        assertTrue("calm hand", t() > 20_000_000L)
+    }
 }

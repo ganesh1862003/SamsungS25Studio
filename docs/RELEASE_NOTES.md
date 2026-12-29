@@ -11,6 +11,16 @@ After a plate of snacks in a dim room, where Samsung's camera was far brighter, 
 
 Not yet tried on a Galaxy S25: whether it offers Night to this app, on which cameras and zooms, and how close it comes to Samsung's own camera app.
 
+# Next build: bright, clean food photos in a nearly dark room
+
+After a plate of snacks on a dark floor, taken in Food mode with preview.49 next to Samsung's camera, came out dark and blotchy:
+
+- **A very dark room is brightened.** Auto exposure stops at its limit there (ISO 7227, 1/25 s) and shows a view about two stops too dark. The merge used that exposure as it was. The app now measures what is missing and adds it. Night streets with lamps, candle light, the moon and the night sky keep their dark.
+- **Still scenes get slower frames when your hand is calm,** down to about 1/12 s, instead of a very high ISO that smears fine detail. All frames are taken first, the sharpest leads and blurred ones are left out. People and anything moving keep the fast frames.
+- **Food, product and portrait presets no longer darken at night.** The general night setting took 0.7 EV off to protect lamps.
+- **Night mode and presets that stack frames use the same low-light plan** as every other photo.
+- **Every photo says how it was made, and says it correctly.** A merged photo could also say "one frame". New in the details: the live view's exposure and brightness, hand movement, lens, focus distance, frames left out, brightening, time taken and file quality. PNG photos and exported copies keep the details too. Ultra HDR and RAW files stay exactly as the camera wrote them; their details are in the Library.
+
 # S25 Camera Studio 0.9.0-preview.49: clean photos of a TV, and night photos without traces of other frames
 
 After a photo of a film on a TV in a dark room, taken in Night mode with preview.48, with faint outlines in the dark parts and soft detail:
