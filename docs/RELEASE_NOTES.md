@@ -1,3 +1,16 @@
+# Next build: dim photos with the phone's own night processing
+
+After a plate of snacks in a dim room, where Samsung's camera was far brighter, cleaner and sharper than this app (29 Dec):
+
+- **Dim photos can now be taken by the phone's own Night processing.** Android lets apps ask the phone maker's software to take and process a photo (camera extensions). In dim light and in Night mode, the app switches to it for the photo and back afterwards. The look adds only its colours, with no noise reduction or sharpening on top.
+- **The app's own merge is the backup:** when the phone doesn't offer it, at a zoom it can't do, or when no photo comes within 12 seconds. After two failures in a row it isn't tried again until the app restarts. The photo's record says which way was used, and why.
+- **It isn't used** for a TV or projection, with flash, when people are moving, in Pro Manual, RAW, HDR or Astro, or with exposure, colour or focus set by hand.
+- **Settings > Phone's own night processing** turns it off, and says so when the phone doesn't offer it.
+- **The self-test takes one such photo** and lists every processing mode the phone offers to apps.
+- **CameraX goes from 1.5.1 to 1.7.0.** From November 2026, some devices stop offering extensions to apps on 1.5 or older.
+
+Not yet tried on a Galaxy S25: whether it offers Night to this app, on which cameras and zooms, and how close it comes to Samsung's own camera app.
+
 # S25 Camera Studio 0.9.0-preview.49: clean photos of a TV, and night photos without traces of other frames
 
 After a photo of a film on a TV in a dark room, taken in Night mode with preview.48, with faint outlines in the dark parts and soft detail:

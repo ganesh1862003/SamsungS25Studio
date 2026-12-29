@@ -264,6 +264,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             val lens = pickLens(facing) ?: run { _ui.update { it.copy(message = "No camera available") }; return@launch }
             bindNow(owner, surfaceProvider, lens)
             boundFacing = facing
+            g.camera.findPhoneModes(lens)
         }
         g.motion.start()
     }
@@ -484,6 +485,32 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         return out
     }
 
+    /** One photo with the phone's own Night processing, kept out of the library: whether it works here, how long it takes and how bright it is. */
+    private suspend fun phoneNightCheck(base: CaptureSettings, lens: LensInfo, status: (String) -> Unit): SettingsVerifier.Check {
+        val name = "Phone's own night processing"
+        g.camera.findPhoneModes(lens)
+        if (g.camera.phoneModes.value[lens.cameraId]?.cameraX?.contains(com.s25studio.core.model.CameraExtension.NIGHT) != true)
+            return SettingsVerifier.Check(name, "a night photo", "-", SettingsVerifier.Status.NOT_APPLICABLE, "the phone doesn't offer it to other apps on this camera; dim photos use the app's own merge")
+        val f = java.io.File(g.media.tempDir(), "selftest-phone-night.jpg")
+        return try {
+            status(name)
+            if (rebindIfNeeded(base)) delay(1200)
+            g.camera.apply(base); delay(500)
+            val t0 = System.currentTimeMillis()
+            g.camera.capturePhoneNight(f) {}
+            val ms = System.currentTimeMillis() - t0
+            val bmp = com.s25studio.camera.processing.BitmapIO.decodeUpright(f.readBytes(), 128)
+            val px = IntArray(bmp.width * bmp.height); bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            val mean = px.sumOf { p -> 0.2126 * ((p shr 16) and 255) + 0.7152 * ((p shr 8) and 255) + 0.0722 * (p and 255) } / px.size
+            val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { android.graphics.BitmapFactory.decodeFile(f.absolutePath, it) }
+            SettingsVerifier.Check(name, "a night photo", "%d x %d, brightness %.0f/255, %.1f s in all".format(size.outWidth, size.outHeight, mean, ms / 1000.0),
+                if (mean > 8) SettingsVerifier.Status.OK else SettingsVerifier.Status.MISMATCH)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            SettingsVerifier.Check(name, "a night photo", "failed", SettingsVerifier.Status.MISMATCH, e.message)
+        } finally { f.delete() }
+    }
+
     private fun flashChoice(results: List<Triple<com.s25studio.camera.camera.FlashMethod, Double, Int>>, plain: Double): com.s25studio.camera.camera.FlashMethod? {
         val ok = results.filter { (_, b, _) -> (b >= plain * 0.8 || b >= 90.0) && b <= 215.0 }
         // Prefer the camera's own flash metering when it worked; else the lowest ISO, then nearest to mid brightness.
@@ -589,6 +616,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 }
                 // Flash: one photo without and one with flash at 1x, both in auto exposure, kept out of the
                 // library. A flash photo must not come out darker than the same view without flash.
+                results += phoneNightCheck(base, lens) { label -> _ui.update { it.copy(selfTest = it.selfTest.copy(step = label)) } }
                 if (lens.flashAvailable) results += flashBrightnessCheck(base.copy(zoomRatio = 1f)) { label -> _ui.update { it.copy(selfTest = it.selfTest.copy(step = label)) } }
             } finally {
                 rebindIfNeeded(_ui.value.settings)
@@ -613,6 +641,10 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 appendLine("Settings self-test on camera ${lens.cameraId}: $passed passed, $failed failed, $nr not reported by the camera")
                 results.forEach { appendLine(it.line()) }
                 unavailable.forEach { (c, why) -> appendLine("INFO  ${c.label} shown as unavailable: $why") }
+                g.camera.phoneModes.value.forEach { (id, m) ->
+                    appendLine("INFO  The phone's own processing offered to apps on camera $id: " + m.cameraX.joinToString { it.name.lowercase().replace('_', ' ') }.ifEmpty { "none" } +
+                        "; Android's list ${m.camera2.ifEmpty { listOf("empty") }.joinToString()}" + (m.nightMs?.let { "; night photo ${it.lower}-${it.upper} ms" } ?: "") + (m.problem?.let { "; $it" } ?: ""))
+                }
                 appendLine(aiLine)
             }
             _ui.update { it.copy(selfTest = SelfTestState(pending = false, running = false, results = results, report = text)) }
@@ -985,7 +1017,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     lastMl?.faces.orEmpty().map { com.s25studio.engine.imaging.computational.FaceLift.Box(it.left, it.top, it.right, it.bottom) },
                     moonFocal(ui, lens)?.let { f -> CapturePipeline.MoonHint(f, com.s25studio.engine.director.AutoSceneGuard.moonSpots(lastObs, f)) }, onSunset(ui), sunInSky(ui),
                     if (onSunset(ui) || sunInSky(ui)) com.s25studio.engine.director.AutoSceneGuard.sunBracket(lastObs, focalInUse(lens), ground = sunInSky(ui) && (ui.report?.sceneEv100 ?: 0.0) >= 11.0) else listOf(-2f, -1f, 0f),
-                    dayMoon(ui, lens), hdrPlan(ui, lens))
+                    dayMoon(ui, lens), hdrPlan(ui, lens), phoneNight(ui, lens))
             }
             outcome.onSuccess { o ->
                 val pending = o.pendingSave
@@ -1057,6 +1089,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     /** Why a dim handheld shot is about to be taken as one frame, for the photo's record; null if not dim or merged. */
     private fun lowLightSkipReason(ui: CameraUiState, lens: LensInfo): String? {
+        if (phoneNight(ui, lens)) return null
         val r = cameraState.value.readout
         val iso = r.iso ?: return null; val t = (r.exposureNs ?: return null) / 1e9
         if (iso * t < com.s25studio.engine.exposure.HandheldNight.MIN_ISO * com.s25studio.engine.exposure.HandheldNight.SLOW_SHUTTER_S * 0.9) return null
@@ -1168,6 +1201,19 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         return com.s25studio.engine.exposure.HdrPlan.plan(iso, t, lens, focalInUse(lens), handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens), steady = motion.value?.onTripod == true)
     }
 
+    /** The view changes by more than the hand's own movement explains. */
+    private fun viewMoving(): Boolean = (lastStats?.frameDifference ?: 0f) - (motion.value?.angularVelocity ?: 0f) * 0.02f > 0.04f
+
+    /** This photo goes to the phone's own Night processing. */
+    private fun phoneNight(ui: CameraUiState, lens: LensInfo): Boolean {
+        val s = ui.settings; val l = ui.locks
+        return com.s25studio.engine.exposure.PhoneNight.use(com.s25studio.engine.exposure.PhoneNight.Situation(
+            offered = g.camera.offersPhoneNight(lens), enabled = appSettings.phoneNight, mode = ui.mode, settings = s,
+            dimHandheld = handheldNightPlan(ui, lens) != null, onScreen = onScreen(ui), flash = s.flash && lens.flashAvailable,
+            peopleMoving = viewMoving() && com.s25studio.engine.director.AutoSceneGuard.people(lastObs, ui.report?.subject?.value),
+            locked = l.iso || l.shutter || l.ev || l.whiteBalance || l.focus, directLens = g.camera.boundPhysicalId != null))
+    }
+
     private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
         val s = ui.settings
         if (!appSettings.lowLightMerge) return null
@@ -1183,8 +1229,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val people = com.s25studio.engine.director.AutoSceneGuard.people(lastObs, ui.report?.subject?.value)
         val focal = lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio
         return com.s25studio.engine.exposure.HandheldNight.plan(r.iso, r.exposureNs, lens, people, focal.takeIf { it > 0 }, lastStats?.highlightClipFraction ?: 0f,
-            // The view changes by more than the hand's own movement explains.
-            moving = (lastStats?.frameDifference ?: 0f) - (motion.value?.angularVelocity ?: 0f) * 0.02f > 0.04f)
+            moving = viewMoving())
     }
 
     /**

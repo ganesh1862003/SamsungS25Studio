@@ -16,7 +16,8 @@ object Versions {
     const val CORE_KTX = "1.16.0"
     const val LIFECYCLE = "2.9.1"
     const val NAVIGATION = "2.9.0"
-    const val CAMERAX = "1.5.1"
+    /** 1.6 or higher: from November 2026 phones may refuse camera extensions (the phone's own Night processing) to apps on 1.5. */
+    const val CAMERAX = "1.7.0"
     const val ROOM = "2.7.1"
     const val DATASTORE = "1.1.7"
     const val WORK = "2.10.1"

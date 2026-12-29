@@ -114,13 +114,25 @@ class CapturePipeline(
                         /** The pale moon in a daytime sky: exposed as it is, with more contrast on its disc. */
                         dayMoon: MoonHint? = null,
                         /** HDR mode: its frames. */
-                        hdr: HdrPlan.Plan? = null): CaptureOutcome {
+                        hdr: HdrPlan.Plan? = null,
+                        /** Let the phone's own Night processing take it (see PhoneNight); the app's merge is the backup. */
+                        phoneNight: Boolean = false): CaptureOutcome {
         if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
             for (i in s.timerSeconds downTo 1) { progress(CaptureProgress.Countdown(i)); delay(1000) }
         }
         // Single focus (AF-S) holds its distance until told to focus: without this, a photo kept the last one, close or far.
         camera.focusForShot()
         if (moonHint != null) moon(s, lens, meta, night, moonHint, progress)?.let { return it }
+        if (phoneNight) {
+            val why = try { return phoneNight(s, meta, progress) } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                e.message ?: e.javaClass.simpleName
+            }
+            // The camera was switched and back: its settings have to reach the sensor again before the app's own frames.
+            delay(800)
+            return capture(s.copy(timerSeconds = 0), lens, meta.copy(summary = meta.summary + "\nThe phone's own night processing failed ($why), so the app merged its own"),
+                progress, night, people, autoHdrClip, faces, null, sunset, sunInSky, autoEvs, dayMoon, hdr)
+        }
         return when (s.drive) {
             DriveMode.SINGLE, DriveMode.TIMER -> if (night != null) {
                 stack(s.copy(stackFrames = night.frames), lens, meta.copy(summary = meta.summary + "\nLow light: ${night.note}"), progress,
@@ -153,6 +165,29 @@ class CapturePipeline(
             DriveMode.LONG_EXPOSURE_STACK -> longExposure(s, lens, meta, progress)
             DriveMode.INTERVAL -> interval(s, meta, progress)
         }
+    }
+
+    /** A dim photo taken and processed by the phone's own Night mode; the look's colours go on top. Throws when that fails. */
+    private suspend fun phoneNight(s: CaptureSettings, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
+        val started = System.currentTimeMillis()
+        progress(CaptureProgress.Processing("Night photo: hold still"))
+        val f = File(media.tempDir(), "phone_night.jpg")
+        val bytes = try {
+            camera.capturePhoneNight(f) { p -> progress(CaptureProgress.Processing(if (p < 100) "Night photo: hold still, $p%" else "Night photo: finishing")) }
+            f.readBytes()
+        } finally { f.delete() }
+        withContext(Dispatchers.Default) {
+            val small = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 128))
+            check(small.pixels.any { p -> maxOf((p shr 16) and 255, (p shr 8) and 255, p and 255) > 12 }) { "the photo was black" }
+        }
+        val seconds = "%.1f".format((System.currentTimeMillis() - started) / 1000f)
+        val msg = "Night photo with the phone's own processing"
+        // The phone has already reduced noise and sharpened: like a digital zoom, the look adds only its colours.
+        val m = meta.copy(digitalZoom = maxOf(meta.digitalZoom, 2f), summary = meta.summary +
+            "\nProcessing: the phone's own Night processing (Android camera extension), $seconds s; the phone chose the exposure, so the EV above was not used")
+        val base = media.newBaseName("S25N")
+        val save = saveScope.async { saveLock.withLock { CaptureOutcome(listOf(processAndSave(bytes, base, s.look, s.lookIntensity, m, null)), msg) } }
+        return CaptureOutcome(emptyList(), msg, thumbOf(bytes, meta.finish.mirror), save, exposureChanged = true)
     }
 
     private suspend fun single(s: CaptureSettings, meta: CaptureMeta, dayMoon: MoonHint? = null): CaptureOutcome {
