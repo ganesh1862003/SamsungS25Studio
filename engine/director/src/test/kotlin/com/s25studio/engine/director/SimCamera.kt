@@ -110,6 +110,18 @@ object SimScenes {
         o[0] = l * (if (pile) 1.4f else 1f); o[1] = l; o[2] = l * (if (pile) 0.5f else 0.95f)
     }.withGlare()
 
+    /** Snacks in a steel plate and a black mug on a grey tiled floor in a nearly dark room (S25, 29 Dec): [ev] is the light on the floor. */
+    fun darkPlate(ev: Double, w: Int = 750, h: Int = 1000): SimScene = SimScene.of(w, h) { x, y, o ->
+        val d = hypot((x - 0.4f) / 0.25f, (y - 0.5f) / 0.16f); val mug = hypot((x - 0.8f) / 0.12f, (y - 0.45f) / 0.1f) < 1f
+        val l = SimScene.ev(ev) * (0.75f + 0.5f * (1 - y))
+        when {
+            d < 0.88f -> { val s = l * (0.25f + 1.1f * fbm(x * 40f, y * 50f, 3)); o[0] = s * 1.3f; o[1] = s * 0.7f; o[2] = s * 0.25f }
+            d < 1f -> { o[0] = l * 0.5f; o[1] = l * 0.5f; o[2] = l * 0.5f }
+            mug -> { val s = l * 0.05f * (0.6f + fbm(x * 30f, y * 30f, 5)); o[0] = s; o[1] = s; o[2] = s }
+            else -> { val s = l * (if (kotlin.math.abs(y - 0.3f) < 0.002f) 0.3f else 0.95f + 0.1f * noise(x * 90f, y * 90f, 8)); o[0] = s; o[1] = s * 0.97f; o[2] = s * 0.92f }
+        }
+    }
+
     private fun hash(x: Int, y: Int, s: Int): Float { var h = x * 374761393 + y * 668265263 + s * 1274126177; h = (h xor (h ushr 13)) * 1274126177; return ((h xor (h ushr 16)) and 0xFFFF) / 65535f }
     fun noise(x: Float, y: Float, s: Int): Float {
         val xi = floor(x).toInt(); val yi = floor(y).toInt(); val fx = x - xi; val fy = y - yi

@@ -124,7 +124,7 @@ class CapturePipeline(
         return when (s.drive) {
             DriveMode.SINGLE, DriveMode.TIMER -> if (night != null) {
                 stack(s.copy(stackFrames = night.frames), lens, meta.copy(summary = meta.summary + "\nLow light: ${night.note}"), progress,
-                    Stacker.Mode.DENOISE, frameExposure = night.iso to night.shutterNs, gainEv = night.gainEv)
+                    Stacker.Mode.DENOISE, frameExposure = night.iso to night.shutterNs, gainEv = night.gainEv, pickSharpest = night.pickSharpest)
                     .let { it.copy(message = "Low light: merged ${night.frames} sharp frames instead of one blurry one") }
             } else if (autoHdrClip != null && lens.supportsManualSensor) {
                 // A bright window or sky behind the subject: the normal frame plus two darker ones (same ISO,
@@ -149,7 +149,11 @@ class CapturePipeline(
             DriveMode.HDR_STACK -> if (hdr == null) bracket(s.copy(bracketEvs = listOf(-2f, 0f, 2f)), lens, meta, progress, fuse = true, faces = faces)
                 else bracket(s.copy(bracketEvs = hdr.evs), lens, meta.copy(summary = meta.summary + "\nProcessing: HDR, ${hdr.note}"), progress, fuse = true, faces = faces,
                     base = hdr.iso to hdr.shutterNs, normalFrames = hdr.normalFrames, gainEv = hdr.gainEv)
-            DriveMode.NIGHT_STACK -> stack(s, lens, meta, progress, Stacker.Mode.DENOISE)
+            // At the camera's own exposure a very dark room stays dark and blotchy (S25, 29 Dec: ISO 7227, 1/25 s), so in
+            // low light the frames and the brightness come from the same plan as every other photo's.
+            DriveMode.NIGHT_STACK -> if (night != null) stack(s.copy(stackFrames = maxOf(s.stackFrames, night.frames)), lens, meta.copy(summary = meta.summary + "\nLow light: ${night.note}"), progress,
+                    Stacker.Mode.DENOISE, frameExposure = night.iso to night.shutterNs, gainEv = night.gainEv, pickSharpest = night.pickSharpest)
+                else stack(s, lens, meta, progress, Stacker.Mode.DENOISE)
             DriveMode.LONG_EXPOSURE_STACK -> longExposure(s, lens, meta, progress)
             DriveMode.INTERVAL -> interval(s, meta, progress)
         }
@@ -424,10 +428,15 @@ class CapturePipeline(
         align: Boolean = true, frameExposure: Pair<Int, Long>? = null, gainEv: Double = 0.0,
         /** The moon, already merged from frames at its own exposure, and where it was in them. */
         moon: MoonPatch? = null,
+        /** Take all frames first, then merge onto the sharpest and leave out the blurred ones. */
+        pickSharpest: Boolean = false,
     ): CaptureOutcome {
         val n = s.stackFrames.coerceIn(2, Stacker.MAX_SUPPORTED_FRAMES)
         val stacker = Stacker(mode, align = align, noiseSigma = 0.03f, maxFrames = n)
         var firstBytes: ByteArray? = null
+        val waiting = mutableListOf<ByteArray>()
+        val started = android.os.SystemClock.elapsedRealtime()
+        var blurred = 0
         var recoverHighlights = false
         var recoverKind: HighlightRecovery.Kind? = null
         var shortFrame: ByteArray? = null
@@ -445,7 +454,18 @@ class CapturePipeline(
                 val f = File(media.tempDir(), "stack_$i.jpg")
                 camera.captureJpegToFile(f)
                 val bytes = f.readBytes(); f.delete()
+                if (pickSharpest) { waiting += bytes; continue }
                 if (firstBytes == null) firstBytes = bytes
+                withContext(Dispatchers.Default) {
+                    val img = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096))
+                    if (i == 0 && mode == Stacker.Mode.DENOISE && moon == null) { recoverKind = HighlightRecovery.kind(img); recoverHighlights = recoverKind != null }
+                    stacker.add(img)
+                }
+            }
+            val chosen = com.s25studio.engine.imaging.computational.SharpestFrames.order(waiting) { it.size }
+            blurred = waiting.size - chosen.size
+            for ((i, bytes) in chosen.withIndex()) {
+                if (i == 0) firstBytes = bytes
                 withContext(Dispatchers.Default) {
                     val img = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096))
                     if (i == 0 && mode == Stacker.Mode.DENOISE && moon == null) { recoverKind = HighlightRecovery.kind(img); recoverHighlights = recoverKind != null }
@@ -498,10 +518,13 @@ class CapturePipeline(
             }
         }
         val detail = if (mode == Stacker.Mode.DENOISE) Detail(sharpening = 0.25f, noiseReduction = 0.1f, colorNoiseReduction = 0.3f) else Detail()
-        val note = "${mode.name.lowercase()} stack of ${stacker.frames - stacker.rejected} frames" +
+        val merged = "${mode.name.lowercase()} stack of ${stacker.frames - stacker.rejected} frames" +
             (if (stacker.rejected > 0) " (${stacker.rejected} shaken frame(s) left out)" else "") +
             (if (stacker.sceneKeepsChanging) ", the picture kept changing so the first frame leads" else "") +
             (if (shortFrame != null) ", bright-light detail from a %.0f-stop shorter frame".format(shortStops) else "")
+        val shift = stacker.offsets.maxOfOrNull { maxOf(abs(it.dx), abs(it.dy)) } ?: 0
+        val note = merged + (if (blurred > 0) ", $blurred blurred frame(s) left out" else "") + (if (pickSharpest) ", built on the sharpest frame" else "") +
+            (if (gainEv >= 0.05) ", brightened by %.1f EV".format(gainEv) else "") + ", hand moved up to $shift px, taken and merged in %.1f s".format((android.os.SystemClock.elapsedRealtime() - started) / 1000.0)
         val id = saveProcessed(result, firstBytes!!, media.newBaseName("S25ST"), s.look, s.lookIntensity, meta, detail, note)
         return CaptureOutcome(listOf(id), "Merged ${stacker.frames} frames" + if (mode == Stacker.Mode.DENOISE) " (~%.1fx less noise)".format(stacker.expectedNoiseReduction) else "")
     }
@@ -678,9 +701,13 @@ class CapturePipeline(
         // Record the camera's actual values (from the EXIF the camera wrote into this very frame)
         // next to what the app asked for, so every photo says which preset and settings made it.
         val actual = actualSettings(exifSource)
-        val details = listOfNotNull(actual?.let { "Camera used: $it" }, meta.summary.ifBlank { null }).joinToString("\n")
-        if (rewriteExif && !png) BitmapIO.copyExif(exifSource, tmp, meta.stripLocation, "S25 Camera Studio",
-            "S25 Camera Studio | " + details.replace("\n", " | ").replace(" · ", ", ").replace("×", "x"), inPlace = inPlace)
+        val details = listOfNotNull(actual?.let { "Camera used: $it" }, meta.summary.ifBlank { null },
+            "Saved: $w x $h, " + if (png) "PNG" else if (inPlace || !rewriteExif) "the camera's own JPEG" else "JPEG quality ${meta.jpegQuality}").joinToString("\n")
+        if (rewriteExif) {
+            val write = { BitmapIO.copyExif(exifSource, tmp, meta.stripLocation, "S25 Camera Studio", BitmapIO.record(details), inPlace = inPlace) }
+            // A PNG without its record is better than no photo.
+            if (png) { runCatching(write).onFailure { tmp.writeBytes(outBytes) } } else write()
+        }
         val uri = media.saveFile("$base.$ext", if (png) "image/png" else "image/jpeg", tmp)
         tmp.delete()
         return photos.insert(PhotoEntity(
