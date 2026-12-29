@@ -80,6 +80,12 @@ object BitmapIO {
         return Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true)
     }
 
+    /** How a photo was made, as one plain line for its EXIF comment. */
+    fun record(details: String): String = "S25 Camera Studio | " + details.replace("\n", " | ").replace(" · ", ", ").replace("×", "x")
+
+    /** True when the JPEG carries a gain map (Ultra HDR), whose position a rewritten header would break. */
+    fun hasGainMap(jpeg: ByteArray): Boolean = String(jpeg, 0, minOf(jpeg.size, 200_000), Charsets.ISO_8859_1).contains("hdrgm")
+
     /**
      * Copy photographic EXIF from the source JPEG to the processed JPEG, set orientation to normal
      * (pixels are already upright) and optionally strip GPS.

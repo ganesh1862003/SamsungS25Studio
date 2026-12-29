@@ -1066,6 +1066,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             !appSettings.lowLightMerge -> "Sharp low-light shots is off in Settings"
             s.flash && lens.flashAvailable -> "flash on"
             onScreen(ui) -> "a screen or projection: merging would smear the moving picture"
+            s.drive == DriveMode.NIGHT_STACK || s.drive == DriveMode.LONG_EXPOSURE_STACK || s.drive == DriveMode.HDR_STACK -> null
             s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER -> "drive ${s.drive.name.lowercase()}"
             s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR -> "format ${s.format.label}"
             ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.RAW_STUDIO -> "${ui.mode.title} mode"
@@ -1170,21 +1171,52 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
 
     private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
         val s = ui.settings
-        if (!appSettings.lowLightMerge) return null
+        // Night mode and presets that stack frames ask for the merge themselves.
+        val stacking = s.drive == DriveMode.NIGHT_STACK
+        if (!appSettings.lowLightMerge && !stacking) return null
+        if (stacking && (s.iso != null || s.shutterNs != null || !lens.supportsManualSensor)) return null
         // The user chose the flash for the dark: one flash frame, not a merge of unlit ones.
         if (s.flash && lens.flashAvailable) return null
         if (onScreen(ui)) return null
-        if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER && s.drive != DriveMode.HDR_STACK) return null
+        if (s.drive != DriveMode.SINGLE && s.drive != DriveMode.TIMER && s.drive != DriveMode.HDR_STACK && !stacking) return null
         if (s.drive == DriveMode.HDR_STACK && (s.iso != null || s.shutterNs != null)) return null
         if (s.format.needsRaw || s.format == ImageFormat.ULTRA_HDR) return null
         if (ui.mode == CameraMode.PRO_MANUAL || ui.mode == CameraMode.ASTRO || ui.mode == CameraMode.RAW_STUDIO) return null
-        if (motion.value?.onTripod == true) return null
+        val steady = motion.value?.onTripod == true
+        if (steady && !stacking) return null
         val r = cameraState.value.readout
         val people = com.s25studio.engine.director.AutoSceneGuard.people(lastObs, ui.report?.subject?.value)
         val focal = lens.equivalentFocalLength35mm.toDouble() * cameraState.value.zoomRatio
         return com.s25studio.engine.exposure.HandheldNight.plan(r.iso, r.exposureNs, lens, people, focal.takeIf { it > 0 }, lastStats?.highlightClipFraction ?: 0f,
             // The view changes by more than the hand's own movement explains.
-            moving = (lastStats?.frameDifference ?: 0f) - (motion.value?.angularVelocity ?: 0f) * 0.02f > 0.04f)
+            moving = (lastStats?.frameDifference ?: 0f) - (motion.value?.angularVelocity ?: 0f) * 0.02f > 0.04f,
+            // Not for the moon or a night sky: their dark is meant to stay dark.
+            missingEv = lastStats?.takeIf { ui.report?.subject?.value != com.s25studio.core.model.SubjectType.NIGHT_SKY && moonFocal(ui, lens) == null }
+                ?.let { com.s25studio.engine.exposure.HandheldNight.missingEv(it.p50, it.p95, it.highlightClipFraction) } ?: 0.0,
+            handSpeed = motion.value?.angularVelocity, steady = steady)
+    }
+
+    /** The live view at the press: what auto exposure had settled on and how bright that looked, which every exposure choice starts from. */
+    private fun viewLine(): String? {
+        val r = cameraState.value.readout; val st = lastStats
+        return listOfNotNull(
+            r.iso?.let { "ISO $it" }, r.exposureNs?.let { ShutterFormat.format(it) },
+            lastMeteredEv?.let { "EV100 %.1f".format(it) },
+            st?.let { "middle tone %d%%, bright parts %d%%, washed out %.1f%%, black %.1f%%".format((it.p50 * 100).toInt(), (it.p95 * 100).toInt(), it.highlightClipFraction * 100, it.shadowClipFraction * 100) },
+            st?.let { "change between views %.3f".format(it.frameDifference) },
+        ).takeIf { it.isNotEmpty() }?.let { "Live view: " + it.joinToString(" · ") }
+    }
+
+    /** How the phone was held, and the lens that took the picture. */
+    private fun phoneLine(lens: LensInfo): String? {
+        val r = cameraState.value.readout; val m = motion.value
+        return listOfNotNull(
+            m?.let { if (it.onTripod) "resting still" else "hand movement %.3f rad/s".format(it.angularVelocity) },
+            m?.let { "tilt %.0f, roll %.0f degrees".format(it.pitchDegrees, it.rollDegrees) },
+            "camera ${r.activePhysicalCameraId ?: lens.cameraId}",
+            r.focusDistanceDiopters?.let { if (it < 0.05f) "focus far away" else "focus at %.2f m".format(1f / it) },
+            "digital zoom %.1fx".format(digitalZoomNow(_ui.value)),
+        ).joinToString(" · ").let { "Phone: $it" }
     }
 
     /**
@@ -1217,6 +1249,10 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             "Mode: ${ui.mode.title}" + (scene?.let { " · Scene: $it" } ?: ""),
             colourScene(ui)?.let { "Auto colours: ${it.label.lowercase()}" },
             lastSeen.ifBlank { null }?.let { "Labels seen: $it" },
+            viewLine(),
+            phoneLine(lens),
+            listOfNotNull("sharp low-light shots".takeIf { !appSettings.lowLightMerge }, "auto HDR".takeIf { !appSettings.autoHdr }, "finishing touches".takeIf { !appSettings.autoTouches })
+                .takeIf { it.isNotEmpty() }?.let { "Switched off in Settings: ${it.joinToString(", ")}" },
             "Asked for: " + listOfNotNull(
                 "ISO " + (st.iso?.toString() ?: "auto"),
                 "shutter " + (st.shutterNs?.let { ShutterFormat.format(it) } ?: "auto"),

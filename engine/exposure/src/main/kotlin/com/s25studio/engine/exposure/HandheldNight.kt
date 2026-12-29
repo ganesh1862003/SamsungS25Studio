@@ -12,7 +12,9 @@ import kotlin.math.min
  * gain on the merged, low-noise result.
  */
 object HandheldNight {
-    data class Plan(val frames: Int, val iso: Int, val shutterNs: Long, val gainEv: Double) {
+    data class Plan(val frames: Int, val iso: Int, val shutterNs: Long, val gainEv: Double,
+                    /** Frames slow enough that the hand may blur some: all are taken first, and the sharpest leads the merge. */
+                    val pickSharpest: Boolean = false) {
         val note: String get() = "low-light merge of $frames frames at ISO $iso, 1/${(1e9 / shutterNs).toInt()} s" +
             if (gainEv >= 0.05) ", +%.1f EV".format(gainEv) else ""
     }
@@ -26,6 +28,32 @@ object HandheldNight {
     /** With more of the view than this washed out, the merge adds no brightness. */
     const val CLIP_NO_GAIN = 0.02f
 
+    /** In a still scene, frames get slower than 1/50 s rather than go above this ISO, as far as the hand allows. */
+    const val STILL_ISO = 3200
+    /** Slowest frame by hand, and with the phone resting still. The stock camera took 1/8 s for a plate on a dark floor (S25, 29 Dec). */
+    const val SLOWEST_HAND_S = 0.08
+    const val SLOWEST_STEADY_S = 0.12
+    /** Hand movement during one frame, in pixels of a 12 MP photo, that still looks sharp. */
+    const val MAX_BLUR_PX = 2.0
+
+    /** Brightness (0..1) the brightest twentieth of a normally exposed photo reaches at least. */
+    private const val LIT_P95 = 0.6
+    private const val MOST_MISSING_EV = 2.5
+
+    /**
+     * How many stops darker than a normal photo the live view is, 0 when it isn't. In a very dark room auto
+     * exposure stops at its limit (S25: ISO 7227, 1/25 s) and shows a view about two stops too dark, and a merge at
+     * that exposure stays as dark. Judged by the brightest parts, so a night street with its lamps, or a lit
+     * stage, stays a night scene. A view that is nearly black (a covered lens, open sky) is left alone.
+     */
+    fun missingEv(p50: Float, p95: Float, highlightClip: Float): Double {
+        if (p50 < 0.04f || p95 <= 0f || highlightClip > CLIP_NO_GAIN) return 0.0
+        fun lin(v: Double) = if (v <= 0.04045) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+        val ev = log2(lin(LIT_P95) / lin(p95.toDouble()))
+        // A candle or a lamp in view: it is meant to be the brightest thing.
+        return if (ev < 0.4) 0.0 else ev.coerceAtMost(if (highlightClip > 0.002f) 1.0 else MOST_MISSING_EV)
+    }
+
     /** Rounds down to a whole number of 10 ms (one cycle of 50 Hz light flicker) when 10 ms or longer. */
     fun flickerSafe(t: Double): Double = if (t >= 0.01) kotlin.math.floor(t / 0.01 + 1e-6) * 0.01 else t
 
@@ -38,7 +66,13 @@ object HandheldNight {
      * the merge (S25, 25 Dec: a cake on a white plate got +0.5 EV while the app's own tip asked for
      * -0.7 EV, and the plate and white chocolate lost their detail).
      */
-    fun plan(autoIso: Int?, autoExposureNs: Long?, lens: LensInfo, people: Boolean, focalEq35: Double? = null, highlightClip: Float = 0f, moving: Boolean = false): Plan? {
+    fun plan(autoIso: Int?, autoExposureNs: Long?, lens: LensInfo, people: Boolean, focalEq35: Double? = null, highlightClip: Float = 0f, moving: Boolean = false,
+             /** From [missingEv]. */
+             missingEv: Double = 0.0,
+             /** How fast the hand turns the phone (rad/s), or null when unknown: then no frame is slower than 1/50 s. */
+             handSpeed: Float? = null,
+             /** The phone rests on something. */
+             steady: Boolean = false): Plan? {
         val iso = autoIso ?: return null
         val t = (autoExposureNs ?: return null) / 1e9
         val isoR = lens.isoRange ?: return null
@@ -61,17 +95,31 @@ object HandheldNight {
         val base = 1.0 / 50
         // Stock S25 keeps 1/33 s from 3x to 5x in dim light (612 measured photos): two stops of OIS credit.
         val lensLimit = focalEq35?.takeIf { it > 0 }?.let { credit / it } ?: base
-        val light = iso * t // ISO-seconds auto exposure wanted
+        val light = iso * t * Math.pow(2.0, missingEv) // ISO-seconds the photo needs
         val isoCap = min(isoR.upper, 6400)
         // People seen moving (dancing, a party): the merge keeps them from one frame, so that frame has to be
         // sharp by itself. 1/100 s, unless it is so dark that they would need more than a stop of gain.
         val dance = people && moving && light / (isoCap * 0.01) <= 2.0
-        val frameT = flickerSafe(minOf(if (dance) 0.01 else base, lensLimit)).coerceIn(tR.lower / 1e9, tR.upper / 1e9)
+        // Nothing moves but the hand: slower frames gather more light, which beats a higher ISO (the phone smears fine
+        // detail to hide its noise), as long as the hand is calm enough.
+        val slow = if (people || moving || light / base <= STILL_ISO) base else {
+            val calm = when {
+                steady -> SLOWEST_STEADY_S
+                handSpeed == null -> base
+                else -> {
+                    val perSecond = ExposureEngine.shakeBlurPixels(handSpeed.toDouble(), 1.0, lens, ((focalEq35 ?: 0.0) / lens.equivalentFocalLength35mm).toFloat().coerceAtLeast(1f), 4000) /
+                        (if (lens.opticalStabilization) 4.0 else 1.0)
+                    minOf(SLOWEST_HAND_S, MAX_BLUR_PX / maxOf(perSecond, 1e-3), lensLimit)
+                }
+            }
+            minOf(light / STILL_ISO, calm).coerceAtLeast(base)
+        }
+        val frameT = flickerSafe(minOf(if (dance) 0.01 else slow, if (steady) SLOWEST_STEADY_S else lensLimit)).coerceIn(tR.lower / 1e9, tR.upper / 1e9)
         val frameIso = (light / frameT).coerceIn(isoR.lower.toDouble(), isoCap.toDouble())
         val gain = if (highlightClip > CLIP_NO_GAIN) 0.0 else log2(light / (frameIso * frameT)).coerceIn(0.0, MAX_GAIN_EV)
         // Each stop of gain doubles the noise; more frames pay it back (noise falls with sqrt(frames)).
         // The frames together also gather at least the light of the one frame they replace.
         val frames = maxOf(when { gain < 0.5 -> 4; gain < 1.25 -> 6; else -> 8 }, kotlin.math.ceil(t / frameT).toInt()).coerceAtMost(MAX_FRAMES)
-        return Plan(frames, ExposureEngine.snapIso(frameIso.toInt()).coerceIn(isoR.lower, isoCap), (frameT * 1e9).toLong(), gain)
+        return Plan(frames, ExposureEngine.snapIso(frameIso.toInt()).coerceIn(isoR.lower, isoCap), (frameT * 1e9).toLong(), gain, pickSharpest = frameT > base * 1.01 && !steady)
     }
 }
