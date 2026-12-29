@@ -115,9 +115,9 @@ fun CameraScreen(
     screens: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, String>> = emptyList(),
     onOpenScreen: (String) -> Unit = {},
 ) {
-    val ui by vm.ui.collectAsState()
-    val cam by vm.cameraState.collectAsState()
-    val motion by vm.motion.collectAsState()
+    val ui by vm.ui.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
+    val cam by vm.cameraState.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
+    val motion by vm.motion.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
     val camNow by rememberUpdatedState(cam)
     val t = LocalStudio.current
     val haptic = LocalHapticFeedback.current

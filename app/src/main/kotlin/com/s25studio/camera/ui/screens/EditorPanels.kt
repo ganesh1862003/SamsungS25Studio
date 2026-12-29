@@ -367,8 +367,8 @@ private fun LaunchSegment(vm: EditorViewModel) = androidx.compose.runtime.Launch
 
 @Composable
 private fun LookPanel(r: EditRecipe, vm: EditorViewModel, onSaveLook: () -> Unit, params: List<Param>) {
-    val saved by vm.savedLooks.collectAsState()
-    val luts by vm.luts.collectAsState()
+    val saved by vm.savedLooks.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
+    val luts by vm.luts.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
     val ctx = LocalContext.current
     val lutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importLut(it, displayName(ctx, it) ?: "LUT") } }
     Label("Signature")

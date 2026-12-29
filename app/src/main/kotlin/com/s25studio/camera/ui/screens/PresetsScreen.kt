@@ -95,7 +95,7 @@ private sealed interface PresetDialog {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PresetsScreen(vm: PresetsViewModel, onUse: (Preset) -> Unit) {
-    val ui by vm.ui.collectAsState()
+    val ui by vm.ui.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
     val ctx = LocalContext.current
     val snack = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<PresetDialog?>(null) }

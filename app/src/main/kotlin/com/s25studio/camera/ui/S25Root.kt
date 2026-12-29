@@ -158,7 +158,7 @@ fun S25Root(settings: AppSettings) {
                     LibraryScreen(libraryVm, onOpen = { id -> editorVm.open(id); go(Tab.EDITOR.route) }, onImported = { id -> editorVm.open(id); go(Tab.EDITOR.route) })
                 }
                 composable("settings") {
-                    val camUi by cameraVm.ui.collectAsState()
+                    val camUi by cameraVm.ui.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
                     SettingsScreen(settings, settingsVm, device = ctx.graph.device, selfTestReport = camUi.selfTest.report,
                         onRunSelfTest = { cameraVm.requestSelfTest(); go(Tab.MANUAL.route) }, onBack = { nav.popBackStack() })
                 }

@@ -94,7 +94,7 @@ fun LooksScreen(settings: AppSettings, vm: SettingsViewModel, onUseInCamera: (Lo
 
     // Shown over the page: at the end of this long list it was easy to miss.
     val snack = remember { SnackbarHostState() }
-    val msg by vm.message.collectAsState()
+    val msg by vm.message.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
     LaunchedEffect(msg) { msg?.let { snack.showSnackbar(it); vm.consumeMessage() } }
 
     Scaffold(topBar = { TopAppBar(expandedHeight = scaledAppBarHeight(), title = { ScreenTitle("Looks") }) }, snackbarHost = { SnackbarHost(snack) }) { pad ->
@@ -142,8 +142,8 @@ private fun Hint(text: String) = Text(text, Modifier.padding(horizontal = 16.dp,
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun MyLooksSection(vm: SettingsViewModel, onExport: () -> Unit) {
-    val saved by vm.savedLooks.collectAsState()
-    val luts by vm.luts.collectAsState()
+    val saved by vm.savedLooks.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
+    val luts by vm.luts.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
     val clipboard = LocalClipboardManager.current
     var code by remember { mutableStateOf("") }
     var deletingLut by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }

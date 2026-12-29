@@ -95,14 +95,14 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Long) -> Unit) {
-    val photos by vm.photos.collectAsState()
-    val msg by vm.message.collectAsState()
+    val photos by vm.photos.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
+    val msg by vm.message.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
     val snack = remember { SnackbarHostState() }
     var favOnly by remember { mutableStateOf(false) }
     var actionFor by remember { mutableStateOf<PhotoEntity?>(null) }
     var confirmDelete by remember { mutableStateOf<PhotoEntity?>(null) }
-    val selection by vm.selection.collectAsState()
-    val progress by vm.progress.collectAsState()
+    val selection by vm.selection.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
+    val progress by vm.progress.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
     val selecting = selection.isNotEmpty()
     var lookSheet by remember { mutableStateOf(false) }
     var confirmBatchDelete by remember { mutableStateOf(false) }
@@ -228,7 +228,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
     }
 
     if (lookSheet) {
-        val saved by vm.savedLooks.collectAsState()
+        val saved by vm.savedLooks.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
         var strength by remember { mutableFloatStateOf(1f) }
         ModalBottomSheet(onDismissRequest = { lookSheet = false }) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

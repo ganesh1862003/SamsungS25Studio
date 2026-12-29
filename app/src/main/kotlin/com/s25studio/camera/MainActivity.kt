@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val settings by graph.settings.settings.collectAsState(initial = AppSettings())
+            val settings by graph.settings.settings.collectAsState(initial = AppSettings(), context = kotlinx.coroutines.Dispatchers.Main.immediate)
             S25Theme(settings.uiStyle, settings.theme) {
                 PermissionGate { S25Root(settings) }
             }

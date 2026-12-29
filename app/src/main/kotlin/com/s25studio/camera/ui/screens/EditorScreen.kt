@@ -106,7 +106,7 @@ import kotlin.math.abs
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(vm: EditorViewModel, onPickPhoto: () -> Unit) {
-    val ui by vm.ui.collectAsState()
+    val ui by vm.ui.collectAsState(kotlinx.coroutines.Dispatchers.Main.immediate)
     val snack = remember { SnackbarHostState() }
     var tool by remember { mutableStateOf(EditorTool.LOOK) }
     var target by remember { mutableStateOf(ApplyTarget.WHOLE) }

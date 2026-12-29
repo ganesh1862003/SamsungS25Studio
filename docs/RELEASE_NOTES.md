@@ -8,6 +8,8 @@ After a photo of a film on a TV in a dark room, taken in Night mode with preview
 - **HDR mode leaves out a frame that shows another picture,** and notices movement in the dark parts of its darker frames.
 - **White spots all over a screen or street are no longer taken for the moon,** which cost an extra, almost black frame.
 
+- **A rare screen crash is fixed.** The camera's live readings were handed to the screen from a background thread; now the screen always takes them on its own thread. The emulator tests had caught it twice, once on Looks and once on Presets.
+
 # S25 Camera Studio 0.9.0-preview.48: sharper HDR at night
 
 After an HDR photo of a street food stall at night with preview.47, where the lit shops were flat white:
