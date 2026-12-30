@@ -1,3 +1,10 @@
+# Next build: more time for the phone's own night processing
+
+The Galaxy S25 offers Night to this app: with preview.51, the self-test's night photo came out at full size (4080 x 3060) in 8.8 seconds.
+
+- **The app now waits up to 30 seconds for it** instead of 12, so a darker room doesn't push it to the backup merge.
+- **Each night photo records where the time went:** switching to the phone's processing, the photo, and switching back. The self-test shows the same, and which zooms the phone allows for it.
+
 # S25 Camera Studio 0.9.0-preview.51: dim photos with the phone's own night processing, and bright, clean photos in a nearly dark room
 
 After a plate of snacks in a dim room, where Samsung's camera was far brighter, cleaner and sharper than this app (29 Dec):

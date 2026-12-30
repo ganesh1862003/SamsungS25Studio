@@ -497,13 +497,13 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             if (rebindIfNeeded(base)) delay(1200)
             g.camera.apply(base); delay(500)
             val t0 = System.currentTimeMillis()
-            g.camera.capturePhoneNight(f) {}
+            val times = g.camera.capturePhoneNight(f) {}
             val ms = System.currentTimeMillis() - t0
             val bmp = com.s25studio.camera.processing.BitmapIO.decodeUpright(f.readBytes(), 128)
             val px = IntArray(bmp.width * bmp.height); bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
             val mean = px.sumOf { p -> 0.2126 * ((p shr 16) and 255) + 0.7152 * ((p shr 8) and 255) + 0.0722 * (p and 255) } / px.size
             val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { android.graphics.BitmapFactory.decodeFile(f.absolutePath, it) }
-            SettingsVerifier.Check(name, "a night photo", "%d x %d, brightness %.0f/255, %.1f s in all".format(size.outWidth, size.outHeight, mean, ms / 1000.0),
+            SettingsVerifier.Check(name, "a night photo", "%d x %d, brightness %.0f/255, %.1f s in all (%s)".format(size.outWidth, size.outHeight, mean, ms / 1000.0, times),
                 if (mean > 8) SettingsVerifier.Status.OK else SettingsVerifier.Status.MISMATCH)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -643,7 +643,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 unavailable.forEach { (c, why) -> appendLine("INFO  ${c.label} shown as unavailable: $why") }
                 g.camera.phoneModes.value.forEach { (id, m) ->
                     appendLine("INFO  The phone's own processing offered to apps on camera $id: " + m.cameraX.joinToString { it.name.lowercase().replace('_', ' ') }.ifEmpty { "none" } +
-                        "; Android's list ${m.camera2.ifEmpty { listOf("empty") }.joinToString()}" + (m.nightMs?.let { "; night photo ${it.lower}-${it.upper} ms" } ?: "") + (m.problem?.let { "; $it" } ?: ""))
+                        "; Android's list ${m.camera2.ifEmpty { listOf("empty") }.joinToString()}" + (m.nightMs?.let { "; night photo ${it.lower}-${it.upper} ms" } ?: "") + (m.nightZoom?.let { "; night zoom %.1fx to %.1fx".format(it.start, it.endInclusive) } ?: "") + (m.problem?.let { "; $it" } ?: ""))
                 }
                 appendLine(aiLine)
             }
