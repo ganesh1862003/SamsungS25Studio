@@ -124,7 +124,10 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
         val lens = lensChoice?.lens
         val evBias = policy.evBias + adapt.evBiasDelta
         val maxIso = adapt.maxIsoOverride ?: policy.maxIso
-        val drive = adapt.driveOverride ?: policy.drive
+        // A light's drive (a night merge, a burst) replaces only a single shot: a preset built on its own
+        // drive (long exposure, interval, burst) keeps it. Before, at night Fireworks and Silky Seascape lost
+        // their long exposure and Star Trails its interval to a noise-reduction merge.
+        val drive = adapt.driveOverride?.takeIf { policy.drive == DriveMode.SINGLE } ?: policy.drive
         val tripod = policy.tripod || cond.onTripod
 
         var iso: Int? = null
@@ -211,7 +214,14 @@ class PresetEngine(private val device: DeviceCapabilities, private val compatibi
                         iso = null; shutter = null
                         notes += "Light is too low for this preset's fixed settings: auto exposure takes over. Hold still, or use Night mode."
                     } else if (!stacked && darkBy > 0.5) notes += "Light is limited: about %.1f EV under target at ISO %d. Hold still for a sharp photo.".format(darkBy, iso)
-                    if (!stacked && iso != null && iso!! <= (lens.isoRange?.lower ?: 0) * 1.1 && needIso < iso!! / 1.6) notes += "Scene too bright for ${com.s25studio.core.model.ShutterFormat.format(minNs)} at base ISO; expect some overexposure (no ND filter)."
+                    if (!stacked && iso != null && iso!! <= (lens.isoRange?.lower ?: 0) * 1.1 && needIso < iso!! / 1.6) {
+                        // Too bright for the slow shutter even at base ISO, and a phone has no ND filter: use the
+                        // slowest shutter that doesn't wash the photo out (panning at 1/30 s was 6 EV over in sun).
+                        val okS = ExposureEngine.snapShutterS(shutter!! / 1e9 * needIso / iso!!)
+                        val okNs = (okS * 1e9).toLong().let { lens.exposureTimeRangeNs?.clamp(it) ?: it }
+                        shutter = okNs
+                        notes += "Too bright for ${com.s25studio.core.model.ShutterFormat.format(minNs)}: shutter shortened to ${com.s25studio.core.model.ShutterFormat.format(okNs)} so the photo isn't washed out; there will be less motion blur."
+                    }
                 }
             }
             if (iso != null && final.underexposureEv > 0.5) notes += "Light is limited: about %.1f EV under target at ISO %d. Consider Night mode or a support.".format(final.underexposureEv, final.iso)

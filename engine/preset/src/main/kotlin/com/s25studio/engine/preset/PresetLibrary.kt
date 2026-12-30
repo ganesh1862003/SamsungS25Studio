@@ -34,6 +34,8 @@ object PresetLibrary {
     private val normal = LensRecommendation(LensRole.WIDE, 35f, 50f, "Natural perspective via main-sensor crop.")
     private val portrait = LensRecommendation(LensRole.TELEPHOTO, 50f, 85f, "Flattering facial proportions, compressed background.")
     private val tele = LensRecommendation(LensRole.TELEPHOTO, 70f, 300f, "Maximum optical reach before digital zoom.")
+    /** The telephoto at its own optical zoom (3x on the S25): the 70-300 mm range opened these at about 8x, which is digital zoom. */
+    private val tele3 = LensRecommendation(LensRole.TELEPHOTO, 70f, 75f, "Telephoto lens at its own optical zoom; zoom in further if needed.")
 
     private fun preset(
         id: String, name: String, cat: PresetCategory, subject: SubjectType, light: LightingProfile, env: EnvironmentProfile,
@@ -62,7 +64,8 @@ object PresetLibrary {
             LookId.CIN, 0.7f, colour = n.copy(highlightsWheel = GradeWheel(60f, 0.25f), temperature = 6f),
             dev = Development(effects = Effects(vignette = -0.15f)), out = social, desc = "Warm rim-lit portraits with cinematic roll-off."),
         preset("portrait.window", "Window Light", PresetCategory.PORTRAIT, SubjectType.PERSON, LightingProfile.INDOOR_COOL, EnvironmentProfile.INDOOR, CameraMode.PORTRAIT, normal,
-            CapturePolicy(maxShutterS = 1.0 / 60, maxIso = 1600, metering = MeteringMode.SPOT, focus = FocusStrategy.SubjectTracking),
+            // 1/125 s keeps a talking, moving face sharp; 1/60 s was the review's weakest people setting.
+            CapturePolicy(maxShutterS = 1.0 / 125, maxIso = 1600, metering = MeteringMode.SPOT, focus = FocusStrategy.SubjectTracking),
             LookId.LUX, 0.8f, out = hq, desc = "Soft directional indoor light with editorial tonality."),
         preset("portrait.environmental", "Environmental Portrait", PresetCategory.PORTRAIT, SubjectType.PERSON, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.PORTRAIT, wide,
             CapturePolicy(maxShutterS = 1.0 / 250, maxIso = 400, focus = FocusStrategy.SubjectTracking),
@@ -85,7 +88,7 @@ object PresetLibrary {
         preset("wedding.firstdance", "First Dance", PresetCategory.WEDDING, SubjectType.EVENT, LightingProfile.LOW_LIGHT, EnvironmentProfile.INDOOR, CameraMode.WEDDING, portrait,
             CapturePolicy(maxShutterS = 1.0 / 200, maxIso = 6400, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
             LookId.CIN, 0.8f, out = hq, desc = "Motion-freezing burst in dim spotlight."),
-        preset("event.stage", "Stage & Concert", PresetCategory.WEDDING, SubjectType.EVENT, LightingProfile.MIXED, EnvironmentProfile.INDOOR, CameraMode.SPORTS, tele,
+        preset("event.stage", "Stage & Concert", PresetCategory.WEDDING, SubjectType.EVENT, LightingProfile.MIXED, EnvironmentProfile.INDOOR, CameraMode.SPORTS, tele3,
             CapturePolicy(maxShutterS = 1.0 / 250, maxIso = 6400, evBias = -0.7f, metering = MeteringMode.SPOT, drive = DriveMode.BURST),
             LookId.VIB, 0.7f, colour = n.copy(highlights = -0.4f), out = social, desc = "Spot-metered performers under coloured stage light."),
 
@@ -148,8 +151,9 @@ object PresetLibrary {
         preset("landscape.grand", "Grand Landscape", PresetCategory.TRAVEL_LANDSCAPE, SubjectType.LANDSCAPE, LightingProfile.GOLDEN_HOUR, EnvironmentProfile.OUTDOOR, CameraMode.LANDSCAPE, uw,
             CapturePolicy(maxIso = 200, evBias = -0.3f, focus = FocusStrategy.Hyperfocal, format = ImageFormat.RAW_PLUS_JPEG),
             LookId.VIB, 0.8f, out = rawOut, desc = "Deep focus, protected skies, rich colour."),
-        preset("landscape.mountains", "Mountains & Valleys", PresetCategory.TRAVEL_LANDSCAPE, SubjectType.LANDSCAPE, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.LANDSCAPE, tele,
-            CapturePolicy(maxIso = 200, evBias = -0.3f, focus = FocusStrategy.Infinity), LookId.NAT,
+        preset("landscape.mountains", "Mountains & Valleys", PresetCategory.TRAVEL_LANDSCAPE, SubjectType.LANDSCAPE, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.LANDSCAPE, tele3,
+            // The bright-sun adjustment already darkens by 0.3 EV for the sky; a second 0.3 made snow grey.
+            CapturePolicy(maxIso = 200, focus = FocusStrategy.Infinity), LookId.NAT,
             colour = n.copy(contrast = 0.05f, hsl = mapOf(HueBand.BLUE to HslAdjust(luminance = -0.1f))),
             dev = Development(effects = Effects(dehaze = 0.25f)), out = hq, desc = "Compressed layers with haze cut."),
         preset("landscape.sky", "Sky & Clouds", PresetCategory.TRAVEL_LANDSCAPE, SubjectType.SKY, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.LANDSCAPE, wide,
@@ -182,8 +186,8 @@ object PresetLibrary {
             out = social, desc = "Saturated petals with controlled reds."),
 
         // ---------------- 8. Sports & Action ----------------
-        preset("sports.field", "Field Sports", PresetCategory.SPORTS, SubjectType.SPORT, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.SPORTS, tele,
-            CapturePolicy(maxShutterS = 1.0 / 1000, maxIso = 3200, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
+        preset("sports.field", "Field Sports", PresetCategory.SPORTS, SubjectType.SPORT, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.SPORTS, tele3,
+            CapturePolicy(maxShutterS = 1.0 / 2000, maxIso = 3200, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
             LookId.VIB, 0.7f, out = social, desc = "Freeze the peak moment."),
         preset("sports.indoor", "Indoor Court", PresetCategory.SPORTS, SubjectType.SPORT, LightingProfile.INDOOR_COOL, EnvironmentProfile.INDOOR, CameraMode.SPORTS, normal,
             CapturePolicy(maxShutterS = 1.0 / 800, maxIso = 6400, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
@@ -192,7 +196,7 @@ object PresetLibrary {
             CapturePolicy(minShutterS = 1.0 / 30, maxShutterS = 1.0 / 15, maxIso = 100, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
             LookId.CIN, 0.6f, req = setOf(Requirement.MANUAL_SENSOR), out = hq, desc = "Slow shutter: pan with the subject for blurred backgrounds."),
         preset("sports.kids", "Kids at Play", PresetCategory.SPORTS, SubjectType.PERSON, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.SPORTS, normal,
-            CapturePolicy(maxShutterS = 1.0 / 500, maxIso = 1600, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
+            CapturePolicy(maxShutterS = 1.0 / 1000, maxIso = 1600, drive = DriveMode.BURST, focus = FocusStrategy.SubjectTracking),
             LookId.NAT, out = social, desc = "Fast shutter, burst, natural colour."),
         preset("sports.water", "Water Sports", PresetCategory.SPORTS, SubjectType.WATER, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.SPORTS, tele,
             CapturePolicy(maxShutterS = 1.0 / 2000, maxIso = 800, evBias = -0.3f, drive = DriveMode.BURST),
@@ -207,7 +211,7 @@ object PresetLibrary {
             colour = n.copy(saturation = -1f, contrast = 0.3f), dev = Development(effects = Effects(grain = 0.25f)),
             out = hq, desc = "High-contrast black and white."),
         preset("street.night", "Neon Night Street", PresetCategory.STREET, SubjectType.CITYSCAPE, LightingProfile.NIGHT, EnvironmentProfile.OUTDOOR, CameraMode.STREET, wide,
-            CapturePolicy(maxShutterS = 1.0 / 30, maxIso = 3200, evBias = -0.7f), LookId.CIN,
+            CapturePolicy(maxShutterS = 1.0 / 30, maxIso = 3200), LookId.CIN, // the night adjustment takes 0.7 EV off; a second 0.7 made it 1.4 dark
             colour = n.copy(hsl = mapOf(HueBand.MAGENTA to HslAdjust(saturation = 0.15f), HueBand.AQUA to HslAdjust(saturation = 0.15f))),
             out = social, desc = "Neon colours, deep blacks, no blown signs."),
         preset("doc.reportage", "Reportage", PresetCategory.STREET, SubjectType.PERSON, LightingProfile.MIXED, EnvironmentProfile.UNKNOWN, CameraMode.STREET, wide,
@@ -224,7 +228,7 @@ object PresetLibrary {
         preset("arch.interior", "Interior", PresetCategory.ARCHITECTURE, SubjectType.INTERIOR, LightingProfile.MIXED, EnvironmentProfile.INDOOR, CameraMode.HDR, uw,
             CapturePolicy(maxIso = 800, drive = DriveMode.HDR_STACK, tripod = false), LookId.NAT,
             colour = n.copy(shadows = 0.25f, highlights = -0.35f), out = hq, desc = "Windows and room balanced by HDR fusion."),
-        preset("arch.minimal", "Minimal Architecture", PresetCategory.ARCHITECTURE, SubjectType.BUILDING, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.ARCHITECTURE, tele,
+        preset("arch.minimal", "Minimal Architecture", PresetCategory.ARCHITECTURE, SubjectType.BUILDING, LightingProfile.BRIGHT_SUN, EnvironmentProfile.OUTDOOR, CameraMode.ARCHITECTURE, tele3,
             CapturePolicy(maxIso = 100), LookId.LUX, colour = n.copy(contrast = 0.1f, saturation = -0.2f),
             out = social, desc = "Graphic shapes, clean skies."),
         preset("arch.cityscape", "Skyline", PresetCategory.ARCHITECTURE, SubjectType.CITYSCAPE, LightingProfile.BLUE_HOUR, EnvironmentProfile.OUTDOOR, CameraMode.NIGHT, wide,
@@ -236,7 +240,7 @@ object PresetLibrary {
 
         // ---------------- 11. Night & Astrophotography ----------------
         preset("night.handheld", "Handheld Night", PresetCategory.NIGHT_ASTRO, SubjectType.CITYSCAPE, LightingProfile.NIGHT, EnvironmentProfile.OUTDOOR, CameraMode.NIGHT, wide,
-            CapturePolicy(maxIso = 3200, evBias = -0.5f, drive = DriveMode.NIGHT_STACK), LookId.NAT,
+            CapturePolicy(maxIso = 3200, drive = DriveMode.NIGHT_STACK), LookId.NAT, // the night adjustment alone takes 0.7 EV off
             dev = Development(detail = Detail(noiseReduction = 0.2f)), out = hq, desc = "Aligned 8-frame stack, no tripod needed."),
         preset("night.tripod", "Tripod Night", PresetCategory.NIGHT_ASTRO, SubjectType.CITYSCAPE, LightingProfile.NIGHT, EnvironmentProfile.OUTDOOR, CameraMode.NIGHT, wide,
             CapturePolicy(maxIso = 200, tripod = true, evBias = -0.3f, drive = DriveMode.NIGHT_STACK, format = ImageFormat.RAW_PLUS_JPEG),

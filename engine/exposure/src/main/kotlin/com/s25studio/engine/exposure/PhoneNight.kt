@@ -35,8 +35,11 @@ object PhoneNight {
 
     /** At this brightness (EV100) and below a handheld photo is dim; the same light as [HandheldNight]'s limit at f/1.8. */
     const val DIM_EV = 3.3
-    /** A preset's own shutter in this range only suits the light. A faster one is there to freeze movement, a slower one to blur it. */
-    private val ORDINARY_SHUTTER = 10_000_000L..250_000_000L
+    /**
+     * A preset's own shutter in this range (1/160 to 1/4 s) only suits the light and a posing person: portrait
+     * presets use up to 1/160 s. A faster one is there to freeze movement, a slower one to blur it.
+     */
+    private val ORDINARY_SHUTTER = 6_000_000L..250_000_000L
 
     fun use(s: Situation): Boolean = whyNot(s) == null
 
