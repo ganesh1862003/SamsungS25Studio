@@ -1,4 +1,11 @@
-# Next build: lamps are no longer taken for the moon
+# Next build: presets checked against professional settings
+
+- **Fireworks, Silky Seascape and Star Trails keep their own way of shooting at night.** At night or blue hour the light's general advice (merge several frames to cut noise) replaced their long exposure and interval shooting. That advice now only replaces a single shot.
+- **Motion Panning is no longer washed out in daylight.** It held 1/30 s even in sun, up to 6 EV too bright, because a phone has no ND filter. It now uses the slowest shutter that doesn't wash the photo out, and says so.
+
+- **Preset tuning, also from that review:** Kids at Play now uses 1/1000 s and Field Sports 1/2000 s, so fast movement freezes; both still slow down when the light is too low. Window Light uses 1/125 s for faces that move. Neon Night Street and Handheld Night darken once (0.7 EV) instead of twice. Mountains, Minimal Architecture, Stage and Field Sports open at the telephoto's own 3x instead of about 8x digital zoom. Mountains no longer darkens twice in sun, which made snow grey.
+
+## Also in the next build: lamps are no longer taken for the moon
 
 After a photo of a path under strings of lights at 3x, where Auto Scene said "This may be the moon" and exposed for one of the bulbs (30 Dec):
 
