@@ -22,6 +22,8 @@ object HandheldNight {
     /** Slowest auto shutter that is still kept as a single shot. */
     const val SLOW_SHUTTER_S = 1.0 / 45
     const val MIN_ISO = 1600
+    /** Auto shutters faster than this freeze things on purpose. 1/60 s itself is reported as 16,666,666 ns, a hair less than 1/60 (S25, 30 Dec: a portrait at ISO 3182 stayed one grainy frame). */
+    const val FAST_SHUTTER_S = 1.0 / 60 - 1e-5
     /** Most gain added after the merge; past this the deep shadows turn to mush even when merged. */
     const val MAX_GAIN_EV = 2.0
     const val MAX_FRAMES = 8
@@ -87,7 +89,7 @@ object HandheldNight {
         // Judge by the total light auto exposure wants (ISO x time), not by how it happens to split it:
         // on the S25 a night street was shot at ISO 2343, 1/33 s as one grainy frame, while the live
         // view a moment earlier may have read just under ISO 1600 or just faster than 1/45 s.
-        val dim = iso * t >= MIN_ISO * SLOW_SHUTTER_S * 0.9 && t >= 1.0 / 60
+        val dim = iso * t >= MIN_ISO * SLOW_SHUTTER_S * 0.9 && t >= FAST_SHUTTER_S
         if (!slowForLens && !dim) return null
         // People move: 1/60 s freezes a gesture; still scenes can use 1/50 s. Long lenses need faster.
         // Frames are whole multiples of 10 ms (1/50, 1/100 s), as the stock camera's are, so lights on

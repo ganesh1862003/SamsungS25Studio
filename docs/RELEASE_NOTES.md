@@ -1,4 +1,19 @@
-# Next build: presets checked against professional settings
+# Next build: better processing for every photo
+
+After the first photos and the self-test with preview.51, compared with Samsung's camera (30 Dec). The phone offers apps its own Night processing but no HDR or daylight processing, so ordinary photos depend on this app:
+
+- **Grain and coloured speckle are cleaned** in photos taken in dim light, as much as the photo itself shows. Edges, hair and fabric keep their detail, and photos in good light are not touched.
+- **Dark areas are opened and bright ones held back** in daylight photos, each keeping its own contrast. Night scenes, black hair and white plates keep their tone.
+- **Dim portraits at 1/60 s are merged from several frames.** The phone reports 1/60 s as a hair less, and the app took that for a fast shutter and one frame.
+- **Lit walls and lamps keep their shape in merged photos.** When 3% to 25% of a dim photo is washed out, one shorter frame brings the light's fall-off back. Before, only small lamps and screens got this.
+- **A statue or a plant right behind the head is blurred with the background.** It used to be taken for part of the person. Something the person holds stays sharp.
+- **Merged photos are brightened before they are rounded,** so smooth dark walls show no steps, and merging uses all processor cores.
+- **Settings > Clean and balance every photo** turns it off. In the editor, Detail > Grain cleaning and Light > Balance light change each part. The Standard look, Ultra HDR and the phone's own Night photos stay as they come; exposure you set yourself is not balanced.
+- **The photo's details** say what was done, and how much of a merge's time was the camera.
+
+Not yet tried on a Galaxy S25. Known gap: at 3x, something directly behind the head may still stay sharp.
+
+## Also in the next build: presets checked against professional settings
 
 - **Fireworks, Silky Seascape and Star Trails keep their own way of shooting at night.** At night or blue hour the light's general advice (merge several frames to cut noise) replaced their long exposure and interval shooting. That advice now only replaces a single shot.
 - **Motion Panning is no longer washed out in daylight.** It held 1/30 s even in sun, up to 6 EV too bright, because a phone has no ND filter. It now uses the slowest shutter that doesn't wash the photo out, and says so.

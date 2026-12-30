@@ -35,6 +35,13 @@ internal object PortraitFocus {
         // How far behind the people the scene goes; a flat scene (a wall right behind) gets less blur.
         val far = d.copyOf().also { it.sort() }[(n * 0.05f).toInt()]
         val room = max(ref - far, 0.12f)
+        val rim = max(2, max(w, h) / 130)
+        // Down to the chin of the lowest face, what the mask takes for a person and yet stands clearly behind the faces is a
+        // thing: a statue behind the head stayed sharp and looked like part of the hair (S25, 30 Dec). Below the chin it may
+        // be a leg or an arm. Hair is as far away as its face; the depth next to it is soft, so a rim there is left alone.
+        var chin = -1
+        if (heads != null) for (i in 0 until n step 7) if (mask.data[i] > 0.9f && head(i) > 0.75f) chin = max(chin, i / w)
+        val nearest = if (chin >= 0) Blur.maxFilter(FloatPlane(w, h, d), rim) else null
         val person = FloatPlane(w, h); val dist = FloatPlane(w, h)
         for (i in 0 until n) {
             val behind = (ref - d[i]) / room
@@ -42,12 +49,13 @@ internal object PortraitFocus {
             val wrong = ColorMath.smoothstep(0.75f, 0.95f, behind) * ColorMath.smoothstep(0.25f, 0.4f, ref - d[i]) * (1f - head(i))
             // Something the mask missed at the people's distance and close to a face: another person's head.
             val missed = ColorMath.smoothstep(0.55f, 0.85f, head(i)) * (1f - ColorMath.smoothstep(0.1f, 0.35f, behind))
-            person.data[i] = max(mask.data[i] * (1f - wrong), missed)
+            val thing = if (nearest == null) 0f else ColorMath.smoothstep(0.2f, 0.4f, (ref - nearest.data[i]) / room) *
+                (1f - ColorMath.smoothstep(0f, 0.08f, (i / w - chin).toFloat() / h))
+            person.data[i] = max(mask.data[i] * (1f - max(wrong, thing)), missed)
             dist.data[i] = ColorMath.smoothstep(0.08f, 0.85f, behind)
         }
         // The depth map is soft around the people: a thin rim of background next to them reads as near and
         // would stay sharp like a halo. Take the distance from the background just outside it instead.
-        val rim = max(2, max(w, h) / 130)
         val out = Blur.maxFilter(dist, rim)
         val near = Blur.maxFilter(person, rim)
         for (i in 0 until n) out.data[i] = ColorMath.lerp(dist.data[i], out.data[i], near.data[i])

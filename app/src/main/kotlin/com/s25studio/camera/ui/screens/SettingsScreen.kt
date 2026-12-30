@@ -78,6 +78,7 @@ fun SettingsScreen(s: AppSettings, vm: SettingsViewModel, device: DeviceCapabili
                     else "In dim light, the phone takes and processes the photo, and the look adds only its colours. Takes a few seconds. Not with settings you set by hand.",
                     enabled = !noPhoneNight) { v -> vm.update { it.copy(phoneNight = v) } }
                 Toggle("Auto HDR for bright backgrounds", s.autoHdr, "In Auto Scene, merges three exposures so faces stay bright and skies keep their detail.") { v -> vm.update { it.copy(autoHdr = v) } }
+                Toggle("Clean and balance every photo", s.photoFinish, "Takes out grain in dim light, opens dark areas and holds back bright ones. Not with the Standard look; the light stays as it is when you set the exposure. The editor can undo it.") { v -> vm.update { it.copy(photoFinish = v) } }
                 Toggle("Calibrate to the live view", s.liveCalibration, "Keeps exposure, colour and focus matched as the light changes. Never touches what you lock, or Pro Manual.") { v -> vm.update { it.copy(liveCalibration = v) } }
                 Choice("Image processing", com.s25studio.core.model.ProcessingLevel.entries, s.processing, { it.title }, { it.description }) { v -> vm.update { it.copy(processing = v) } }
                 Toggle("Always use the telephoto at 3× and above", s.forceTelephoto && !s.telephotoIgnored,

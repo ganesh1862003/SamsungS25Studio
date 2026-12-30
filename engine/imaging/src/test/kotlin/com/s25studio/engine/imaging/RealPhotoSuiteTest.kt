@@ -121,6 +121,25 @@ class RealPhotoSuiteTest {
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
 
+    /** What every new photo gets before its look: faces as natural and at least as bright, nothing turned white, no dark edges to grey. */
+    @Test fun lightBalanceKeepsRealPhotosNatural() {
+        assumeTrue("set S25_REAL_PHOTOS (scripts/fetch-real-photos.sh)", photos.isNotEmpty())
+        val problems = mutableListOf<String>()
+        for (p in photos) {
+            val out = p.img.copy(); LocalLight.apply(out, 1f)
+            if (clipped(out) - clipped(p.img) > 0.002) problems += "${p.id}: %.2f%% more pure white".format((clipped(out) - clipped(p.img)) * 100)
+            fun dark(i: ArgbImage) = i.pixels.map { Px.g(it) }.sorted()[i.pixels.size / 200]
+            if (dark(out) > dark(p.img) + 12) problems += "${p.id}: black ${dark(p.img)} turned grey ${dark(out)}"
+            if (p.faces.isEmpty()) continue
+            val mask = skinMask(p.img, p.faces); val a = skin(p.img, mask); if (a.n < 200) continue
+            val b = skin(out, mask)
+            if (abs(b.hue - a.hue).let { minOf(it, 360 - it) } > 4) problems += "${p.id}: skin hue %+.1f degrees".format(b.hue - a.hue)
+            if (b.luma < a.luma - 0.05) problems += "${p.id}: face darker, %.2f to %.2f".format(a.luma, b.luma)
+        }
+        problems.forEach { println("  PROBLEM $it") }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
     @Test fun hdrMergeOnRealScenesKeepsFacesAndRecoversHighlights() {
         assumeTrue("set S25_REAL_PHOTOS (scripts/fetch-real-photos.sh)", photos.isNotEmpty())
         val problems = mutableListOf<String>()

@@ -119,6 +119,7 @@ fun paramsFor(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
             Param("Face light", 0f..1f, percent, { it.portrait.faceLight }, { x, v -> x.copy(portrait = x.portrait.copy(faceLight = v)) }),
         )
         EditorTool.LIGHT -> listOfNotNull(
+            if (whole) Param("Balance light", 0f..1f, pct, { it.finish.light }, { x, v -> x.copy(finish = x.finish.copy(light = v)) }) else null,
             gp("Exposure", -3f..3f, { "%+.2f EV".format(it) }, { it.exposureEv }, { g, v -> g.copy(exposureEv = v) }),
             gp("Contrast", -1f..1f, signed, { it.contrast }, { g, v -> g.copy(contrast = v) }),
             gp("Highlights", -1f..1f, signed, { it.highlights }, { g, v -> g.copy(highlights = v) }),
@@ -142,6 +143,7 @@ fun paramsFor(tool: EditorTool, target: ApplyTarget, curveChannel: CurveChannel,
                     { g, v -> g.copy(curve = setCurvePoint(g.curve, curveChannel, k, v)) })
             }
         EditorTool.DETAIL -> listOf(
+            Param("Grain cleaning", 0f..1f, pct, { it.finish.clean }, { x, v -> x.copy(finish = x.finish.copy(clean = v)) }),
             Param("Sharpening", 0f..1f, pct, { it.detail.sharpening }, { x, v -> x.copy(detail = x.detail.copy(sharpening = v)) }),
             Param("Texture", -1f..1f, signed, { it.detail.texture }, { x, v -> x.copy(detail = x.detail.copy(texture = v)) }),
             Param("Clarity", -1f..1f, signed, { it.detail.clarity }, { x, v -> x.copy(detail = x.detail.copy(clarity = v)) }),

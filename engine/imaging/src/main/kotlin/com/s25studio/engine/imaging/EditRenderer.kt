@@ -11,10 +11,13 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
 
+/** The editor's preview is under 2 MP; a full photo is rendered once and not kept. */
+private const val CACHE_MAX_PIXELS = 3_000_000
+
 /**
  * Editor Engine renderer. Applies an [EditRecipe] to an image:
  *
- *  geometry -> healing -> dehaze -> global grade (look + user, via 3D LUT) -> local masks
+ *  geometry -> grain cleaning -> healing -> dehaze -> light balance -> global grade (look + user, via 3D LUT) -> local masks
  *   -> luminance detail (NR, clarity, texture, sharpening) + chroma NR -> vignette -> grain
  *
  * Spatial operations run in horizontal bands with overlap margins so a 50 MP export needs only a
@@ -36,6 +39,21 @@ class EditRenderer(private val bandHeight: Int = 256) {
         val faces: List<com.s25studio.engine.imaging.computational.FaceLift.Box> = emptyList(),
     )
 
+    /**
+     * The last cleaned picture of small images: the editor renders the same one again for every move of any slider,
+     * and cleaning is the slowest step.
+     */
+    private class Cleaned(val source: java.lang.ref.WeakReference<ArgbImage>, val geometry: Geometry, val amount: Float, val image: ArgbImage)
+    @Volatile private var lastCleaned: Cleaned? = null
+
+    private fun cleaned(source: ArgbImage, recipe: EditRecipe, img: ArgbImage): ArgbImage {
+        if (img.pixels.size > CACHE_MAX_PIXELS) return NoiseCleaner.apply(img, recipe.finish.clean)
+        lastCleaned?.takeIf { it.source.get() === source && it.geometry == recipe.geometry && it.amount == recipe.finish.clean }?.let { return it.image.copy() }
+        val out = NoiseCleaner.apply(img, recipe.finish.clean)
+        lastCleaned = Cleaned(java.lang.ref.WeakReference(source), recipe.geometry, recipe.finish.clean, out.copy())
+        return out
+    }
+
     fun render(inputs: Inputs, recipe: EditRecipe): ArgbImage {
         var img = GeometryOps.apply(inputs.image, recipe.geometry)
         if (img === inputs.image) img = img.copy()
@@ -43,12 +61,16 @@ class EditRenderer(private val bandHeight: Int = 256) {
         val tr = { m: FloatPlane -> transformMask(m, inputs.image.width, inputs.image.height, recipe.geometry) }
         // Found on the photo as shot, before any colour change.
         val regions = if (recipe.needsFaces && inputs.faces.isNotEmpty()) FaceRegions.find(inputs.image, inputs.faces, inputs.subjectMask)?.let { FaceRegions(tr(it.skin), tr(it.light)) } else null
+        // Grain goes first: everything after it (light, contrast, sharpening) would make it stronger. A digital zoom is already smoothed.
+        if (recipe.finish.clean > 0f && recipe.digitalZoom < 2f) img = cleaned(inputs.image, recipe, img)
         if (recipe.heals.isNotEmpty()) Healing.apply(img, recipe.heals)
         if (recipe.erases.isNotEmpty()) Erase.apply(img, recipe.erases)
         val depth = if (recipe.needsDepth) inputs.depth?.let { transformMask(it, inputs.image.width, inputs.image.height, recipe.geometry) } else null
         val skyMask = if (recipe.needsSky) inputs.skyMask?.let { transformMask(it, inputs.image.width, inputs.image.height, recipe.geometry) } else null
         if (skyMask != null) DepthSky.replaceSky(img, skyMask, recipe.sky)
         if (recipe.effects.dehaze != 0f) Dehaze.apply(img, recipe.effects.dehaze)
+
+        if (recipe.finish.light > 0f) LocalLight.apply(img, recipe.finish.light)
 
         val lookGrade = SignatureLooks.gradeAt(recipe.look, recipe.lookIntensity)
         val lookFinish = SignatureLooks.finishAt(recipe.look, recipe.lookIntensity)
