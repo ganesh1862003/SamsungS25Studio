@@ -175,10 +175,9 @@ class CapturePipeline(
     private suspend fun phoneNight(s: CaptureSettings, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
         progress(CaptureProgress.Processing("Night photo: hold still"))
         val f = File(media.tempDir(), "phone_night.jpg")
-        val times: CameraController.PhoneNightTimes
-        val bytes = try {
-            times = camera.capturePhoneNight(f) { p -> progress(CaptureProgress.Processing(if (p < 100) "Night photo: hold still, $p%" else "Night photo: finishing")) }
-            f.readBytes()
+        val (times, bytes) = try {
+            val t = camera.capturePhoneNight(f) { p -> progress(CaptureProgress.Processing(if (p < 100) "Night photo: hold still, $p%" else "Night photo: finishing")) }
+            t to f.readBytes()
         } finally { f.delete() }
         withContext(Dispatchers.Default) {
             val small = BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 128))
