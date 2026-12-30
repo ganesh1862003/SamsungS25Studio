@@ -1,3 +1,8 @@
+# Next build: presets checked against professional settings
+
+- **Fireworks, Silky Seascape and Star Trails keep their own way of shooting at night.** At night or blue hour the light's general advice (merge several frames to cut noise) replaced their long exposure and interval shooting. That advice now only replaces a single shot.
+- **Motion Panning is no longer washed out in daylight.** It held 1/30 s even in sun, up to 6 EV too bright, because a phone has no ND filter. It now uses the slowest shutter that doesn't wash the photo out, and says so.
+
 # S25 Camera Studio 0.9.0-preview.51: dim photos with the phone's own night processing, and bright, clean photos in a nearly dark room
 
 After a plate of snacks in a dim room, where Samsung's camera was far brighter, cleaner and sharper than this app (29 Dec):
