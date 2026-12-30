@@ -1206,13 +1206,19 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private fun viewMoving(): Boolean = (lastStats?.frameDifference ?: 0f) - (motion.value?.angularVelocity ?: 0f) * 0.02f > 0.04f
 
     /** This photo goes to the phone's own Night processing. */
-    private fun phoneNight(ui: CameraUiState, lens: LensInfo): Boolean {
+    private fun phoneNight(ui: CameraUiState, lens: LensInfo): Boolean = com.s25studio.engine.exposure.PhoneNight.use(nightSituation(ui, lens))
+
+    /** For the photo's record: why a dim photo was not taken with the phone's own Night processing. */
+    private fun phoneNightSkipReason(ui: CameraUiState, lens: LensInfo): String? = nightSituation(ui, lens)
+        .takeIf { com.s25studio.engine.exposure.PhoneNight.dim(it) }?.let { com.s25studio.engine.exposure.PhoneNight.whyNot(it) }
+
+    private fun nightSituation(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.PhoneNight.Situation {
         val s = ui.settings; val l = ui.locks
-        return com.s25studio.engine.exposure.PhoneNight.use(com.s25studio.engine.exposure.PhoneNight.Situation(
+        return com.s25studio.engine.exposure.PhoneNight.Situation(
             offered = g.camera.offersPhoneNight(lens), enabled = appSettings.phoneNight, mode = ui.mode, settings = s,
             dimHandheld = handheldNightPlan(ui, lens) != null, onScreen = onScreen(ui), flash = s.flash && lens.flashAvailable,
             peopleMoving = viewMoving() && com.s25studio.engine.director.AutoSceneGuard.people(lastObs, ui.report?.subject?.value),
-            locked = l.iso || l.shutter || l.ev || l.whiteBalance || l.focus, directLens = g.camera.boundPhysicalId != null))
+            locked = l.iso || l.shutter || l.ev || l.whiteBalance || l.focus, directLens = g.camera.boundPhysicalId != null, meteredEv = lastMeteredEv)
     }
 
     private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
@@ -1289,6 +1295,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val lines = listOfNotNull(
             "App: ${com.s25studio.camera.BuildConfig.BUILD_ID}",
             lowLightSkipReason(ui, lens)?.let { "Low light: one frame ($it)" },
+            phoneNightSkipReason(ui, lens)?.let { "Phone's own night processing: not used ($it)" },
             aiLine(),
             "Preset: " + (ui.preset?.let { "${it.name} (${it.category.title})" } ?: "none"),
             "Mode: ${ui.mode.title}" + (scene?.let { " · Scene: $it" } ?: ""),
