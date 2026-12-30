@@ -1,3 +1,11 @@
+# Next build: lamps are no longer taken for the moon
+
+After a photo of a path under strings of lights at 3x, where Auto Scene said "This may be the moon" and exposed for one of the bulbs (30 Dec):
+
+- **A light counts as the moon only with sky around it.** One bulb was exactly as big and as bright as the moon would be at 3x. The app already finds the sky in the live view, so it now checks for it, in the whole view and around that light. A moon in a black sky, in every phase and colour, low over a street or high up, still gets its own exposure.
+
+Not yet tried on a Galaxy S25. The sky is measured about every 3 seconds, so after turning from a room to the moon, the moon card can take that long to appear.
+
 # S25 Camera Studio 0.9.0-preview.51: dim photos with the phone's own night processing, and bright, clean photos in a nearly dark room
 
 After a plate of snacks in a dim room, where Samsung's camera was far brighter, cleaner and sharper than this app (29 Dec):
