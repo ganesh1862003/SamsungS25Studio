@@ -165,6 +165,21 @@ class FavouritePhotosTest {
         }
     }
 
+    /** The user's photo of 30 Dec: a path under strings of lights at 3x was called the moon, with 8 frames exposed for one bulb. */
+    @Test fun aBulbOfTheMoonsSizeIsTheMoonOnlyWithSkyAroundIt() {
+        val focal = 68.0; val scene = SimScenes.stringLights(3f); val cam = SimCamera(lensAt(3f)); val (iso, t) = cam.auto(scene)
+        val st = FrameStatistics().analyzeArgb(cam.shoot(scene, iso, t)); val ev = cam.evOf(iso, t)
+        fun seen(regions: SceneRegions?) = obs(st, null).copy(regions = regions)
+        assertTrue("without the measured sky a bulb still passes, or this test proves nothing", AutoSceneGuard.moonSpots(seen(null), focal).isNotEmpty())
+        assertTrue(AutoSceneGuard.moonSpots(seen(SceneRegions(0f, 0f, 0.1f)), focal).isEmpty())
+        for (subject in SubjectType.entries) assertFalse("$subject", AutoSceneGuard.maybeMoon(seen(SceneRegions(0.04f, 0f, 0.1f)), subject, ev, focal))
+        // Sky in the upper 40% of the view: the moon there counts, a lamp of the same size down in the street doesn't.
+        val n = 256; val street = SceneRegions.of(ByteArray(n * n) { if (it / n < n * 0.4) 1 else 0 }, n)
+        val moon = LightSpot(0.5f, 0.2f, 0.019f, 0.6f, 0.7f, 0.2f, 0.014f); val lamp = moon.copy(y = 0.65f, clutter = 0.01f)
+        assertEquals(listOf(moon), AutoSceneGuard.moonSpots(seen(street).copy(stats = st.copy(spots = listOf(lamp, moon))), focal))
+        val low = moon.copy(y = 0.42f); assertEquals("low over the roofs", listOf(low), AutoSceneGuard.moonSpots(seen(street).copy(stats = st.copy(spots = listOf(low))), focal))
+    }
+
     /** The frames CapturePipeline.bracket takes, and which of them is the normal one. */
     private fun bracket(cam: SimCamera, scene: SimScene, iso: Int, t: Long, lens: LensInfo, asked: List<Float>): Pair<List<ArgbImage>, Int> {
         val evs = ExposureEngine.distinctBracket(t, asked, lens)
