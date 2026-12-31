@@ -28,6 +28,7 @@ import com.s25studio.engine.imaging.computational.MoonShot
 import com.s25studio.engine.imaging.computational.Panorama
 import com.s25studio.engine.imaging.computational.Stacker
 import com.s25studio.engine.exposure.LongExposurePlanner
+import com.s25studio.core.model.PhotoTimer
 import com.s25studio.core.model.ShutterFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -54,6 +55,8 @@ data class CaptureMeta(
     val finish: PortraitFinish = PortraitFinish(),
     /** Grain cleaning and light balance for this photo. */
     val photoFinish: com.s25studio.engine.imaging.FinishPlan = com.s25studio.engine.imaging.FinishPlan.NONE,
+    /** Runs from the moment this is made, which is the press. Photos of a series each get their own. */
+    val timer: PhotoTimer = PhotoTimer(),
     /** Auto Scene's small colour touch for the scene (see SceneColour). */
     val grade: com.s25studio.engine.color.GlobalGrade = com.s25studio.engine.color.GlobalGrade.NEUTRAL,
 )
@@ -121,9 +124,10 @@ class CapturePipeline(
                         phoneNight: Boolean = false): CaptureOutcome {
         if (s.timerSeconds > 0 && s.drive != DriveMode.INTERVAL) {
             for (i in s.timerSeconds downTo 1) { progress(CaptureProgress.Countdown(i)); delay(1000) }
+            meta.timer.restart()
         }
         // Single focus (AF-S) holds its distance until told to focus: without this, a photo kept the last one, close or far.
-        camera.focusForShot()
+        meta.timer.camera(frames = 0) { camera.focusForShot() }
         if (moonHint != null) moon(s, lens, meta, night, moonHint, progress)?.let { return it }
         if (phoneNight) {
             val why = try { return phoneNight(s, meta, progress) } catch (e: Exception) {
@@ -131,7 +135,7 @@ class CapturePipeline(
                 e.message ?: e.javaClass.simpleName
             }
             // The camera was switched and back: its settings have to reach the sensor again before the app's own frames.
-            delay(800)
+            meta.timer.camera(frames = 0) { delay(800) }
             return capture(s.copy(timerSeconds = 0), lens, meta.copy(summary = meta.summary + "\nThe phone's own night processing failed ($why), so the app merged its own"),
                 progress, night, people, autoHdrClip, faces, null, sunset, sunInSky, autoEvs, dayMoon, hdr)
         }
@@ -154,7 +158,7 @@ class CapturePipeline(
                 camera.beginSequence()
                 try {
                     camera.setExposureOverride(people.iso, people.shutterNs)
-                    delay(300)
+                    meta.timer.camera(frames = 0) { delay(300) }
                     single(s, meta.copy(summary = meta.summary + "\nProcessing: ${people.note}"))
                 } finally { camera.endSequence(s) }
             } else single(s, meta, dayMoon)
@@ -178,7 +182,7 @@ class CapturePipeline(
         progress(CaptureProgress.Processing("Night photo: hold still"))
         val f = File(media.tempDir(), "phone_night.jpg")
         val (times, bytes) = try {
-            val t = camera.capturePhoneNight(f) { p -> progress(CaptureProgress.Processing(if (p < 100) "Night photo: hold still, $p%" else "Night photo: finishing")) }
+            val t = meta.timer.camera(frames = 0) { camera.capturePhoneNight(f) { p -> progress(CaptureProgress.Processing(if (p < 100) "Night photo: hold still, $p%" else "Night photo: finishing")) } }
             t to f.readBytes()
         } finally { f.delete() }
         withContext(Dispatchers.Default) {
@@ -190,7 +194,7 @@ class CapturePipeline(
         val m = meta.copy(digitalZoom = maxOf(meta.digitalZoom, 2f), photoFinish = com.s25studio.engine.imaging.FinishPlan.NONE, summary = meta.summary +
             "\nProcessing: the phone's own Night processing (Android camera extension), $times; the phone chose the exposure, so the EV above was not used")
         val base = media.newBaseName("S25N")
-        val save = saveScope.async { saveLock.withLock { CaptureOutcome(listOf(processAndSave(bytes, base, s.look, s.lookIntensity, m, null)), msg) } }
+        val save = saveScope.async { saveLock.withLock { meta.timer.startsAfterOthers(); CaptureOutcome(listOf(processAndSave(bytes, base, s.look, s.lookIntensity, m, null)), msg) } }
         return CaptureOutcome(emptyList(), msg, thumbOf(bytes, meta.finish.mirror), save, exposureChanged = true)
     }
 
@@ -203,9 +207,9 @@ class CapturePipeline(
                 media.context().contentResolver, MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
                 media.mediaStoreValues("$base.dng", "image/x-adobe-dng"),
             ).build()
-            rawUri = camera.captureRawAndJpeg(rawOpts, jpeg)
+            rawUri = meta.timer.camera { camera.captureRawAndJpeg(rawOpts, jpeg) }
         } else {
-            camera.captureJpegToFile(jpeg)
+            meta.timer.camera { camera.captureJpegToFile(jpeg) }
         }
         val bytes = jpeg.readBytes()
         jpeg.delete()
@@ -213,6 +217,7 @@ class CapturePipeline(
         val thumb = thumbOf(bytes, meta.finish.mirror && s.format != ImageFormat.ULTRA_HDR)
         val save = saveScope.async {
             saveLock.withLock {
+                meta.timer.startsAfterOthers()
                 val moon = dayMoon?.let { BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096)).takeIf { img -> liftDayMoon(img, dayMoon) } }
                 val id = if (moon != null) saveProcessed(moon, bytes, base, s.look, s.lookIntensity, meta, Detail(), "day moon: more contrast on its disc", meta.digitalZoom)
                     else processAndSave(bytes, base, s.look, s.lookIntensity, meta, rawUri, passthrough = s.format == ImageFormat.ULTRA_HDR)
@@ -244,7 +249,7 @@ class CapturePipeline(
         val nightExposure = night?.let { it.iso to it.shutterNs } ?: r.iso?.let { i -> r.exposureNs?.let { i to it } }
         suspend fun frame(): Pair<ByteArray, ArgbImage> {
             val f = File(media.tempDir(), "moon.jpg")
-            camera.captureJpegToFile(f)
+            meta.timer.camera { camera.captureJpegToFile(f) }
             val bytes = f.readBytes(); f.delete()
             return bytes to withContext(Dispatchers.Default) { BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096)) }
         }
@@ -271,7 +276,7 @@ class CapturePipeline(
                 val (i, ns) = ExposureEngine.moonFrame(lens, l.light, focalEq35) ?: return null
                 iso = i; t = ns; light = l.light
                 camera.setExposureOverride(iso, t)
-                delay(400)
+                meta.timer.camera(frames = 0) { delay(400) }
                 val p = frame()
                 val look = withContext(Dispatchers.Default) { MoonShot.look(p.second, focalEq35, l.spot?.let { it.x to it.y }) }
                 if (look.moon?.let { p to it }.also { found = it } != null) break
@@ -287,26 +292,26 @@ class CapturePipeline(
                 val next = ExposureEngine.moonFrame(lens, light * Math.pow(2.0, ev), focalEq35) ?: return null
                 iso = next.first; t = next.second
                 camera.setExposureOverride(iso, t)
-                delay(400)
+                meta.timer.camera(frames = 0) { delay(400) }
             } else { first = Triple(probe.first, probe.second, at); parts += MoonShot.crop(probe.second, at) }
             var tries = 0
             val want = MoonShot.frames(iso)
             var autofocus = false; var compared = !chooseFocus
             while (parts.size < want && tries++ < want + 3) {
                 // One frame with autofocus: where the lens' infinity mark is off, it is the sharper way, and the rest use it.
-                if (!compared && parts.size == 1) { autofocus = true; compared = true; camera.moonOverride(infinity = false, daylight = daylight); delay(700) }
+                if (!compared && parts.size == 1) { autofocus = true; compared = true; camera.moonOverride(infinity = false, daylight = daylight); meta.timer.camera(frames = 0) { delay(700) } }
                 progress(CaptureProgress.Frames(parts.size, want, "Moon"))
                 val (bytes, img) = frame()
                 val f = find(img)
                 if (f != null) { if (first == null) first = Triple(bytes, img, f); parts += MoonShot.crop(img, f) }
                 if (autofocus && parts.size <= 2 && (f == null || MoonShot.sharpness(parts[1].first, parts[1].second) < MoonShot.sharpness(parts[0].first, parts[0].second) * 1.1f)) {
-                    autofocus = false; camera.moonOverride(infinity = true, daylight = daylight); delay(400)
+                    autofocus = false; camera.moonOverride(infinity = true, daylight = daylight); meta.timer.camera(frames = 0) { delay(400) }
                 }
             }
             val f = first ?: return null
             foreground = if (nightExposure == null) false else {
                 camera.setExposureOverride(nightExposure.first, nightExposure.second)
-                delay(400)
+                meta.timer.camera(frames = 0) { delay(400) }
                 val dark = frame().second
                 withContext(Dispatchers.Default) { MoonShot.hasForeground(dark, f.third) || MoonShot.skyWorthKeeping(dark) }
             }
@@ -337,19 +342,22 @@ class CapturePipeline(
 
     private suspend fun burst(s: CaptureSettings, meta: CaptureMeta, progress: (CaptureProgress) -> Unit): CaptureOutcome {
         val n = s.burstCount.coerceIn(2, 30)
-        val files = mutableListOf<Pair<String, File>>()
+        val files = mutableListOf<Triple<String, File, PhotoTimer>>()
         for (i in 0 until n) {
             progress(CaptureProgress.Frames(i, n, "Burst"))
             val base = media.newBaseName("S25B")
             val f = File(media.tempDir(), "$base.jpg")
-            camera.captureJpegToFile(f)
-            files += base to f
+            // The first counts from the press, the others from their own turn.
+            val timer = if (i == 0) meta.timer else PhotoTimer()
+            timer.camera { camera.captureJpegToFile(f) }
+            files += Triple(base, f, timer)
         }
         // Each frame is a full-resolution look render + JPEG encode, which takes a moment on the phone;
         // show a counter so a long burst doesn't look stuck.
-        val ids = files.mapIndexed { i, (base, f) ->
+        val ids = files.mapIndexed { i, (base, f, timer) ->
+            timer.startsAfterOthers()
             progress(CaptureProgress.Frames(i, files.size, "Saving burst"))
-            processAndSave(f.readBytes(), base, s.look, s.lookIntensity, meta, null).also { f.delete() }
+            processAndSave(f.readBytes(), base, s.look, s.lookIntensity, meta.copy(timer = timer), null).also { f.delete() }
         }
         return CaptureOutcome(ids, "Saved $n burst frames")
     }
@@ -376,14 +384,14 @@ class CapturePipeline(
                     val t = ExposureEngine.bracketShutters(baseT!!, listOf(ev), lens).first()
                     camera.setExposureOverride(baseIso!!, t)
                 } else camera.setEv(s.exposureCompensationEv + ev)
-                delay(350) // allow the new exposure to reach the sensor pipeline
+                meta.timer.camera(frames = 0) { delay(350) } // allow the new exposure to reach the sensor pipeline
                 val base = media.newBaseName("S25BR")
                 val f = File(media.tempDir(), "$base.jpg")
-                camera.captureJpegToFile(f)
+                meta.timer.camera { camera.captureJpegToFile(f) }
                 val shot = base to f.readBytes(); f.delete()
                 if (fuse && manual && ev == 0f) repeat(normalFrames - 1) {
                     val more = File(media.tempDir(), "hdr_normal.jpg")
-                    camera.captureJpegToFile(more)
+                    meta.timer.camera { camera.captureJpegToFile(more) }
                     moreNormal += more.readBytes(); more.delete()
                 }
                 return shot
@@ -399,6 +407,7 @@ class CapturePipeline(
         }
         if (!fuse) {
             progress(CaptureProgress.Processing("Saving bracket"))
+            // They were taken together, so each one's time includes the whole series and the ones saved before it.
             val ids = frames.map { (b, bytes) -> processAndSave(bytes, b, s.look, s.lookIntensity, meta, null) }
             return CaptureOutcome(ids, "Saved ${ids.size} bracketed frames" + if (!manual) " (exposure compensation bracketing)" else "")
         }
@@ -406,7 +415,7 @@ class CapturePipeline(
         val shown = frames[normalAt.takeIf { it >= 0 } ?: (frames.size / 2)].second
         val done = message ?: "HDR: merged ${frames.size} exposures"
         // Merging takes seconds, and needs nothing more from the camera: the next photo can be taken meanwhile.
-        val save = saveScope.async { saveLock.withLock { CaptureOutcome(listOf(fuseAndSave(s, meta, frames, evs, normalAt, moreNormal, gainEv, faces, dayMoon)), done) } }
+        val save = saveScope.async { saveLock.withLock { meta.timer.startsAfterOthers(); CaptureOutcome(listOf(fuseAndSave(s, meta, frames, evs, normalAt, moreNormal, gainEv, faces, dayMoon)), done) } }
         return CaptureOutcome(emptyList(), done, thumbOf(shown, meta.finish.mirror), save, exposureChanged = true)
     }
 
@@ -438,6 +447,7 @@ class CapturePipeline(
      * (aligned for small hand movement) into one new photo. The originals stay as they are.
      */
     suspend fun mergeSaved(sources: List<ByteArray>, stripLocation: Boolean, jpegQuality: Int): Long {
+        val timer = PhotoTimer()
         require(sources.size in 2..5) { "Pick 2 to 5 photos" }
         val imgs = withContext(Dispatchers.Default) { sources.map { BitmapIO.toArgb(BitmapIO.decodeUpright(it, 4096)) } }
         val w = imgs[0].width; val h = imgs[0].height
@@ -451,7 +461,7 @@ class CapturePipeline(
         }
         val fused = withContext(Dispatchers.Default) { HdrFusion.fuse(sized) }
         val note = "HDR merge of ${sources.size} saved photos"
-        val meta = CaptureMeta(CameraMode.HDR, null, note, stripLocation, keepOriginal = false, jpegQuality = jpegQuality)
+        val meta = CaptureMeta(CameraMode.HDR, null, note, stripLocation, keepOriginal = false, jpegQuality = jpegQuality, timer = timer)
         return saveProcessed(fused, sources[sources.size / 2], media.newBaseName("S25HDR"), LookId.NONE, 1f, meta, Detail(), note)
     }
 
@@ -470,10 +480,6 @@ class CapturePipeline(
         val stacker = Stacker(mode, align = align, noiseSigma = 0.03f, maxFrames = n)
         var firstBytes: ByteArray? = null
         val waiting = mutableListOf<ByteArray>()
-        val started = android.os.SystemClock.elapsedRealtime()
-        // Where the time goes, for the photo's record: waiting for the camera, or the app's own work.
-        var cameraMs = 0L
-        suspend fun timedCapture(f: File) { val t0 = android.os.SystemClock.elapsedRealtime(); camera.captureJpegToFile(f); cameraMs += android.os.SystemClock.elapsedRealtime() - t0 }
         var blurred = 0
         var recoverHighlights = false
         var recoverKind: HighlightRecovery.Kind? = null
@@ -483,14 +489,14 @@ class CapturePipeline(
         try {
             if (frameExposure != null) {
                 camera.setExposureOverride(frameExposure.first, frameExposure.second)
-                delay(400) // let the manual exposure reach the sensor before the first frame
+                meta.timer.camera(frames = 0) { delay(400) } // let the manual exposure reach the sensor before the first frame
             } else camera.lockAutoExposure(true)
             for (i in 0 until n) {
                 // A film on a TV: the other frames show other pictures, so waiting for more of them gains nothing.
                 if (stacker.sceneKeepsChanging) break
                 progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Hold steady"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN, Stacker.Mode.TRAILS -> "Light trails" }))
                 val f = File(media.tempDir(), "stack_$i.jpg")
-                timedCapture(f)
+                meta.timer.camera { camera.captureJpegToFile(f) }
                 val bytes = f.readBytes(); f.delete()
                 if (pickSharpest) { waiting += bytes; continue }
                 if (firstBytes == null) firstBytes = bytes
@@ -532,9 +538,9 @@ class CapturePipeline(
                     }
                     progress(CaptureProgress.Processing("Keeping a bright spot's detail: one shorter frame"))
                     camera.setExposureOverride(iso, t)
-                    delay(400)
+                    meta.timer.camera(frames = 0) { delay(400) }
                     val f = File(media.tempDir(), "stack_short.jpg")
-                    timedCapture(f)
+                    meta.timer.camera { camera.captureJpegToFile(f) }
                     shortFrame = f.readBytes(); f.delete()
                     shortStops = kotlin.math.log2((frameIso.toDouble() * frameT) / (iso.toDouble() * t)).toFloat()
                 }
@@ -564,7 +570,7 @@ class CapturePipeline(
             (if (shortFrame != null) ", bright-light detail from a %.0f-stop shorter frame".format(shortStops) else "")
         val shift = stacker.offsets.maxOfOrNull { maxOf(abs(it.dx), abs(it.dy)) } ?: 0
         val note = merged + (if (blurred > 0) ", $blurred blurred frame(s) left out" else "") + (if (pickSharpest) ", built on the sharpest frame" else "") +
-            (if (gainEv >= 0.05) ", brightened by %.1f EV".format(gainEv) else "") + ", hand moved up to $shift px, taken and merged in %.1f s (%.1f s of it the camera)".format((android.os.SystemClock.elapsedRealtime() - started) / 1000.0, cameraMs / 1000.0)
+            (if (gainEv >= 0.05) ", brightened by %.1f EV".format(gainEv) else "") + ", hand moved up to $shift px"
         val id = saveProcessed(result, firstBytes!!, media.newBaseName("S25ST"), s.look, s.lookIntensity, meta, detail, note, frames = stacker.frames - stacker.rejected, gainEv = gainEv)
         return CaptureOutcome(listOf(id), "Merged ${stacker.frames} frames" + if (mode == Stacker.Mode.DENOISE) " (~%.1fx less noise)".format(stacker.expectedNoiseReduction) else "")
     }
@@ -613,16 +619,17 @@ class CapturePipeline(
             progress(CaptureProgress.Frames(i, n, "Interval"))
             val base = media.newBaseName("S25I")
             val f = File(media.tempDir(), "$base.jpg")
-            camera.captureJpegToFile(f)
+            val timer = if (i == 0) meta.timer else PhotoTimer()
+            timer.camera { camera.captureJpegToFile(f) }
             val bytes = f.readBytes(); f.delete()
             if (first == null) first = bytes
-            ids += processAndSave(bytes, base, s.look, s.lookIntensity, meta, null)
+            ids += processAndSave(bytes, base, s.look, s.lookIntensity, meta.copy(timer = timer), null)
             trails?.let { st -> withContext(Dispatchers.Default) { st.add(BitmapIO.toArgb(BitmapIO.decodeUpright(bytes, 4096))) } }
             if (i < n - 1) delay(s.intervalSeconds * 1000L)
         }
         trails?.let { st ->
             progress(CaptureProgress.Processing("Compositing star trails"))
-            ids += saveProcessed(withContext(Dispatchers.Default) { st.result() }, first!!, media.newBaseName("S25TR"), s.look, s.lookIntensity, meta, Detail(), "Lighten composite of $n frames")
+            ids += saveProcessed(withContext(Dispatchers.Default) { st.result() }, first!!, media.newBaseName("S25TR"), s.look, s.lookIntensity, meta.copy(timer = PhotoTimer()), Detail(), "Lighten composite of $n frames")
         }
         return CaptureOutcome(ids, "Captured $n interval frames")
     }
@@ -749,21 +756,21 @@ class CapturePipeline(
         // Record the camera's actual values (from the EXIF the camera wrote into this very frame)
         // next to what the app asked for, so every photo says which preset and settings made it.
         val actual = actualSettings(exifSource)
-        val details = listOfNotNull(actual?.let { "Camera used: $it" }, meta.summary.ifBlank { null },
+        fun details() = listOfNotNull(actual?.let { "Camera used: $it" }, meta.summary.ifBlank { null }, meta.timer.line(),
             "Saved: $w x $h, " + if (png) "PNG" else if (inPlace || !rewriteExif) "the camera's own JPEG" else "JPEG quality ${meta.jpegQuality}").joinToString("\n")
         if (rewriteExif) {
-            val write = { BitmapIO.copyExif(exifSource, tmp, meta.stripLocation, "S25 Camera Studio", BitmapIO.record(details), inPlace = inPlace) }
+            val write = { BitmapIO.copyExif(exifSource, tmp, meta.stripLocation, "S25 Camera Studio", BitmapIO.record(details()), inPlace = inPlace) }
             // A PNG without its record is better than no photo.
             if (png) { runCatching(write).onFailure { tmp.writeBytes(outBytes) } } else write()
         }
-        val uri = media.saveFile("$base.$ext", if (png) "image/png" else "image/jpeg", tmp)
+        val uri = meta.timer.saving { media.saveFile("$base.$ext", if (png) "image/png" else "image/jpeg", tmp) }
         tmp.delete()
         return photos.insert(PhotoEntity(
             displayUri = uri.toString(), originalPath = original?.absolutePath, rawUri = rawUri?.toString(),
             createdAt = System.currentTimeMillis(), width = w, height = h, mode = meta.mode.name, presetId = meta.presetId,
             look = look.name,
             // Without a kept original, the saved file already has everything in it: applying it again in the editor would double it.
-            recipeJson = (if (original == null) EditRecipe.NONE else recipe).toJson(), summary = details,
+            recipeJson = (if (original == null) EditRecipe.NONE else recipe).toJson(), summary = details(),
         ))
     }
 
