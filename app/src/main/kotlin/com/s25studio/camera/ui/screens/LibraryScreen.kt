@@ -197,7 +197,10 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Long) -> Unit, onImported: (Lon
             text = {
                 Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                     Text("${p.width}×${p.height} · ${p.mode.lowercase().replace('_', ' ')} · look ${p.look}", style = MaterialTheme.typography.bodySmall)
-                    if (p.summary.isNotBlank()) Text(p.summary, style = MaterialTheme.typography.bodySmall)
+                    // How long it took comes first: it is what a slow photo is opened for.
+                    val (time, rest) = p.summary.lines().partition { it.startsWith("Time: ") }
+                    time.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    rest.joinToString("\n").ifBlank { null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text(if (p.originalPath != null) "Original kept in app storage." else "Original is the gallery file.", style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { vm.toggleFavourite(p); vm.clearSelection(); actionFor = null }) { Text(if (p.favourite) "Remove favourite" else "Add to favourites") }
                     TextButton(onClick = { vm.clearSelection(); onOpen(p.id); actionFor = null }) { Text("Edit") }

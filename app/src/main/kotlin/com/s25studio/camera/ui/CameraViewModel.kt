@@ -15,6 +15,7 @@ import com.s25studio.camera.camera.SceneAnalyzer
 import com.s25studio.camera.data.AppSettings
 import com.s25studio.camera.processing.BitmapIO
 import com.s25studio.camera.processing.CaptureMeta
+import com.s25studio.camera.processing.CaptureOutcome
 import com.s25studio.camera.processing.CapturePipeline
 import com.s25studio.camera.processing.CaptureProgress
 import com.s25studio.core.model.CameraMode
@@ -1011,9 +1012,13 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val lens = activeLens() ?: return
         _ui.update { it.copy(busy = true, progress = null) }
         val ui = screenDrive(screenLook(ui0))
+        // Its timer starts here, at the press.
+        val shotMeta = meta(ui, lens)
+        /** "Saved · 2.4 s": what the photo took, once there is one. */
+        fun took(o: CaptureOutcome) = if (o.photoIds.isEmpty()) o.message else "${o.message} · ${shotMeta.timer.short()}"
         viewModelScope.launch {
             val outcome = runCatching {
-                g.pipeline.capture(ui.settings, lens, meta(ui, lens), { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens), autoHdrClip(ui, lens),
+                g.pipeline.capture(ui.settings, lens, shotMeta, { p -> _ui.update { it.copy(progress = p) } }, handheldNightPlan(ui, lens), peopleShutterPlan(ui, lens), autoHdrClip(ui, lens),
                     lastMl?.faces.orEmpty().map { com.s25studio.engine.imaging.computational.FaceLift.Box(it.left, it.top, it.right, it.bottom) },
                     moonFocal(ui, lens)?.let { f -> CapturePipeline.MoonHint(f, com.s25studio.engine.director.AutoSceneGuard.moonSpots(lastObs, f)) }, onSunset(ui), sunInSky(ui),
                     if (onSunset(ui) || sunInSky(ui)) com.s25studio.engine.director.AutoSceneGuard.sunBracket(lastObs, focalInUse(lens), ground = sunInSky(ui) && (ui.report?.sceneEv100 ?: 0.0) >= 11.0) else listOf(-2f, -1f, 0f),
@@ -1026,16 +1031,18 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                     // Shutter is free again right away; the thumbnail comes from the camera's own JPEG.
                     _ui.update { it.copy(busy = false, progress = null, lastThumb = o.quickThumb ?: it.lastThumb, savingCount = it.savingCount + 1) }
                     val saved = runCatching { pending.await() }
+                    val done = saved.getOrNull()?.let(::took)
                     _ui.update { st ->
                         st.copy(savingCount = (st.savingCount - 1).coerceAtLeast(0),
-                            message = saved.getOrNull()?.message ?: "Save failed: ${saved.exceptionOrNull()?.message}",
+                            message = done ?: "Save failed: ${saved.exceptionOrNull()?.message}",
                             lastPhotoId = saved.getOrNull()?.photoIds?.lastOrNull() ?: st.lastPhotoId)
                     }
                     return@onSuccess
                 }
                 // The bracket's darker frames must not linger in the live meter (S25: EV 8.8 shown after an HDR shot at EV ~7.4).
                 calibrator.reset()
-                _ui.update { it.copy(busy = false, progress = null, message = o.message, lastPhotoId = o.photoIds.lastOrNull() ?: it.lastPhotoId) }
+                val done = took(o)
+                _ui.update { it.copy(busy = false, progress = null, message = done, lastPhotoId = o.photoIds.lastOrNull() ?: it.lastPhotoId) }
                 o.photoIds.lastOrNull()?.let { loadThumb(it) }
             }.onFailure { e ->
                 _ui.update { it.copy(busy = false, progress = null, message = "Capture failed: ${e.message}") }

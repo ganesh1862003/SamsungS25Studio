@@ -9,7 +9,8 @@ After the first photos and the self-test with preview.51, compared with Samsung'
 - **A statue or a plant right behind the head is blurred with the background.** It used to be taken for part of the person. Something the person holds stays sharp.
 - **Merged photos are brightened before they are rounded,** so smooth dark walls show no steps, and merging uses all processor cores.
 - **Settings > Clean and balance every photo** turns it off. In the editor, Detail > Grain cleaning and Light > Balance light change each part. The Standard look, Ultra HDR and the phone's own Night photos stay as they come; exposure you set yourself is not balanced.
-- **The photo's details** say what was done, and how much of a merge's time was the camera.
+- **Every photo shows the time it took,** from the press until it was saved, and how much of that was the camera, the processing and the saving. The total appears after each shot. The rest is in the Library (hold a photo, then Details) and stored in the photo file; Ultra HDR files stay as the camera wrote them, so theirs is only in the Library.
+- **The photo's details** say what was cleaned and balanced.
 
 Not yet tried on a Galaxy S25. Known gap: at 3x, something directly behind the head may still stay sharp.
 
