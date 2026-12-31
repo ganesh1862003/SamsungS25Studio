@@ -13,6 +13,14 @@ After the first photos and the self-test with preview.51, compared with Samsung'
 
 Not yet tried on a Galaxy S25. Known gap: at 3x, something directly behind the head may still stay sharp.
 
+## Also in the next build: the phone's own night processing for dim portraits, with more time
+
+The Galaxy S25 offers Night to this app: with preview.51, the self-test's night photo came out at full size (4080 x 3060) in 8.8 seconds.
+
+- **Dim portraits use it too.** Portrait presets fix ISO and shutter themselves, and the app took those for settings made by hand. Three portraits in a restaurant therefore stayed with the app's own processing and came out noisy (30 Dec). Only what you set yourself, or a preset's very fast or very slow shutter, now keeps a dim photo with the app. Its record says why.
+- **The app now waits up to 30 seconds for it** instead of 12, so a darker room doesn't push it to the backup merge.
+- **Each night photo records where the time went:** switching to the phone's processing, the photo, and switching back. The self-test shows the same, and which zooms the phone allows for it.
+
 ## Also in the next build: presets checked against professional settings
 
 - **Fireworks, Silky Seascape and Star Trails keep their own way of shooting at night.** At night or blue hour the light's general advice (merge several frames to cut noise) replaced their long exposure and interval shooting. That advice now only replaces a single shot.

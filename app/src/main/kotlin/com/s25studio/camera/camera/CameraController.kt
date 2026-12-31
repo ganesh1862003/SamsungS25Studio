@@ -724,7 +724,7 @@ class CameraController(private val context: Context, private val device: () -> D
      * [camera2] lists Android's own numbers for the same, with any extra ones the maker defined (Android 17 allows that).
      */
     data class PhoneModes(val cameraX: Set<CameraExtension>, val camera2: List<Int>, val nightMs: android.util.Range<Long>?, val problem: String? = null,
-                          /** Zoom the phone's Night mode was seen to allow; null until a photo asked for more. */
+                          /** Zoom the phone's Night mode allows, known once it took a photo. */
                           val nightZoom: ClosedFloatingPointRange<Float>? = null)
 
     private val _phoneModes = MutableStateFlow<Map<String, PhoneModes>>(emptyMap())
@@ -783,19 +783,28 @@ class CameraController(private val context: Context, private val device: () -> D
      * scene analysis or manual controls, so the camera is switched to it for the photo and back afterwards, whatever happens.
      * Throws when the phone won't do it; the caller then takes the photo its own way.
      */
-    suspend fun capturePhoneNight(file: File, onProgress: (Int) -> Unit) {
+    suspend fun capturePhoneNight(file: File, onProgress: (Int) -> Unit): PhoneNightTimes =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
             val settings = lastSettings
             beginSequence()
             try {
-                bindLock.withLock { phoneNightLocked(file, onProgress) }
+                bindLock.withLock {
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    var pressed = start; var saved = start
+                    phoneNightLocked(file, onProgress, { pressed = android.os.SystemClock.elapsedRealtime() }, { saved = android.os.SystemClock.elapsedRealtime() })
+                    PhoneNightTimes(pressed - start, saved - pressed, android.os.SystemClock.elapsedRealtime() - saved)
+                }
             } finally {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { endSequence(settings) }
             }
         }
+
+    /** Where the time of a phone night photo goes: switching to it with metering and focus, the photo itself, and switching back. */
+    data class PhoneNightTimes(val switchMs: Long, val photoMs: Long, val backMs: Long) {
+        override fun toString() = "%.1f s to switch and focus, %.1f s for the photo, %.1f s to switch back".format(switchMs / 1000.0, photoMs / 1000.0, backMs / 1000.0)
     }
 
-    private suspend fun phoneNightLocked(file: File, onProgress: (Int) -> Unit) {
+    private suspend fun phoneNightLocked(file: File, onProgress: (Int) -> Unit, onPress: () -> Unit, onSaved: () -> Unit) {
         val back = binding ?: error("Camera not ready")
         val p = provider ?: error("Camera not ready")
         val zoom = _state.value.zoomRatio
@@ -808,13 +817,13 @@ class CameraController(private val context: Context, private val device: () -> D
                 val ic = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setJpegQuality(100).setTargetRotation(targetRotation).build()
                 p.unbindAll()
                 val cam = p.bindToLifecycle(back.owner, selectorFor(back.lens), ExtensionSessionConfig(ExtensionMode.NIGHT, manager, pv, ic))
+                val z = cam.cameraInfo.zoomState.value
+                if (z != null) _phoneModes.value[back.lens.cameraId]?.let { _phoneModes.value = _phoneModes.value + (back.lens.cameraId to it.copy(nightZoom = (z.minZoomRatio - 0.01f)..(z.maxZoomRatio + 0.01f))) }
                 if (kotlin.math.abs(zoom - 1f) > 0.01f) {
-                    val z = cam.cameraInfo.zoomState.value
                     val lo = z?.minZoomRatio ?: 1f; val hi = z?.maxZoomRatio ?: 1f
                     if (zoom < lo - 0.01f || zoom > hi + 0.01f) {
                         // Not a fault: remembered, so the next photo at this zoom goes straight to the app's own way.
                         zoomRefused = true
-                        _phoneModes.value[back.lens.cameraId]?.let { _phoneModes.value = _phoneModes.value + (back.lens.cameraId to it.copy(nightZoom = lo..hi)) }
                         error("its zoom is %.1fx to %.1fx".format(lo, hi))
                     }
                     cam.cameraControl.setZoomRatio(zoom.coerceIn(lo, hi)).await()
@@ -825,6 +834,7 @@ class CameraController(private val context: Context, private val device: () -> D
                     val action = FocusMeteringAction.Builder(focus, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE).disableAutoCancel().build()
                     if (cam.cameraInfo.isFocusMeteringSupported(action)) runCatching { kotlinx.coroutines.withTimeoutOrNull(FOCUS_WAIT_MS) { cam.cameraControl.startFocusAndMetering(action).await() } }
                 }
+                onPress()
                 suspendCancellableCoroutine<Unit> { cont ->
                     ic.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), cameraExecutor, object : ImageCapture.OnImageSavedCallback {
                         override fun onImageSaved(output: ImageCapture.OutputFileResults) { if (cont.isActive) cont.resume(Unit) }
@@ -832,6 +842,7 @@ class CameraController(private val context: Context, private val device: () -> D
                         override fun onCaptureProcessProgressed(progress: Int) { onProgress(progress) }
                     })
                 }
+                onSaved()
             }
             phoneFailures = 0
         } catch (t: Throwable) {
@@ -858,7 +869,8 @@ class CameraController(private val context: Context, private val device: () -> D
     }
 }
 
-/** Longest wait for a photo with the phone's own night processing, from the switch to it until the file is there. */
-private const val PHONE_NIGHT_TIMEOUT_MS = 12_000L
+/** Longest wait for a photo with the phone's own night processing, from the switch to it until the file is there. The S25 took 8.8 s in
+ * a dim room, switching back included (self-test, 30 Dec); a darker one takes longer frames, and giving up early costs the photo twice. */
+private const val PHONE_NIGHT_TIMEOUT_MS = 30_000L
 private const val PHONE_NIGHT_SETTLE_MS = 900L
 private const val MAX_PHONE_FAILURES = 2
