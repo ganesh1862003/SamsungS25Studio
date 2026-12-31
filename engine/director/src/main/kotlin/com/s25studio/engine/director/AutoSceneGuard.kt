@@ -45,6 +45,7 @@ object AutoSceneGuard {
         if ((sceneEv100 ?: 99.0) < MOON_MAX_EV && st.p50 < 0.5f && obs.faces.none { it.area >= PORTRAIT_FACE } && moonSpots(obs, focalEq35).isNotEmpty()) return true
         if (obs.faces.isNotEmpty() || st.p50 >= 0.3f || (sceneEv100 ?: 99.0) >= MOON_MAX_EV || st.highlightClipFraction > 0.06f) return false
         if (obs.labels.any { it.confidence >= 0.4f && it.text.equals("moon", true) }) return true
+        if (!skyInView(obs)) return false
         if (st.highlightClipFraction <= 0f) return false
         val nightSky = subject == SubjectType.NIGHT_SKY || (obs.sceneModel?.shares?.get(SubjectType.NIGHT_SKY) ?: 0f) >= 0.25f
         // One small bright spot in the upper part of a dark view.
@@ -52,10 +53,15 @@ object AutoSceneGuard {
     }
 
     /** The lights in view that are as big as the moon is at [focalEq35] mm, with nothing but even sky around them, evenest first: leaves
-     *  in lamp light and windows are the same size, but never stand alone (S25, 27 Dec: the moon 0.014-0.018, 38 other lights 0.036 up). */
+     *  in lamp light and windows are the same size, but never stand alone (S25, 27 Dec: the moon 0.014-0.018, 38 other lights 0.036 up). It also
+     *  needs sky around it: one bulb of a string of lights can be exactly the moon's size, and alone in the dark (S25, 30 Dec: 0.019). */
     fun moonSpots(obs: SceneObservation?, focalEq35: Double?): List<LightSpot> {
-        return discs(obs, focalEq35).filter { it.around < 0.5f && it.level - it.around >= 0.15f && it.clutter < (if (it.peak >= 0.95f) 0.1f else 0.05f) }.take(2)
+        if (!skyInView(obs)) return emptyList()
+        return discs(obs, focalEq35).filter { (obs?.regions?.skyNear(it.x, it.y) ?: 1f) >= MOON_SKY && it.around < 0.5f && it.level - it.around >= 0.15f && it.clutter < (if (it.peak >= 0.95f) 0.1f else 0.05f) }.take(2)
     }
+
+    /** False only when the view was measured and has next to no sky. The model finds the sky at night too: half the view or more around a moon in black. */
+    private fun skyInView(obs: SceneObservation?): Boolean = (obs?.regions?.sky ?: 1f) >= MOON_SKY
 
     /** Lights in the view as wide as the moon or the sun: seen from the earth both are half a degree. */
     private fun discs(obs: SceneObservation?, focalEq35: Double?): List<LightSpot> {
@@ -143,6 +149,8 @@ object AutoSceneGuard {
     /** Darker than this the moon gets frames of its own; from here on exposures of the whole view are merged. */
     const val MOON_MAX_EV = 7.0
     const val DAY_EV = 10.0
+    /** The least sky in the view, and around a light, for that light to be the moon. Real moons measured 0.25 up, lamps under trees or roofs 0 to 0.05. */
+    private const val MOON_SKY = 0.1f
     /** The moon's width (0.52 degrees) as a share of a 4:3 picture's long edge, per mm of focal length. */
     private const val MOON_SHARE_PER_MM = 0.0002623
     /** One cell of the live view's measuring grid, as a share of the long edge. */

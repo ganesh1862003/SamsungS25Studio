@@ -239,6 +239,17 @@ object SimScenes {
         }
     }.withGlare(0.003f)
 
+    /** A path under trees at night, hung with strings of bulbs, some of them exactly as wide as the moon would be. No sky anywhere. */
+    fun stringLights(zoom: Float, w: Int = 750, h: Int = 1000): SimScene = SimScene.of(w, h) { x, y, o ->
+        var l = SimScene.ev(1.5) * (0.6f + 0.6f * fbm(x * 12f, y * 12f, 21)); var red = 0.9f; var blue = 0.6f
+        if (y > 0.7f) { l = SimScene.ev(2.8); red = 1f; blue = 0.8f }
+        for (row in 0..3) for (i in 0..4) {
+            val bx = 0.1f + 0.2f * i + 0.05f * (row % 2); val by = 0.08f + 0.13f * row + 0.02f * (i % 3)
+            if (hypot(x - bx, (y - by) * h / w) < moonWidth(zoom) * h / w / 2 * (0.6f + 0.2f * ((i + row) % 3))) { l = SimScene.ev(9.0); red = 1.2f; blue = 0.6f }
+        }
+        o[0] = l * red; o[1] = l; o[2] = l * blue
+    }.withGlare()
+
     /** A street lamp (or, much bigger, a lit window) in a dark sky: [size] times as wide as the moon would be. */
     fun lamp(zoom: Float, size: Float, ev: Double, w: Int = 1000, h: Int = 750): SimScene = SimScene.of(w, h) { x, y, o ->
         val d = moonWidth(zoom) / 2 * size

@@ -130,7 +130,34 @@ data class MotionReadout(val angularVelocity: Float, val onTripod: Boolean, val 
  * whole-image labelers guess something else.
  */
 @Serializable
-data class SceneRegions(val sky: Float, val water: Float, val person: Float, val timestampMs: Long = 0L)
+data class SceneRegions(val sky: Float, val water: Float, val person: Float, val timestampMs: Long = 0L,
+                        /** Share of sky in each of [GRID] x [GRID] parts of the view, row by row from the top left. Empty when not measured. */
+                        val skyGrid: List<Float> = emptyList()) {
+    /** Share of sky in the parts of the view around a point (0..1 across and down), or null when not measured. */
+    fun skyNear(x: Float, y: Float, reach: Float = 0.1f): Float? {
+        if (skyGrid.size != GRID * GRID) return null
+        fun cells(at: Float) = ((at - reach) * GRID).toInt().coerceIn(0, GRID - 1)..((at + reach) * GRID).toInt().coerceIn(0, GRID - 1)
+        var sum = 0f; var n = 0
+        for (cy in cells(y)) for (cx in cells(x)) { sum += skyGrid[cy * GRID + cx]; n++ }
+        return sum / n
+    }
+
+    companion object {
+        const val GRID = 16
+
+        /** From a class per pixel of a square view, at least [GRID] wide: 1 sky, 2 water, 3 people, anything else the rest. */
+        fun of(classes: ByteArray, size: Int, timestampMs: Long = 0L): SceneRegions {
+            val counts = IntArray(4); val sky = IntArray(GRID * GRID); val cells = IntArray(GRID * GRID)
+            for (y in 0 until size) for (x in 0 until size) {
+                val c = classes[y * size + x].toInt(); val cell = y * GRID / size * GRID + x * GRID / size
+                if (c in 0..3) counts[c]++
+                cells[cell]++; if (c == 1) sky[cell]++
+            }
+            val all = (size * size).toFloat()
+            return SceneRegions(counts[1] / all, counts[2] / all, counts[3] / all, timestampMs, List(GRID * GRID) { sky[it] / cells[it].toFloat() })
+        }
+    }
+}
 
 /**
  * What an on-phone language model (Gemini Nano, or another local model behind the same interface)

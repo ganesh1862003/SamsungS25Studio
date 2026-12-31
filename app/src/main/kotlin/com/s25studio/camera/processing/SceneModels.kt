@@ -105,13 +105,13 @@ class SceneModels(private val context: Context) {
                 val out = (r[0] as OnnxTensor).floatBuffer
                 val plane = size * size
                 val logits = FloatArray(4 * plane); out.get(logits)
-                val counts = IntArray(4)
+                val classes = ByteArray(plane)
                 for (i in 0 until plane) {
                     var best = 0; var bv = logits[i]
                     for (c in 1..3) { val v = logits[c * plane + i]; if (v > bv) { bv = v; best = c } }
-                    counts[best]++
+                    classes[i] = best.toByte()
                 }
-                com.s25studio.core.model.SceneRegions(counts[1] / plane.toFloat(), counts[2] / plane.toFloat(), counts[3] / plane.toFloat(), System.currentTimeMillis())
+                com.s25studio.core.model.SceneRegions.of(classes, size, System.currentTimeMillis())
             }
         }
     }
