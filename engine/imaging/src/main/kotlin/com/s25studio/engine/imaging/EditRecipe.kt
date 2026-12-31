@@ -173,6 +173,8 @@ data class EditRecipe(
     val relight: Relight = Relight(),
     /** Sky replacement (sky model). */
     val sky: SkyReplace = SkyReplace(),
+    /** Cleaning and light measured from the photo itself; set for new photos, off for older and imported ones. */
+    val finish: PhotoFinish = PhotoFinish(),
 ) {
     /** True when rendering this recipe uses the depth map. */
     val needsDepth: Boolean get() = !relight.isNeutral || (lensBlur.active && (lensBlur.focus == FocusArea.DEPTH || lensBlur.focus == FocusArea.SUBJECT))

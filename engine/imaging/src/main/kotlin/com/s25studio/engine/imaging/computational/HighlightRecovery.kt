@@ -1,6 +1,7 @@
 package com.s25studio.engine.imaging.computational
 
 import com.s25studio.engine.color.ColorMath
+import com.s25studio.engine.color.Parallel
 import com.s25studio.engine.imaging.ArgbImage
 import com.s25studio.engine.imaging.Blur
 import com.s25studio.engine.imaging.FloatPlane
@@ -17,6 +18,8 @@ object HighlightRecovery {
     const val CLIP = 0.97f
     const val MIN_SHARE = 0.00002f
     const val MAX_SHARE = 0.03f
+    /** Lamps close to a wall, a bright shop front: up to this share, a [Kind.WIDE_AREA]. Above it the exposure itself is too bright, or it is a sky, which HDR handles. */
+    const val WIDE_SHARE = 0.25f
     /** Brightest blown-out detail in the short frame must reach at least this (0..1), or it is noise. */
     const val MIN_SIGNAL = 0.15f
     /** Darkest a recovered pixel may get, so recovered areas stay bright. */
@@ -31,13 +34,14 @@ object HighlightRecovery {
     const val MOON_MAX_WIDTH = 0.1f
 
     /** How short the extra frame should be: a moon needs the "Looney 11" exposure, a TV or lamp only a few stops. */
-    enum class Kind { MOON_LIKE, BRIGHT_AREA }
+    enum class Kind { MOON_LIKE, BRIGHT_AREA, /** Lit walls and the like, too large to be redrawn on their own: see [compress]. */ WIDE_AREA }
 
     /** What kind of blown-out area this frame has, or null when there is nothing small enough to recover. */
     fun kind(frame: ArgbImage): Kind? {
         val share = clippedShare(frame)
         return when {
-            share < MIN_SHARE || share > MAX_SHARE -> null
+            share < MIN_SHARE || share > WIDE_SHARE -> null
+            share > MAX_SHARE -> Kind.WIDE_AREA
             // A tiny blown spot in a lit scene is a glint (a steel bowl, a glossy mug), not the moon: an
             // 11-stop "moon" frame was taken for food on a tiled floor (S25, preview.41). Glints need no frame.
             share < TINY_SHARE && meanLuma(frame) > MOON_SCENE_MAX_MEAN -> null
@@ -126,5 +130,63 @@ object HighlightRecovery {
             fun ch(a: Int, b: Int) = maxOf(a * Px.INV255 + (tone(b) - a * Px.INV255) * k, a * Px.INV255 - MAX_DARKEN)
             merged.pixels[i] = Px.packF(255, ch(Px.r(mp), Px.r(sp)).coerceIn(0f, 1f), ch(Px.g(mp), Px.g(sp)).coerceIn(0f, 1f), ch(Px.b(mp), Px.b(sp)).coerceIn(0f, 1f))
         }
+    }
+
+    /** Linear brightness from which [compress] bends the tones (sRGB 203 of 255): faces and mid-tones below it stay as they are. */
+    private const val KNEE = 0.6f
+
+    /**
+     * For [Kind.WIDE_AREA]: puts the real brightness of the blown-out parts back from [short] and fits the wider range
+     * under white with one smooth curve. Darker stays darker and brighter stays brighter everywhere, so a lit wall
+     * fades from its lamp outwards instead of turning into a flat grey patch. In place; false when there was nothing to gain.
+     */
+    fun compress(merged: ArgbImage, short: ArgbImage, stopsShorter: Float): Boolean {
+        require(merged.width == short.width && merged.height == short.height)
+        val w = merged.width; val h = merged.height
+        val o = Alignment.estimate(merged, short)
+        val up = Math.pow(2.0, stopsShorter.toDouble()).toFloat()
+        val lin = FloatArray(256) { ColorMath.srgbToLinear(it * Px.INV255) }
+        fun top(p: Int) = maxOf(Px.r(p), Px.g(p), Px.b(p))
+        /** How much of a pixel comes from the short frame: from the first clipped channel on. */
+        val share = FloatArray(256) { ColorMath.smoothstep(0.88f, 0.98f, it * Px.INV255) }
+        fun shortAt(x: Int, y: Int) = short.pixels[(y + o.dy).coerceIn(0, h - 1) * w + (x + o.dx).coerceIn(0, w - 1)]
+        val hist = IntArray(1024); var n = 0
+        val most = up
+        for (y in 0 until h step 3) for (x in 0 until w step 3) if (share[top(merged.pixels[y * w + x])] > 0.5f) {
+            hist[(lin[top(shortAt(x, y))] * up / most * 1023).toInt().coerceIn(0, 1023)]++; n++
+        }
+        if (n < 16) return false
+        var left = n / 100; var peakAt = 1023
+        while (peakAt > 0 && left >= hist[peakAt]) left -= hist[peakAt--]
+        val peak = (peakAt + 1) / 1023f * most
+        // Hardly brighter than white: the photo already shows it. (Also when the short frame is black noise.)
+        if (peak < 1.15f) return false
+        // Slope 1 at the knee, white at the peak: a from (1 - KNEE) * a = ln(1 + a * (peak - KNEE)).
+        var lo = 1e-3f; var hi = 200f
+        repeat(40) { val a = (lo + hi) / 2; if ((1 - KNEE) * a < kotlin.math.ln(1 + a * (peak - KNEE))) lo = a else hi = a }
+        val a = (lo + hi) / 2
+        val steps = 4096
+        val curve = FloatArray(steps + 1) { i ->
+            val x = i / steps.toFloat() * peak
+            if (x <= KNEE) 1f else ((KNEE + (1 - KNEE) * kotlin.math.ln(1 + a * (x - KNEE)) / kotlin.math.ln(1 + a * (peak - KNEE))) / x)
+        }
+        Parallel.forRanges(h, minChunk = 32) { from, to -> for (y in from until to) for (x in 0 until w) {
+            val i = y * w + x; val p = merged.pixels[i]; val t = top(p)
+            if (lin[t] <= KNEE) continue
+            var r = lin[Px.r(p)]; var g = lin[Px.g(p)]; var b = lin[Px.b(p)]
+            val k = share[t]
+            if (k > 0f) {
+                // Never darker than the photo already is there: something that moved can't leave a dark outline.
+                val s = shortAt(x, y)
+                r = maxOf(r, r + (lin[Px.r(s)] * up - r) * k); g = maxOf(g, g + (lin[Px.g(s)] * up - g) * k); b = maxOf(b, b + (lin[Px.b(s)] * up - b) * k)
+            }
+            // Half with the pixel's own colour kept, half channel by channel, which lets the brightest parts pale towards
+            // white as film does. The first alone turns a strongly lit face salmon, the second alone yellow.
+            fun gain(v: Float) = curve[(v / peak * steps).toInt().coerceIn(0, steps)]
+            val c = gain(maxOf(r, g, b))
+            fun out(v: Float) = ColorMath.linearToSrgb((v.coerceAtMost(peak) * (c + gain(v)) / 2).coerceIn(0f, 1f))
+            merged.pixels[i] = Px.packF(255, out(r), out(g), out(b))
+        } }
+        return true
     }
 }

@@ -35,8 +35,8 @@ class HandheldNightSweepTest {
             if (ft >= 0.0099 && abs(ft / 0.01 - Math.round(ft / 0.01)) > 0.02) problems += "$where: frame 1/${(1 / ft).toInt()} is not a whole 10 ms"
             // 4. No brightness added on top of washed-out highlights.
             if (clip > HandheldNight.CLIP_NO_GAIN && p.gainEv > 0.0) problems += "$where: +%.1f EV on washed-out highlights".format(p.gainEv)
-            // 5. Frame shutters never slower than auto's own (that would add blur) and within the shake limit for the lens.
-            if (ft > t * 1.01) problems += "$where: frame 1/${(1 / ft).toInt()} is slower than auto's 1/$den"
+            // 5. Frame shutters never slower than auto's own (that would add blur; 1/50 s instead of 1/60 s is a hair, and keeps lamps from banding) and within the shake limit for the lens.
+            if (ft > maxOf(t, if (den == 60) 1.0 / 50 else 0.0) * 1.01) problems += "$where: frame 1/${(1 / ft).toInt()} is slower than auto's 1/$den"
             if (ft > 4.0 / (22.5 * z) * 1.01) problems += "$where: frame 1/${(1 / ft).toInt()} is too slow for %.0f mm".format(22.5 * z)
         }
         println("Low-light merge: $checked combinations, $merged merged, ${problems.size} problems"); problems.take(60).forEach { println("  $it") }

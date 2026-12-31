@@ -52,6 +52,8 @@ data class CaptureMeta(
     val digitalZoom: Float = 1f,
     /** What people in the photo get as it is saved. */
     val finish: PortraitFinish = PortraitFinish(),
+    /** Grain cleaning and light balance for this photo. */
+    val photoFinish: com.s25studio.engine.imaging.FinishPlan = com.s25studio.engine.imaging.FinishPlan.NONE,
     /** Auto Scene's small colour touch for the scene (see SceneColour). */
     val grade: com.s25studio.engine.color.GlobalGrade = com.s25studio.engine.color.GlobalGrade.NEUTRAL,
 )
@@ -185,7 +187,7 @@ class CapturePipeline(
         }
         val msg = "Night photo with the phone's own processing"
         // The phone has already reduced noise and sharpened: like a digital zoom, the look adds only its colours.
-        val m = meta.copy(digitalZoom = maxOf(meta.digitalZoom, 2f), summary = meta.summary +
+        val m = meta.copy(digitalZoom = maxOf(meta.digitalZoom, 2f), photoFinish = com.s25studio.engine.imaging.FinishPlan.NONE, summary = meta.summary +
             "\nProcessing: the phone's own Night processing (Android camera extension), $times; the phone chose the exposure, so the EV above was not used")
         val base = media.newBaseName("S25N")
         val save = saveScope.async { saveLock.withLock { CaptureOutcome(listOf(processAndSave(bytes, base, s.look, s.lookIntensity, m, null)), msg) } }
@@ -329,7 +331,7 @@ class CapturePipeline(
             .copy(message = "Moon and night scene: each at its own exposure")
         progress(CaptureProgress.Processing("Merging the moon"))
         val out = withContext(Dispatchers.Default) { MoonShot.alone(img, at, patch) }
-        val id = saveProcessed(out, bytes, media.newBaseName("S25MOON"), s.look, s.lookIntensity, meta, Detail(), note)
+        val id = saveProcessed(out, bytes, media.newBaseName("S25MOON"), s.look, s.lookIntensity, meta.copy(photoFinish = com.s25studio.engine.imaging.FinishPlan.NONE), Detail(), note)
         return CaptureOutcome(listOf(id), "Moon: merged ${parts.size} frames at its own exposure")
     }
 
@@ -416,7 +418,7 @@ class CapturePipeline(
             // First, while the other frames aren't in memory yet.
             val merged = if (moreNormal.isEmpty() || normalAt < 0) null else
                 Stacker(Stacker.Mode.DENOISE, noiseSigma = 0.03f, maxFrames = moreNormal.size + 1).also { st -> st.add(read(frames[normalAt].second)); moreNormal.forEach { st.add(read(it)) } }
-                    .result().also { com.s25studio.engine.imaging.computational.Gain.apply(it, gainEv) }
+                    .result(gainEv)
             val imgs = frames.mapIndexed { i, f -> if (i == normalAt && merged != null) merged else read(f.second) }
             HdrFusion.fuse(imgs, normal = normalAt).also { out ->
                 // Keep faces as bright as in the normal exposure (the merge can pull them down next to a window).
@@ -427,7 +429,7 @@ class CapturePipeline(
             }
         }
         val id = saveProcessed(fused, frames[normalAt.takeIf { it >= 0 } ?: (frames.size / 2)].second, media.newBaseName("S25HDR"), s.look, s.lookIntensity,
-            meta.copy(summary = meta.summary + faceNote.takeIf { it.isNotEmpty() }?.let { "\nProcessing: HDR$it" }.orEmpty()), Detail(), "HDR fusion of ${frames.size} exposures (${evs.joinToString { "%+.0f".format(it) }} EV)")
+            meta.copy(summary = meta.summary + faceNote.takeIf { it.isNotEmpty() }?.let { "\nProcessing: HDR$it" }.orEmpty()), Detail(), "HDR fusion of ${frames.size} exposures (${evs.joinToString { "%+.0f".format(it) }} EV)", frames = moreNormal.size + 1, gainEv = gainEv)
         return id
     }
 
@@ -469,6 +471,9 @@ class CapturePipeline(
         var firstBytes: ByteArray? = null
         val waiting = mutableListOf<ByteArray>()
         val started = android.os.SystemClock.elapsedRealtime()
+        // Where the time goes, for the photo's record: waiting for the camera, or the app's own work.
+        var cameraMs = 0L
+        suspend fun timedCapture(f: File) { val t0 = android.os.SystemClock.elapsedRealtime(); camera.captureJpegToFile(f); cameraMs += android.os.SystemClock.elapsedRealtime() - t0 }
         var blurred = 0
         var recoverHighlights = false
         var recoverKind: HighlightRecovery.Kind? = null
@@ -485,7 +490,7 @@ class CapturePipeline(
                 if (stacker.sceneKeepsChanging) break
                 progress(CaptureProgress.Frames(i, n, when (mode) { Stacker.Mode.DENOISE -> "Hold steady"; Stacker.Mode.LONG_EXPOSURE -> "Long exposure"; Stacker.Mode.LIGHTEN, Stacker.Mode.TRAILS -> "Light trails" }))
                 val f = File(media.tempDir(), "stack_$i.jpg")
-                camera.captureJpegToFile(f)
+                timedCapture(f)
                 val bytes = f.readBytes(); f.delete()
                 if (pickSharpest) { waiting += bytes; continue }
                 if (firstBytes == null) firstBytes = bytes
@@ -529,7 +534,7 @@ class CapturePipeline(
                     camera.setExposureOverride(iso, t)
                     delay(400)
                     val f = File(media.tempDir(), "stack_short.jpg")
-                    camera.captureJpegToFile(f)
+                    timedCapture(f)
                     shortFrame = f.readBytes(); f.delete()
                     shortStops = kotlin.math.log2((frameIso.toDouble() * frameT) / (iso.toDouble() * t)).toFloat()
                 }
@@ -541,12 +546,14 @@ class CapturePipeline(
         }
         progress(CaptureProgress.Processing("Merging ${stacker.frames} frames"))
         val result = withContext(Dispatchers.Default) {
-            stacker.result().also { out ->
-                com.s25studio.engine.imaging.computational.Gain.apply(out, gainEv)
+            stacker.result(gainEv).also { out ->
                 moon?.let { MoonShot.into(out, it.at, it.patch, it.focalEq35, it.dim) }
                 shortFrame?.let { sb ->
                     val short = BitmapIO.toArgb(BitmapIO.decodeUpright(sb, 4096))
-                    if (short.width == out.width && short.height == out.height) HighlightRecovery.blend(out, short, shortStops + gainEv.toFloat())
+                    if (short.width == out.width && short.height == out.height) {
+                        if (recoverKind == HighlightRecovery.Kind.WIDE_AREA) HighlightRecovery.compress(out, short, shortStops + gainEv.toFloat())
+                        else HighlightRecovery.blend(out, short, shortStops + gainEv.toFloat())
+                    }
                 }
             }
         }
@@ -557,8 +564,8 @@ class CapturePipeline(
             (if (shortFrame != null) ", bright-light detail from a %.0f-stop shorter frame".format(shortStops) else "")
         val shift = stacker.offsets.maxOfOrNull { maxOf(abs(it.dx), abs(it.dy)) } ?: 0
         val note = merged + (if (blurred > 0) ", $blurred blurred frame(s) left out" else "") + (if (pickSharpest) ", built on the sharpest frame" else "") +
-            (if (gainEv >= 0.05) ", brightened by %.1f EV".format(gainEv) else "") + ", hand moved up to $shift px, taken and merged in %.1f s".format((android.os.SystemClock.elapsedRealtime() - started) / 1000.0)
-        val id = saveProcessed(result, firstBytes!!, media.newBaseName("S25ST"), s.look, s.lookIntensity, meta, detail, note)
+            (if (gainEv >= 0.05) ", brightened by %.1f EV".format(gainEv) else "") + ", hand moved up to $shift px, taken and merged in %.1f s (%.1f s of it the camera)".format((android.os.SystemClock.elapsedRealtime() - started) / 1000.0, cameraMs / 1000.0)
+        val id = saveProcessed(result, firstBytes!!, media.newBaseName("S25ST"), s.look, s.lookIntensity, meta, detail, note, frames = stacker.frames - stacker.rejected, gainEv = gainEv)
         return CaptureOutcome(listOf(id), "Merged ${stacker.frames} frames" + if (mode == Stacker.Mode.DENOISE) " (~%.1fx less noise)".format(stacker.expectedNoiseReduction) else "")
     }
 
@@ -682,7 +689,7 @@ class CapturePipeline(
                 return@withContext insert(base, outBytes, bytes, original, rawUri, w, h, look, recipe, meta, rewriteExif = !passthrough, inPlace = true)
             }
             val shot = BitmapIO.decodeUpright(bytes)
-            val (inputs, finished) = finish(shot, null, recipe, meta)
+            val (inputs, finished) = finish(shot, null, recipe, meta, isoOf(bytes))
             val rendered = renderer.render(inputs, finished)
             val bmp = BitmapIO.toBitmap(rendered)
             outBytes = if (meta.png) BitmapIO.encodePng(bmp) else BitmapIO.encodeJpeg(bmp, meta.jpegQuality)
@@ -691,10 +698,12 @@ class CapturePipeline(
             insert(base, outBytes, bytes, original, rawUri, w, h, look, finished, noted(meta, finished), rewriteExif = true)
         }
 
-    private suspend fun saveProcessed(img: ArgbImage, exifSource: ByteArray, base: String, look: LookId, intensity: Float, meta: CaptureMeta, detail: Detail, note: String, digitalZoom: Float = 1f): Long =
+    private suspend fun saveProcessed(img: ArgbImage, exifSource: ByteArray, base: String, look: LookId, intensity: Float, meta: CaptureMeta, detail: Detail, note: String, digitalZoom: Float = 1f,
+                                      /** How many frames went into it, and how much it was brightened: what is left of their grain. */
+                                      frames: Int = 1, gainEv: Double = 0.0): Long =
         withContext(Dispatchers.Default) {
             val recipe = EditRecipe(look = look, lookIntensity = intensity, detail = detail, digitalZoom = digitalZoom, grade = meta.grade)
-            val (inputs, finished) = finish(if (meta.finish.needsFaces) BitmapIO.toBitmap(img) else null, img, recipe, meta)
+            val (inputs, finished) = finish(if (meta.finish.needsFaces) BitmapIO.toBitmap(img) else null, img, recipe, meta, isoOf(exifSource), frames, gainEv)
             val rendered = renderer.render(inputs, finished)
             val bmp = BitmapIO.toBitmap(rendered)
             val outBytes = if (meta.png) BitmapIO.encodePng(bmp) else BitmapIO.encodeJpeg(bmp, meta.jpegQuality)
@@ -706,23 +715,29 @@ class CapturePipeline(
             id
         }
 
-    /** Looks for people in the photo and adds what [CaptureMeta.finish] asks for to the recipe, with the masks to render it. */
-    private suspend fun finish(shot: Bitmap?, pixels: ArgbImage?, base: EditRecipe, meta: CaptureMeta): Pair<EditRenderer.Inputs, EditRecipe> {
+    /** Looks for people in the photo and adds what [CaptureMeta.finish] and [CaptureMeta.photoFinish] ask for to the recipe, with the masks to render it. */
+    private suspend fun finish(shot: Bitmap?, pixels: ArgbImage?, base: EditRecipe, meta: CaptureMeta, iso: Int?, frames: Int = 1, gainEv: Double = 0.0): Pair<EditRenderer.Inputs, EditRecipe> {
         val f = meta.finish
+        fun EditRecipe.finished() = copy(finish = meta.photoFinish.finish(look, digitalZoom, iso, frames, gainEv, faceLight = portrait.faceLight > 0f))
         val img = pixels ?: BitmapIO.toArgb(shot!!)
-        if (shot == null || !f.needsFaces) return EditRenderer.Inputs(img) to f.recipe(base, img, emptyList(), null)
+        if (shot == null || !f.needsFaces) return EditRenderer.Inputs(img) to f.recipe(base, img, emptyList(), null).finished()
         val small = BitmapIO.scaleToLongEdge(shot, 1600)
         if (small !== shot) shot.recycle()
         val faces = people.faces(small)
         // First without the mask, which takes most of the time: most photos turn out not to need it.
         val wantsMask = f.blurs(faces) || (faces.isNotEmpty() && f.recipe(base, img, faces, null).needsPerson)
         val person = if (wantsMask) people.person(small, faces) else null
-        val recipe = f.recipe(base, img, faces, person)
+        val recipe = f.recipe(base, img, faces, person).finished()
         val depth = if (recipe.needsDepth) models.depth(small) else null
         return EditRenderer.Inputs(img, person, null, depth, null, faces) to recipe
     }
 
-    private fun noted(meta: CaptureMeta, r: EditRecipe): CaptureMeta = meta.finish.note(r)?.let { meta.copy(summary = meta.summary + "\nPeople: $it") } ?: meta
+    private fun isoOf(jpeg: ByteArray): Int? = runCatching {
+        androidx.exifinterface.media.ExifInterface(java.io.ByteArrayInputStream(jpeg)).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, 0).takeIf { it > 0 }
+    }.getOrNull()
+
+    private fun noted(meta: CaptureMeta, r: EditRecipe): CaptureMeta = meta.copy(summary = meta.summary +
+        meta.finish.note(r)?.let { "\nPeople: $it" }.orEmpty() + r.finish.note()?.let { "\nFinish: $it" }.orEmpty())
 
     private suspend fun insert(base: String, outBytes: ByteArray, exifSource: ByteArray, original: File?, rawUri: Uri?, w: Int, h: Int,
                                look: LookId, recipe: EditRecipe, meta: CaptureMeta, rewriteExif: Boolean, inPlace: Boolean = false): Long {

@@ -22,8 +22,16 @@ class HandheldNightTest {
 
     @Test fun brightOrFastShotsStaySingle() {
         assertNull(HandheldNight.plan(100, 8_000_000L, lens, people = false))
-        assertNull(HandheldNight.plan(3200, 16_000_000L, lens, people = false)) // already 1/60
+        assertNull(HandheldNight.plan(3200, 12_500_000L, lens, people = false)) // already 1/80
         assertNull(HandheldNight.plan(400, 40_000_000L, lens, people = false))  // slow but low ISO: decent light
+    }
+
+    @Test fun dimPortraitAtASixtiethIsMerged() {
+        // S25, 30 Dec: ISO 3182 at 1/60 s, which the camera reports as 16,666,666 ns.
+        for (ns in listOf(16_666_666L, 16_666_667L)) {
+            val p = HandheldNight.plan(3182, ns, lens, people = true, focalEq35 = 23.0)!!
+            assertTrue(p.frames >= 4); assertEquals(20_000_000L, p.shutterNs); assertEquals(0.0, p.gainEv, 0.05)
+        }
     }
 
     @Test fun nightStreetIsMergedHoweverAutoSplitsTheLight() {

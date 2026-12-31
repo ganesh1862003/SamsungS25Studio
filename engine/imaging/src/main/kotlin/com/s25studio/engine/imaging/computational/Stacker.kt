@@ -278,16 +278,30 @@ class Stacker(
         return floatArrayOf(g(rr, fr), g(rg, fg), g(rb, fb))
     }
 
-    fun result(): ArgbImage {
+    /**
+     * The merged photo, brightened by [gainEv] stops (see [Gain]). The average of several frames is finer than 8 bits;
+     * brightening it before it is rounded keeps smooth dark walls from showing steps.
+     */
+    fun result(gainEv: Double = 0.0): ArgbImage {
         val r = ref ?: error("No frames added")
-        if (mode == Mode.LIGHTEN) return ArgbImage(r.width, r.height, maxImg!!.copyOf())
+        if (mode == Mode.LIGHTEN) return ArgbImage(r.width, r.height, maxImg!!.copyOf()).also { Gain.apply(it, gainEv) }
         val sr = sumR!!; val sg = sumG!!; val sb = sumB!!; val ws = wsum!!
         val out = ArgbImage(r.width, r.height)
         val m = if (mode == Mode.TRAILS) maxImg else null
-        for (i in out.pixels.indices) {
+        if (m == null) {
+            val plain = gainEv < 0.05
+            val lut = if (plain) IntArray(0) else Gain.lut(gainEv, FINE)
+            Parallel.forRanges(out.pixels.size, minChunk = 65_536) { from, to -> for (i in from until to) {
+                val w = ws[i].code.coerceAtLeast(1)
+                out.pixels[i] = if (plain) Px.pack(255, (sr[i].code + w / 2) / w, (sg[i].code + w / 2) / w, (sb[i].code + w / 2) / w)
+                    else Px.pack(255, lut[(sr[i].code * FINE + w / 2) / w], lut[(sg[i].code * FINE + w / 2) / w], lut[(sb[i].code * FINE + w / 2) / w])
+            } }
+            return out
+        }
+        Parallel.forRanges(out.pixels.size, minChunk = 65_536) { from, to -> for (i in from until to) {
             val w = ws[i].code.coerceAtLeast(1)
             var cr = (sr[i].code + w / 2) / w; var cg = (sg[i].code + w / 2) / w; var cb = (sb[i].code + w / 2) / w
-            if (m != null) {
+            run {
                 // Only where a bright light passed (its maximum is bright and well above the average);
                 // static parts and noise keep the clean average.
                 val mx = m[i]
@@ -299,7 +313,8 @@ class Stacker(
                 }
             }
             out.pixels[i] = Px.pack(255, cr, cg, cb)
-        }
+        } }
+        Gain.apply(out, gainEv)
         return out
     }
 
@@ -308,6 +323,8 @@ class Stacker(
 
     companion object {
         const val MAX_SUPPORTED_FRAMES = 32
+        /** Levels kept per 8-bit step while a merged photo is brightened. */
+        private const val FINE = 16
         /** Most a frame's colour channel is corrected towards the reference (a drift, not a different scene). */
         const val MAX_GAIN_STEP = 0.15f
         /** A shifted frame fades in over width / this many pixels from its uncovered side (about 50 px at 4080). */

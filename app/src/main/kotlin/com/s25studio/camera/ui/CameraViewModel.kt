@@ -1303,7 +1303,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             lastSeen.ifBlank { null }?.let { "Labels seen: $it" },
             viewLine(),
             phoneLine(lens),
-            listOfNotNull("sharp low-light shots".takeIf { !appSettings.lowLightMerge }, "auto HDR".takeIf { !appSettings.autoHdr }, "finishing touches".takeIf { !appSettings.autoTouches })
+            listOfNotNull("sharp low-light shots".takeIf { !appSettings.lowLightMerge }, "auto HDR".takeIf { !appSettings.autoHdr }, "finishing touches".takeIf { !appSettings.autoTouches }, "grain cleaning and light balance".takeIf { !appSettings.photoFinish })
                 .takeIf { it.isNotEmpty() }?.let { "Switched off in Settings: ${it.joinToString(", ")}" },
             "Asked for: " + listOfNotNull(
                 "ISO " + (st.iso?.toString() ?: "auto"),
@@ -1317,6 +1317,8 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         )
         return CaptureMeta(ui.mode, ui.preset?.id, lines.joinToString("\n"), appSettings.stripLocation, appSettings.keepOriginals, st.jpegQuality, png = appSettings.capturePng, meteredEv100 = lastMeteredEv,
             digitalZoom = digitalZoomNow(ui),
+            photoFinish = com.s25studio.engine.imaging.FinishPlan.plan(appSettings.photoFinish, ui.mode, st.drive, ui.preset?.id,
+                handSet = ui.locks.iso || ui.locks.shutter || ui.locks.ev, sceneEv100 = lastMeteredEv, sunset = onSunset(ui)),
             finish = com.s25studio.engine.imaging.PortraitFinish.plan(ui.mode, ui.preset?.id, st.drive, st.look, ui.facing == LensFacing.FRONT,
                 appSettings.portraitBlur, appSettings.skinFinish, appSettings.mirrorSelfies, autoPortrait(ui)),
             grade = com.s25studio.engine.imaging.SceneColour.grade(colourScene(ui)))
