@@ -30,10 +30,23 @@ class PhoneNightTest {
 
     @Test fun whatTheUserSetByHandIsKept() {
         val c = snack.settings
-        for (s in listOf(c.copy(iso = 800), c.copy(shutterNs = 20_000_000L), c.copy(whiteBalance = WhiteBalance.Kelvin(3200)),
+        for (s in listOf(c.copy(whiteBalance = WhiteBalance.Kelvin(3200)),
             c.copy(focus = FocusStrategy.Manual(2f)), c.copy(focus = FocusStrategy.Infinity))) assertFalse("$s", PhoneNight.use(snack.copy(settings = s)))
         assertFalse(PhoneNight.use(snack.copy(locked = true)))
         for (f in ImageFormat.entries.filter { it.needsRaw || it == ImageFormat.ULTRA_HDR }) assertFalse("$f", PhoneNight.use(snack.copy(settings = c.copy(format = f))))
+    }
+
+    /** Portraits of 30 Dec: the preset fixed ISO and shutter, the user nothing. All three stayed with the app and were noisy. */
+    @Test fun aPresetsOwnExposureDoesNotKeepADimPortraitFromThePhone() {
+        for ((iso, ns, ev) in listOf(Triple(3200, 16_666_666L, 1.7), Triple(1600, 16_666_666L, 2.6), Triple(3200, 40_000_000L, 1.5))) {
+            val p = PhoneNight.Situation(offered = true, enabled = true, mode = CameraMode.PORTRAIT, dimHandheld = false, meteredEv = ev,
+                settings = CaptureSettings(iso = iso, shutterNs = ns, focus = FocusStrategy.SubjectTracking))
+            assertTrue("ISO $iso: ${PhoneNight.whyNot(p)}", PhoneNight.use(p))
+            assertFalse("set by the user", PhoneNight.use(p.copy(locked = true)))
+            assertFalse("bright", PhoneNight.use(p.copy(meteredEv = 6.0)))
+            assertFalse("unknown light", PhoneNight.use(p.copy(meteredEv = null)))
+            assertFalse("freezes movement", PhoneNight.use(p.copy(settings = p.settings.copy(shutterNs = 2_000_000L))))
+        }
     }
 
     @Test fun screensMovementFlashAndOtherDrivesStayWithTheApp() {

@@ -497,13 +497,13 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
             if (rebindIfNeeded(base)) delay(1200)
             g.camera.apply(base); delay(500)
             val t0 = System.currentTimeMillis()
-            g.camera.capturePhoneNight(f) {}
+            val times = g.camera.capturePhoneNight(f) {}
             val ms = System.currentTimeMillis() - t0
             val bmp = com.s25studio.camera.processing.BitmapIO.decodeUpright(f.readBytes(), 128)
             val px = IntArray(bmp.width * bmp.height); bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
             val mean = px.sumOf { p -> 0.2126 * ((p shr 16) and 255) + 0.7152 * ((p shr 8) and 255) + 0.0722 * (p and 255) } / px.size
             val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { android.graphics.BitmapFactory.decodeFile(f.absolutePath, it) }
-            SettingsVerifier.Check(name, "a night photo", "%d x %d, brightness %.0f/255, %.1f s in all".format(size.outWidth, size.outHeight, mean, ms / 1000.0),
+            SettingsVerifier.Check(name, "a night photo", "%d x %d, brightness %.0f/255, %.1f s in all (%s)".format(size.outWidth, size.outHeight, mean, ms / 1000.0, times),
                 if (mean > 8) SettingsVerifier.Status.OK else SettingsVerifier.Status.MISMATCH)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -643,7 +643,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
                 unavailable.forEach { (c, why) -> appendLine("INFO  ${c.label} shown as unavailable: $why") }
                 g.camera.phoneModes.value.forEach { (id, m) ->
                     appendLine("INFO  The phone's own processing offered to apps on camera $id: " + m.cameraX.joinToString { it.name.lowercase().replace('_', ' ') }.ifEmpty { "none" } +
-                        "; Android's list ${m.camera2.ifEmpty { listOf("empty") }.joinToString()}" + (m.nightMs?.let { "; night photo ${it.lower}-${it.upper} ms" } ?: "") + (m.problem?.let { "; $it" } ?: ""))
+                        "; Android's list ${m.camera2.ifEmpty { listOf("empty") }.joinToString()}" + (m.nightMs?.let { "; night photo ${it.lower}-${it.upper} ms" } ?: "") + (m.nightZoom?.let { "; night zoom %.1fx to %.1fx".format(it.start, it.endInclusive) } ?: "") + (m.problem?.let { "; $it" } ?: ""))
                 }
                 appendLine(aiLine)
             }
@@ -1206,13 +1206,19 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
     private fun viewMoving(): Boolean = (lastStats?.frameDifference ?: 0f) - (motion.value?.angularVelocity ?: 0f) * 0.02f > 0.04f
 
     /** This photo goes to the phone's own Night processing. */
-    private fun phoneNight(ui: CameraUiState, lens: LensInfo): Boolean {
+    private fun phoneNight(ui: CameraUiState, lens: LensInfo): Boolean = com.s25studio.engine.exposure.PhoneNight.use(nightSituation(ui, lens))
+
+    /** For the photo's record: why a dim photo was not taken with the phone's own Night processing. */
+    private fun phoneNightSkipReason(ui: CameraUiState, lens: LensInfo): String? = nightSituation(ui, lens)
+        .takeIf { com.s25studio.engine.exposure.PhoneNight.dim(it) }?.let { com.s25studio.engine.exposure.PhoneNight.whyNot(it) }
+
+    private fun nightSituation(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.PhoneNight.Situation {
         val s = ui.settings; val l = ui.locks
-        return com.s25studio.engine.exposure.PhoneNight.use(com.s25studio.engine.exposure.PhoneNight.Situation(
+        return com.s25studio.engine.exposure.PhoneNight.Situation(
             offered = g.camera.offersPhoneNight(lens), enabled = appSettings.phoneNight, mode = ui.mode, settings = s,
             dimHandheld = handheldNightPlan(ui, lens) != null, onScreen = onScreen(ui), flash = s.flash && lens.flashAvailable,
             peopleMoving = viewMoving() && com.s25studio.engine.director.AutoSceneGuard.people(lastObs, ui.report?.subject?.value),
-            locked = l.iso || l.shutter || l.ev || l.whiteBalance || l.focus, directLens = g.camera.boundPhysicalId != null))
+            locked = l.iso || l.shutter || l.ev || l.whiteBalance || l.focus, directLens = g.camera.boundPhysicalId != null, meteredEv = lastMeteredEv)
     }
 
     private fun handheldNightPlan(ui: CameraUiState, lens: LensInfo): com.s25studio.engine.exposure.HandheldNight.Plan? {
@@ -1289,6 +1295,7 @@ class CameraViewModel(private val g: AppGraph) : ViewModel() {
         val lines = listOfNotNull(
             "App: ${com.s25studio.camera.BuildConfig.BUILD_ID}",
             lowLightSkipReason(ui, lens)?.let { "Low light: one frame ($it)" },
+            phoneNightSkipReason(ui, lens)?.let { "Phone's own night processing: not used ($it)" },
             aiLine(),
             "Preset: " + (ui.preset?.let { "${it.name} (${it.category.title})" } ?: "none"),
             "Mode: ${ui.mode.title}" + (scene?.let { " · Scene: $it" } ?: ""),
